@@ -44,7 +44,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApi(ApiException e, HttpServletRequest request) {
-        return respond(e.errorCode().status(), factory.create(e.errorCode(), e.getMessage(), request, null));
+        return respond(e.errorCode().status(), factory.create(e.errorCode(), e.getMessage(), request, e.errors()));
+    }
+
+    /** 낙관적 락 충돌(JPA @Version, WHERE version = :v 0건) → 409 CONCURRENT_MODIFICATION */
+    @ExceptionHandler(org.springframework.orm.ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleOptimisticLock(Exception e, HttpServletRequest request) {
+        return respond(HttpStatus.CONFLICT, factory.create(ErrorCode.CONCURRENT_MODIFICATION, request));
     }
 
     /** @Valid 요청 본문 검증 실패 → 400, 필드별 오류 포함 */

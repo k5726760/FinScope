@@ -50,7 +50,7 @@
 | 헤더 | 방향 | 용도 |
 |---|---|---|
 | `Authorization: Bearer <token>` | 요청 | 인증 (§2) |
-| `Idempotency-Key` | 요청 | 업로드·수동 등록에 필수. UUID 권장, 최대 100자 (SPEC §2.4) |
+| `Idempotency-Key` | 요청 | 업로드·수동 등록에 필수. UUID 권장, 최대 100자. 유효기간 24시간: 그 안의 같은 요청은 저장된 응답, 다른 요청은 `409 IDEMPOTENCY_KEY_REUSED`. 24시간이 지난 키는 신규 키로 처리된다 (SPEC §2.4) |
 | `If-Match` | 요청 | 낙관적 락. 조회 때 받은 `ETag` 값을 그대로 보낸다 |
 | `ETag` | 응답 | 리소스 버전. 형식 `"<version>"` (예: `"3"`) |
 | `X-Request-Id` | 요청·응답 | 요청 추적 |

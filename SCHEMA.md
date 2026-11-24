@@ -113,12 +113,30 @@
 | `response_status` | `SMALLINT` | `NULL` | 저장된 HTTP 상태 코드 |
 | `response_body` | `JSONB` | `NULL` | 저장된 응답 본문 |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 생성 일시 |
-| `expires_at` | `TIMESTAMPTZ` | `NOT NULL` | 만료 일시 (생성 후 24시간) |
+| `expires_at` | `TIMESTAMPTZ` | `NOT NULL` | 만료 일시 (`created_at` + 24시간). `expires_at ≤ 현재 시각`이면 만료 (SPEC §2.4 만료 정책) |
 
 - **PK:** `(user_id, idem_key)` — 키는 사용자별로 고유하면 된다.
 - **인덱스:** `idx_idem_expires`: `(expires_at)` — 만료 키 정리 배치용
+- **만료 키 재사용** (SPEC §2.4, 2026-11-24): 1단계 INSERT는 만료 행만 덮어쓰는 원자적 UPSERT다. `created_at`·`expires_at`은 앱 `Clock` 값(마이크로초)으로 넣는다.
+  ```sql
+  INSERT INTO idempotency_keys (user_id, idem_key, request_hash, created_at, expires_at)
+  VALUES (:user_id, :key, :hash, :now, :now + interval '24 hours')
+  ON CONFLICT (user_id, idem_key) DO UPDATE
+     SET request_hash = EXCLUDED.request_hash, response_status = NULL, response_body = NULL,
+         created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at
+   WHERE idempotency_keys.expires_at <= :now;
+  ```
+  1건이면 이 요청이 키를 선점했다(신규 또는 만료 키 재사용). 0건이면 유효한 키가 있으므로 아래 3단계로 간다.
+- **정리 배치 쿼리** (한 문장, 잠긴 행은 건너뜀):
+  ```sql
+  DELETE FROM idempotency_keys
+   WHERE (user_id, idem_key) IN (SELECT user_id, idem_key FROM idempotency_keys
+                                  WHERE expires_at <= :now ORDER BY expires_at LIMIT :batch
+                                  FOR UPDATE SKIP LOCKED)
+     AND expires_at <= :now;
+  ```
 - **처리 흐름** (SPEC §2.4): 키 INSERT, 비즈니스 데이터 저장, 응답 기록을 **한 트랜잭션**에서 한다.
-  1. 트랜잭션의 첫 문장으로 `INSERT ... ON CONFLICT (user_id, idem_key) DO NOTHING`. 같은 키의 다른 트랜잭션이 진행 중이면 PostgreSQL이 그 트랜잭션이 끝날 때까지 기다리게 한다.
+  1. 트랜잭션의 첫 문장으로 키를 선점한다: 위 UPSERT(만료 행만 갱신, 유효한 행은 그대로). 같은 키의 다른 트랜잭션이 진행 중이면 PostgreSQL이 그 트랜잭션이 끝날 때까지 기다리게 한다.
   2. 1건 삽입 → 비즈니스 처리 → 같은 트랜잭션 끝에서 `response_status`, `response_body`를 채우고 커밋.
   3. 0건 → 트랜잭션을 롤백하고 기존 행을 조회한다. `request_hash`가 같으면 저장된 응답을 반환하고, 다르면 `409 IDEMPOTENCY_KEY_REUSED`.
 - 키 기록과 비즈니스 데이터가 함께 커밋되거나 함께 롤백되므로, 장애가 나도 "키는 있는데 데이터가 없는" 상태나 "데이터는 있는데 키가 없는" 상태가 생기지 않는다. 그래서 `IN_PROGRESS` 상태가 필요 없다.
@@ -191,6 +209,7 @@
   - `idx_tx_refund_candidates`: `(user_id, account_name, normalized_description, amount_krw, transacted_on) WHERE entry_kind = 'NORMAL' AND tx_type = 'EXPENSE' AND source = 'CSV'` — 취소 행의 원거래 매칭 (수동 거래는 후보가 아님, SPEC §2.2)
   - `idx_tx_refund_unmatched`: `(user_id) WHERE exclusion_reason = 'REFUND_UNMATCHED'` — 재매칭 대상 조회
 - `row_fingerprint`의 계산식은 SPEC §2.4가 기준이다: `SHA-256(user_id, transacted_on, tx_type, entry_kind, normalized_description, amount_key, account_name, occurrence_index)`. `amount_key`는 외화면 `원통화:원금액`(예: `USD:11.11`), 원화면 `KRW:원화금액`이다. 환율이 달라도 같은 외화 거래는 같은 키가 된다.
+  - 수동 등록 거래(`source = MANUAL`)는 `SHA-256(user_id, "MANUAL", idem_key, created_at)`이다. `created_at`은 선점한 `idempotency_keys` 행의 생성 시각(UTC, 마이크로초 6자리 고정 문자열)이다(2026-11-24 변경, SPEC §2.4). 변경 전 식으로 저장된 행은 그대로 두며, `uq_tx_user_fingerprint`는 유지한다.
 - `source_type`이 `KAGGLE_SAMPLE`인 데이터는 DATASET.md의 D1뿐이다. D2·D3·D4는 DB에 적재하지 않는다.
 - 기존 `idx_tx_user_spent_at (user_id, is_excluded, spent_at DESC)`는 `idx_tx_user_date`와 부분 인덱스로 대체한다.
 ## 6. `monthly_pattern_snapshots` (예측 결과 스냅샷, 폴백용)

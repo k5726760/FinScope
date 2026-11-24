@@ -25,4 +25,23 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** uq_users_email_lower 인덱스를 타도록 lower(email)로 찾는다. */
     @Query(nativeQuery = true, value = "SELECT * FROM users WHERE lower(email) = lower(:email)")
     Optional<User> findByEmailIgnoringCase(@Param("email") String email);
+
+    // ------------------------------------------------------------------ 잠금 순서 ① users (SPEC §3.0, AGENTS §2)
+    // 트랜잭션 시작 직후 네이티브 쿼리로 바로 잠근다. 버전 증가는 실제 변경이 확정된 뒤 같은 트랜잭션 끝에서 한다.
+
+    /** 버전을 올릴 수 있는 트랜잭션: FOR UPDATE */
+    @Query(nativeQuery = true, value = "SELECT id FROM users WHERE id = :id FOR UPDATE")
+    Optional<Long> lockForUpdate(@Param("id") long id);
+
+    /** 읽기만 하는 트랜잭션(프로필 생성·수정): FOR SHARE */
+    @Query(nativeQuery = true, value = "SELECT id FROM users WHERE id = :id FOR SHARE")
+    Optional<Long> lockForShare(@Param("id") long id);
+
+    /** 원장 버전 +1 (값이 실제로 바뀐 경우에만 호출) */
+    @Modifying
+    @Query(nativeQuery = true, value = "UPDATE users SET ledger_version = ledger_version + 1 WHERE id = :id")
+    int incrementLedgerVersion(@Param("id") long id);
+
+    @Query(nativeQuery = true, value = "SELECT ledger_version FROM users WHERE id = :id")
+    long ledgerVersion(@Param("id") long id);
 }

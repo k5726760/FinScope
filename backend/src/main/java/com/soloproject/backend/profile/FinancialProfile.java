@@ -1,0 +1,90 @@
+package com.soloproject.backend.profile;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Objects;
+
+import com.soloproject.backend.profile.domain.PayCycle;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+
+/**
+ * financial_profiles (SCHEMA §2). 사용자와 1:1, PK = user_id.
+ * {@code version}은 JPA {@code @Version} 낙관적 락이다. 값이 실제로 바뀐 경우에만 UPDATE가 나가고 버전이 오른다.
+ */
+@Entity
+@Table(name = "financial_profiles")
+public class FinancialProfile {
+
+    @Id
+    @Column(name = "user_id")
+    private Long userId;
+
+    @Column(name = "current_balance", nullable = false)
+    private long currentBalance;
+
+    @Column(name = "balance_as_of", nullable = false)
+    private LocalDate balanceAsOf;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pay_cycle", nullable = false, length = 10)
+    private PayCycle payCycle;
+
+    @Column(name = "pay_amount", nullable = false)
+    private long payAmount;
+
+    @Column(name = "payday")
+    private Short payday;
+
+    @Column(name = "pay_anchor_date")
+    private LocalDate payAnchorDate;
+
+    @Column(name = "target_savings", nullable = false)
+    private long targetSavings;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    protected FinancialProfile() {
+    }
+
+    /** 요청 값과 저장 값이 모두 같은지 (같으면 버전·이벤트를 바꾸지 않는다) */
+    public boolean sameValues(ProfileValues v) {
+        return currentBalance == v.currentBalance() && Objects.equals(balanceAsOf, v.balanceAsOf())
+                && payCycle == v.payCycle() && payAmount == v.payAmount()
+                && Objects.equals(payday == null ? null : payday.intValue(), v.payday())
+                && Objects.equals(payAnchorDate, v.payAnchorDate()) && targetSavings == v.targetSavings();
+    }
+
+    public void apply(ProfileValues v, Instant now) {
+        this.currentBalance = v.currentBalance();
+        this.balanceAsOf = v.balanceAsOf();
+        this.payCycle = v.payCycle();
+        this.payAmount = v.payAmount();
+        this.payday = v.payday() == null ? null : v.payday().shortValue();
+        this.payAnchorDate = v.payAnchorDate();
+        this.targetSavings = v.targetSavings();
+        this.updatedAt = now;
+    }
+
+    public Long getUserId() { return userId; }
+    public long getCurrentBalance() { return currentBalance; }
+    public LocalDate getBalanceAsOf() { return balanceAsOf; }
+    public PayCycle getPayCycle() { return payCycle; }
+    public long getPayAmount() { return payAmount; }
+    public Integer getPayday() { return payday == null ? null : payday.intValue(); }
+    public LocalDate getPayAnchorDate() { return payAnchorDate; }
+    public long getTargetSavings() { return targetSavings; }
+    public long getVersion() { return version; }
+    public Instant getUpdatedAt() { return updatedAt; }
+}

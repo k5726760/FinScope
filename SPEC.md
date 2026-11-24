@@ -77,6 +77,14 @@
 **(1) 파일·요청 단위 멱등성**
 - 업로드와 수동 등록 요청에는 `Idempotency-Key` 헤더가 필수다.
 - `idempotency_keys(user_id, idem_key, request_hash, response_status, response_body, expires_at)`에 저장하며 보관 기간은 24시간이다.
+- **만료 정책** (2026-11-24 확정):
+  - 유효기간은 24시간이다. `created_at`은 키를 선점한 시각(앱 `Clock`, 마이크로초), `expires_at = created_at + 24시간`.
+  - `expires_at ≤ 현재 시각`(앱 `Clock`)이면 만료다. 정확히 24시간이 된 시각부터 만료다.
+  - 만료된 키는 **정리 배치 실행 여부와 관계없이 신규 키**로 취급한다. 아래 1단계의 키 기록을 PostgreSQL 원자적 UPSERT(`INSERT ... ON CONFLICT (user_id, idem_key) DO UPDATE ... WHERE idempotency_keys.expires_at <= :now`)로 하여, 만료 행만 새 요청의 `request_hash`·`created_at`·`expires_at`으로 바꾸고 이전 응답을 지운다. 새 응답은 같은 트랜잭션 끝에서 기록한다.
+  - 만료되지 않은 키는 기존 규칙(같은 요청은 저장된 응답, 다른 요청은 `409`)을 그대로 따른다.
+  - 같은 만료 키로 여러 요청이 동시에 오면 첫 UPSERT가 행을 잠그고, 나머지는 그 트랜잭션이 끝난 뒤 조건을 다시 평가해 0건이 된다(저장된 응답 반환). 신규 거래는 한 건만 저장된다.
+  - 신규 요청 처리가 실패하면 만료 키의 교체도 함께 롤백되어 이전 행이 그대로 남는다.
+  - **정리 배치**: `expires_at ≤ 현재 시각`인 행을 묶음 단위로 지운다(`FOR UPDATE SKIP LOCKED`). 재사용 중이라 잠긴 행은 건너뛰고, 커밋 전인 신규 키는 보이지 않으므로 지우지 않는다. 정리 중인 행과 같은 키로 요청이 오면 정리 트랜잭션이 끝날 때까지 기다린 뒤 신규 키로 처리된다. 자동 실행 주기는 아직 정하지 않았다(P5 후속 검토 항목, PLAN 기록).
 - **키 기록과 비즈니스 데이터 저장을 한 트랜잭션으로 묶는다.** 트랜잭션 순서:
   1. 첫 문장으로 키를 `INSERT ... ON CONFLICT DO NOTHING`. 같은 키로 동시에 들어온 다른 요청은 PostgreSQL이 앞 트랜잭션이 끝날 때까지 기다리게 한다(PostgreSQL 16에서 확인).
   2. 삽입 성공 → 비즈니스 데이터 저장(업로드는 `import_batches` 접수, 수동 등록은 거래 저장) → 응답을 키 행에 기록 → 커밋.
@@ -94,7 +102,10 @@
   - 이유: 같은 달러 거래라도 업로드할 때 환율을 다르게 넣으면 `amount_krw`가 달라진다. 기간이 겹치는 두 파일은 파일 해시로 막을 수 없으므로, 환율의 영향을 받지 않는 원금액으로 판정한다.
 - `tx_type`과 `entry_kind`를 포함하는 이유: 같은 날 같은 카드·가맹점·금액으로 결제와 취소가 함께 있으면 두 행의 키가 같아져 취소 행이 누락된다. 취소 행도 `tx_type = EXPENSE`이므로 둘을 구분하는 것은 `entry_kind`다.
 - `account_name`이 NULL이면 빈 문자열로 치환한다.
-- **수동 등록 거래**(`source = MANUAL`)는 파일이 없어 `occurrence_index`를 정할 수 없으므로 `row_fingerprint = SHA-256(user_id, "MANUAL", idem_key)`를 쓴다.
+- **수동 등록 거래**(`source = MANUAL`)는 파일이 없어 `occurrence_index`를 정할 수 없으므로 `row_fingerprint = SHA-256(user_id, "MANUAL", idem_key, created_at)`를 쓴다 (2026-11-24 변경).
+  - `created_at`은 HTTP 요청 시각이 아니라 이 요청이 **선점한 멱등성 키의 생성 시각**이다. UTC, 마이크로초 6자리 고정 문자열(예: `2026-11-24T06:31:00.123456Z`)로 정규화한다.
+  - 유효기간 안의 재전송은 같은 키 행(같은 `created_at`)과 저장된 응답을 쓰므로 거래가 새로 생기지 않는다. 만료된 키를 재사용할 때만 새 `created_at`이 부여되어 이전 거래와 fingerprint가 달라진다. 변경 전 식 `SHA-256(user_id, "MANUAL", idem_key)`로는 만료 키 재사용 시 `UNIQUE (user_id, row_fingerprint)`에 걸려 신규 거래를 저장할 수 없었다.
+  - 변경 전 식으로 저장된 기존 거래의 fingerprint는 일괄 변경하지 않는다. 입력 문자열이 달라 새 식과 충돌하지 않는다. CSV 거래의 식은 바뀌지 않는다.
   - 같은 날 같은 커피를 두 번 수동 등록해도 요청마다 키가 달라 둘 다 저장된다. 같은 요청의 재전송은 멱등성 키(§2.4 (1))가 막는다.
   - 수동 등록 거래와 CSV 거래는 서로 중복 판정하지 않는다. 같은 거래를 수동으로 넣고 나중에 CSV로도 올리면 두 건이 된다. 업로드 결과에 "같은 날짜·금액·가맹점의 수동 등록 거래가 있음" 경고(`POSSIBLE_MANUAL_DUPLICATE`)를 보여준다.
   - 수동 등록은 카드 내역에 없는 **현금 거래 입력용**으로 안내하고, 수동 등록 화면은 저장 전에 같은 조건의 기존 거래를 보여준다.
