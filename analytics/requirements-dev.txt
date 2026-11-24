@@ -1,0 +1,19 @@
+# 개발·검증 의존성 (ruff, mypy, pytest, httpx(TestClient)) — pip freeze로 고정
+# 설치: .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+-r requirements.txt
+# mypy: Windows 스마트 앱 컨트롤이 mypyc 컴파일 DLL(mypy 2.x의 librt 포함)을 차단해서
+#       librt에 의존하지 않는 1.17.1을 순수 Python으로 설치한다 (2026-11-24 실측)
+--no-binary mypy
+certifi==2026.11.20
+colorama==0.4.6 ; sys_platform == "win32"
+httpcore==1.0.9
+httpx==0.28.1
+iniconfig==2.3.1
+mypy==1.17.1
+mypy_extensions==1.2.0
+packaging==26.4
+pathspec==1.1.1
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0
+ruff==0.17.6

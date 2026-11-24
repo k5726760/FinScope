@@ -1,0 +1,510 @@
+# API.md — REST API 및 DTO 계약
+
+> 관련 문서: `SPEC.md`(기능), `SCHEMA.md`(DB), `AGENTS.md`(개발 규칙), `DATASET.md`(데이터).
+> 이 문서는 **API 엔드포인트, 요청·응답 필드, DTO 모양, 필드 이름 매핑**의 기준이다. 기능 정책은 SPEC, DB는 SCHEMA가 기준이다(AGENTS.md §0).
+> 이 문서는 **계약을 먼저 쓰고 구현이 따르는(contract-first)** 문서다. 구현 후 springdoc·FastAPI가 만든 OpenAPI와 비교한다(§8).
+## 0. 결정 사항 (2026-11-24)
+
+| # | 항목 | 결정 | 근거 |
+|---|---|---|---|
+| 1 | 프론트엔드 | **Vue로 만든다** | CORS 설정 필요(§1.4) |
+| 2 | 인증 | **Access 토큰만** 사용 (Refresh 토큰 없음) | 개인 프로젝트 범위. 한계는 §2.3 |
+| 3 | 거래 수정·삭제 | **CSV 거래는 불가, 수동 등록 거래만 수정·소프트 삭제** (2026-11-24 변경) | CSV는 원본 파일이 기준이라 바꾸지 않는다. 수동 거래는 사용자가 입력한 데이터라 오타를 고칠 수 있어야 한다. 분류 확정(§4.4)은 원장 편집이 아니라 분석 라벨 수정이라 모든 지출에 허용한다 |
+| 4 | 필드 이름 | 외부 API는 `camelCase`, 내부 Analytics API는 `snake_case`, 시스템 간 명시적 매핑 | AGENTS.md §1.3 |
+| 5 | 페이지네이션 | **커서 방식** | offset 방식보다 안정적인 페이지 이동과 인덱스 기반 조회 성능을 제공한다. 세부 보장 범위는 §1.6을 따른다 |
+
+나머지는 저장소에 있는 각 문서의 현재 내용을 따른다(이 문서에 버전 번호를 적지 않는다). 각 영역의 기준 문서는 AGENTS.md §0 표를 따른다.
+## 1. 공통 규칙
+### 1.1 주소와 형식
+- 외부 API 기본 경로: `/api/v1`. 내부 Analytics API: `/internal/v1`(§7).
+- 사용자 데이터는 **`/api/v1/me/...`** 경로로만 접근한다. 경로·쿼리·본문에 `userId`를 받지 않는다(AGENTS.md §5).
+- 요청·응답 본문: `application/json; charset=UTF-8`. 파일 업로드만 `multipart/form-data`.
+- 모든 응답에 `X-Request-Id` 헤더를 준다. 요청에 있으면 그 값을 쓰고, 없으면 서버가 만든다. 에러 응답의 `traceId`와 같은 값이다.
+### 1.2 값 표현
+| 종류 | 표현 | 예 |
+|---|---|---|
+| 원 단위 금액 | JSON 정수 (원) | `2925113` |
+| 소수가 있는 값 (일평균, 개월 수, 점수, 환율) | **10진수 문자열** | `"30814.13"`, `"3.5"`, `"1345"` |
+| 날짜 | ISO 8601 날짜 | `"2019-10-01"` |
+| 연월 | `YYYY-MM` | `"2019-10"` |
+| 일시 | ISO 8601, KST 오프셋 | `"2026-11-24T15:31:00+09:00"` |
+| 상태값·종류 | 대문자 문자열 enum | `"FIXED"`, `"CASH_SHORTAGE"` |
+| 값 없음 | 필드를 생략하지 않고 `null` | `"depletionDate": null` |
+
+- 금액이 정수인 이유: 원화는 소수가 없다.
+- **JavaScript 안전 정수 범위**: JSON 숫자는 Vue에서 `Number`로 읽히고, `Number.MAX_SAFE_INTEGER`(2^53 − 1, 약 9천조)까지만 정확하다.
+  - 입력 금액 상한은 모든 필드 공통 **999,999,999,999원(약 1조)**. 합계·시뮬레이션 결과는 따로 검사해 범위를 넘으면 `422 AMOUNT_OUT_OF_RANGE`(SPEC §2.3). 최솟값은 필드마다 다르다:
+    | 필드 | 최솟값 | 이유 |
+    |---|---:|---|
+    | 거래 금액 (`amount`, 수동 등록·수정, CSV 행) | 1원 | 0원 거래는 의미가 없다. 방향은 `txType`이 나타낸다 |
+    | `currentBalance` | 0원 | 잔액이 없는 사용자 |
+    | `payAmount` | 0원 | 급여가 없는 사용자(무직, 퇴사 시나리오) |
+    | `targetSavings` | 0원 | 저축 목표가 없는 사용자 |
+    | 런웨이 시뮬레이션의 `currentBalance`·`payAmount` | 0원 | 프로필과 같다 |
+    | 급여 시뮬레이션의 `newMonthlyIncome` | 현재 환산 월급 + 1원 | 인상분이 0 이하면 `400 INVALID_INCOME_INCREASE` |
+    | 급여 시뮬레이션의 `targetSavings` | 0원 | 프로필과 같다 |
+  - 시뮬레이션 잔액은 음수가 될 수 있다(`minBalance`). 계산값이 `±(2^53 − 1)`을 벗어나면 응답하지 않고 `422 AMOUNT_OUT_OF_RANGE`를 준다.
+  - ID: `BIGINT IDENTITY`는 1부터 하나씩 늘어 실제로 2^53에 닿지 않는다. 그래도 서버는 응답 직렬화 시 2^53 − 1을 넘는 정수가 있으면 오류로 기록한다.
+- 소수 값을 문자열로 주는 이유: JSON 숫자는 받는 쪽에서 float로 읽혀 오차가 생긴다. Vue는 화면 표시만 하고 계산하지 않는다.
+### 1.3 공통 헤더
+| 헤더 | 방향 | 용도 |
+|---|---|---|
+| `Authorization: Bearer <token>` | 요청 | 인증 (§2) |
+| `Idempotency-Key` | 요청 | 업로드·수동 등록에 필수. UUID 권장, 최대 100자 (SPEC §2.4) |
+| `If-Match` | 요청 | 낙관적 락. 조회 때 받은 `ETag` 값을 그대로 보낸다 |
+| `ETag` | 응답 | 리소스 버전. 형식 `"<version>"` (예: `"3"`) |
+| `X-Request-Id` | 요청·응답 | 요청 추적 |
+### 1.4 CORS (Vue 프론트엔드)
+- 허용 출처: 환경 변수 `APP_CORS_ALLOWED_ORIGINS` (개발 기본값 `http://localhost:5173`). `*`은 쓰지 않는다.
+- 허용 메서드: `GET, POST, PUT, PATCH, DELETE, OPTIONS`
+- 허용 요청 헤더: `Authorization, Content-Type, Idempotency-Key, If-Match, X-Request-Id`
+- 노출 응답 헤더: `ETag, X-Request-Id, Location`
+- 쿠키를 쓰지 않으므로 `allowCredentials = false`.
+### 1.5 에러 응답
+모든 에러는 AGENTS.md §7의 형식이다. 코드는 SPEC §6 표에 있는 것만 쓴다.
+```json
+{
+  "code": "INVALID_REQUEST",
+  "message": "payday는 1에서 28 사이여야 합니다.",
+  "timestamp": "2026-11-24T15:31:00+09:00",
+  "traceId": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
+  "errors": [{"field":"payday","reason":"must be between 1 and 28"}]
+}
+```
+- `errors[].field`는 요청 필드 이름(camelCase)이다. 입력 검증 실패일 때만 포함한다.
+### 1.6 커서 페이지네이션
+목록 API는 모두 같은 방식이다.
+
+**요청 쿼리**
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `limit` | 50 | 1~100. 범위 밖이면 `400 INVALID_REQUEST` |
+| `cursor` | 없음 | 이전 응답의 `nextCursor`. 첫 페이지는 생략 |
+
+**응답 본문**
+```json
+{"items":[],"nextCursor":"eyJrIjpbIjIwMTktMDktMjIiLDc5N119","hasNext":true}
+```
+- 커서는 **마지막 항목의 정렬 키**를 JSON으로 만든 뒤 base64url로 인코딩한 불투명 문자열이다. 클라이언트는 해석하지 않는다.
+  - 거래: `(transactedOn, id)` 내림차순 → `{"k":["2019-09-22",797]}`
+  - 업로드·알림: `(createdAt, id)` 내림차순
+- 다음 페이지 쿼리(거래 예):
+  ```sql
+  SELECT ... FROM transactions
+   WHERE user_id = :userId
+     AND (transacted_on, id) < (:lastTransactedOn, :lastId)
+     -- + 필터 조건
+   ORDER BY transacted_on DESC, id DESC
+   LIMIT :limit + 1;
+  ```
+  `limit + 1`건을 읽어 한 건이 더 있으면 `hasNext = true`. 인덱스는 SCHEMA §5 `idx_tx_user_date (user_id, transacted_on DESC, id DESC)`.
+- 커서에는 필터가 들어가지 않는다. 다음 페이지를 요청할 때도 **같은 필터를 다시 보낸다**. 필터를 바꾸면 커서 없이 첫 페이지부터 조회한다.
+- 커서를 해석할 수 없으면 `400 INVALID_REQUEST`(`errors[].field = "cursor"`). 커서를 조작해도 쿼리에 `user_id` 조건이 있어 다른 사용자의 데이터는 보이지 않으므로 서명하지 않는다.
+- offset을 쓰지 않는 이유: 조회 중에 새 거래가 적재되면 offset 방식은 같은 행을 두 번 보여주거나 건너뛴다. 뒤 페이지로 갈수록 느려지기도 한다.
+- **커서 방식이 보장하는 것과 못 하는 것**
+  - 보장: 조회 중에 다른 행이 추가돼도 **이미 본 행이 다시 나오지 않는다**. 각 페이지는 정렬 키로 이어지기 때문이다.
+  - 못 함: 조회 도중 수동 거래의 **거래일이 바뀌면**(§4.4 수정) 그 행은 한 번 더 보이거나 빠질 수 있고, 아직 보지 않은 위치에 새 행이 끼어들면 그 행은 뒤 페이지에 나온다. 삭제된 행은 다음 페이지부터 빠진다.
+  - 전체를 정확히 다시 보려면 커서 없이 처음부터 조회한다. Vue는 수정·삭제 후 목록을 처음부터 다시 불러온다.
+## 2. 인증
+### 2.1 방식
+- **JWT Access 토큰만** 쓴다. 서명 `HS256`, 비밀키는 환경 변수 `APP_JWT_SECRET`(32바이트 이상).
+- 유효 기간 **60분**. 클레임: `sub`(사용자 ID), `iat`, `exp`. 이메일 등 개인정보는 넣지 않는다.
+- 서버는 토큰을 저장하지 않는다(stateless).
+- 비밀번호는 BCrypt(cost 10)로 저장한다.
+### 2.2 Vue에서의 토큰 보관
+- 토큰은 **메모리(Pinia store)에 두고 `sessionStorage`에 복사**한다. 새로고침해도 유지되고, 탭을 닫으면 지워진다.
+- 모든 API 요청에 `Authorization: Bearer <token>`을 붙인다(axios interceptor).
+- `401` 응답을 받으면 토큰을 지우고 로그인 화면으로 보낸다. 만료 직전 자동 갱신은 없다.
+- XSS로 토큰이 탈취될 수 있으므로: 사용자 데이터(거래 설명 등)를 `v-html`로 출력하지 않는다. 배포 시 `Content-Security-Policy` 헤더를 둔다.
+### 2.3 Access 토큰만 쓸 때의 한계 (README에 명시)
+- 로그아웃은 클라이언트가 토큰을 버리는 것이다. 이미 발급된 토큰은 만료(최대 60분)까지 서버가 막을 수 없다.
+- 60분이 지나면 작업 중이라도 다시 로그인해야 한다.
+- 확장할 때는 Refresh 토큰(재발급 시 교체)과 `refresh_tokens` 테이블을 추가한다.
+### 2.4 엔드포인트
+#### `POST /api/v1/auth/signup` — 회원가입 (인증 불필요)
+```json
+{"email":"demo@example.com","password":"Passw0rd!demo"}
+```
+- 검증: `email` 형식·최대 100자, `password`는 8자 이상이고 **UTF-8로 72바이트 이하**.
+  - BCrypt는 72바이트를 넘는 부분을 조용히 버린다. 한글은 한 글자가 3바이트라 "64자 이하"만 검사하면 한글 25자 이후는 비밀번호에 반영되지 않는다. 그래서 글자 수가 아니라 바이트 수로 막는다.
+- `201 Created`, `Location: /api/v1/me`
+```json
+{"userId":1,"email":"demo@example.com","createdAt":"2026-11-24T15:31:00+09:00"}
+```
+- 이미 있는 이메일(대소문자 무시): `409 EMAIL_ALREADY_EXISTS`
+#### `POST /api/v1/auth/login` — 로그인 (인증 불필요)
+```json
+{"email":"demo@example.com","password":"Passw0rd!demo"}
+```
+- `200 OK`
+```json
+{"accessToken":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig","tokenType":"Bearer","expiresIn":3600}
+```
+- 이메일이 없거나 비밀번호가 틀리면 둘 다 `401 INVALID_CREDENTIALS` (어느 쪽이 틀렸는지 알려주지 않는다).
+#### `GET /api/v1/me` — 내 정보
+```json
+{"userId":1,"email":"demo@example.com","createdAt":"2026-11-24T15:31:00+09:00"}
+```
+## 3. 재무 프로필
+#### `GET /api/v1/me/financial-profile`
+- `200 OK`, `ETag: "3"`
+```json
+{
+  "currentBalance": 5000000,
+  "balanceAsOf": "2019-10-01",
+  "payCycle": "BIWEEKLY",
+  "payAmount": 2690000,
+  "payday": null,
+  "payAnchorDate": "2019-09-27",
+  "targetSavings": 0,
+  "monthlyIncome": 5828333,
+  "staleBalance": true,
+  "updatedAt": "2026-11-24T15:31:00+09:00"
+}
+```
+- `monthlyIncome`은 저장값이 아니라 환산 월급 계산값이다(SPEC §3.D).
+- `staleBalance`: `balanceAsOf`가 오늘보다 35일 넘게 지났으면 `true` (SPEC §3.0).
+- 프로필이 아직 없으면 `404 RESOURCE_NOT_FOUND`(프로필 리소스 자체가 없음). Vue는 이때 프로필 입력 화면을 보여준다.
+#### `PUT /api/v1/me/financial-profile` — 생성 또는 전체 교체
+```json
+{
+  "currentBalance": 5000000,
+  "balanceAsOf": "2019-10-01",
+  "payCycle": "BIWEEKLY",
+  "payAmount": 2690000,
+  "payday": null,
+  "payAnchorDate": "2019-09-27",
+  "targetSavings": 0
+}
+```
+- 프로필이 없을 때: `If-Match` 없이 보내면 생성, `201 Created`.
+- 프로필이 있을 때: **`If-Match` 필수**. 없으면 `400 INVALID_REQUEST`, 버전이 다르면 `409 CONCURRENT_MODIFICATION`(SPEC §6). 성공하면 `200 OK`와 새 `ETag`.
+- 검증: SCHEMA §2 제약과 같다. `MONTHLY`면 `payday`(1~28) 필수·`payAnchorDate`는 `null`, `BIWEEKLY`면 반대. `balanceAsOf`는 오늘(KST)보다 미래일 수 없다.
+- 프로필을 처음 만들거나 **어떤 값이든 실제로 바뀌면** 프로필 `version`이 오르고 아웃박스에 `ForecastRequested` 이벤트를 기록한다. 이 이벤트로 스냅샷을 다시 만들고 알림을 확인한다(SPEC §3.0, §4). 모든 값이 같은 `PUT`은 버전·`ETag`·이벤트가 바뀌지 않는다.
+- 응답 본문은 `GET`과 같다.
+## 4. 업로드와 거래
+### 4.1 `POST /api/v1/me/imports` — CSV 업로드 접수
+- 헤더: `Idempotency-Key` 필수.
+- 본문 `multipart/form-data`:
+  | 파트 | 필수 | 설명 |
+  |---|---|---|
+  | `file` | O | CSV, 10MB 이하 |
+  | `sourceType` | O | `KAGGLE_SAMPLE` \| `DOMESTIC_CARD` |
+  | `exchangeRate` | `KAGGLE_SAMPLE`이면 O | 10진수 문자열, 예 `"1345"` |
+- `202 Accepted`, `Location: /api/v1/me/imports/12`
+```json
+{"importId":12,"status":"PENDING","duplicateOf":null}
+```
+- 이미 `COMPLETED`된 같은 파일이면 새로 접수하지 않고 `200 OK`와 `{"importId": 7, "status": "COMPLETED", "duplicateOf": 7}`.
+- 에러: `400 INVALID_FILE_FORMAT`(헤더·인코딩 불일치), `413 FILE_TOO_LARGE`, `409 IMPORT_IN_PROGRESS`, `409 IDEMPOTENCY_KEY_REUSED`.
+- 멱등성 키의 `request_hash`는 파일 SHA-256 + `sourceType` + `exchangeRate`로 계산한다.
+### 4.2 `GET /api/v1/me/imports/{importId}` — 처리 상태
+- Vue는 `status`가 `PENDING`/`PROCESSING`인 동안 **2초 간격으로 폴링**한다(최대 5분).
+```json
+{
+  "importId": 12,
+  "sourceType": "KAGGLE_SAMPLE",
+  "originalFilename": "personal_transactions.csv",
+  "status": "COMPLETED",
+  "exchangeRate": "1345",
+  "totalRows": 806,
+  "insertedCount": 806,
+  "skippedDuplicateCount": 0,
+  "failedCount": 0,
+  "failedRows": [],
+  "periodStart": "2018-01-01",
+  "periodEnd": "2019-09-30",
+  "warnings": [],
+  "errorMessage": null,
+  "createdAt": "2026-11-24T15:31:00+09:00",
+  "completedAt": "2026-11-24T15:31:04+09:00"
+}
+```
+- `failedRows`: 최대 100건 `[{ "row": 15, "reason": "INVALID_DATE" }]`. 나머지는 `failedCount`로만 센다.
+- `warnings`: `[{ "type": "REFUND_UNMATCHED", "row": 40, "reason": "AMOUNT_MISMATCH" }]`, `[{ "type": "POSSIBLE_MANUAL_DUPLICATE", "row": 52, "transactionId": 901 }]` (SPEC §2.2, §2.4).
+### 4.3 `GET /api/v1/me/imports` — 업로드 이력
+- 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. `items`는 §4.2에서 `failedRows`, `warnings`를 뺀 요약이다.
+### 4.4 거래
+#### `POST /api/v1/me/transactions` — 수동 등록
+- 헤더: `Idempotency-Key` 필수. 카드 내역에 없는 **현금 거래 입력용**이다. 금액은 원화만 받는다.
+```json
+{
+  "transactedOn": "2019-09-28",
+  "description": "전통시장 현금",
+  "amount": 23000,
+  "txType": "EXPENSE",
+  "category": "Groceries",
+  "accountName": "Cash"
+}
+```
+- 검증: `amount` 1 이상 정수, `transactedOn`은 오늘(KST) 이하, `category`는 `GET /categories` 목록 안의 값.
+- `201 Created`, `Location: /api/v1/me/transactions/902`
+```json
+{"transaction":{"id":902,"transactedOn":"2019-09-28","description":"전통시장 현금","amount":23000,"txType":"EXPENSE","entryKind":"NORMAL","category":"Groceries","accountName":"Cash","source":"MANUAL","expenseType":"UNCLASSIFIED","classificationReason":null,"isUserOverridden":false,"isExcluded":false,"exclusionReason":null,"isAnomaly":false,"anomalyScore":null,"originalAmount":null,"originalCurrency":null,"editable":true,"version":0},"possibleDuplicates":[]}
+```
+- `editable`: `source = MANUAL`이면 `true`. Vue는 이 값으로 수정·삭제 버튼을 보여준다.
+- `possibleDuplicates`: 같은 날짜·금액·정규화 가맹점의 기존 거래 ID 목록. 저장은 그대로 하고 경고만 준다. Vue는 **저장 전에** 같은 조건의 조회(`GET /me/transactions?from=&to=&q=`)로 확인 창을 띄우고, 이미 저장된 중복은 수동 거래 삭제(아래)로 정리한다.
+#### `GET /api/v1/me/transactions` — 거래 목록
+- 커서 페이지네이션(§1.6). 필터(모두 선택):
+  | 쿼리 | 설명 |
+  |---|---|
+  | `from`, `to` | 거래일 범위 (포함) |
+  | `txType` | `INCOME` \| `EXPENSE` |
+  | `expenseType` | `FIXED` \| `VARIABLE` \| `UNCLASSIFIED` |
+  | `category` | 표준 카테고리 |
+  | `isAnomaly` | `true` \| `false` |
+  | `includeExcluded` | 기본 `false`. `true`면 카드대금·취소 행도 포함 |
+  | `q` | 가맹점 검색 (정규화 값 앞부분 일치) |
+- `items`의 각 항목은 `POST` 응답의 `transaction`과 같은 모양이다. 응답 헤더 대신 항목마다 `version`을 준다.
+#### `GET /api/v1/me/transactions/{transactionId}` — 거래 한 건
+- `200 OK`, `ETag: "<version>"`. 본문은 목록 항목과 같다. 삭제된 거래는 `404 RESOURCE_NOT_FOUND`.
+#### `PATCH /api/v1/me/transactions/{transactionId}` — 수동 거래 수정
+- **수동 등록 거래만** 수정할 수 있다(SPEC §2.7). CSV 거래면 `409 TRANSACTION_NOT_EDITABLE`.
+- 헤더: `If-Match: "<version>"` 필수. 불일치면 `409 CONCURRENT_MODIFICATION`.
+- 바꿀 필드만 보낸다.
+```json
+{"amount":2300,"description":"전통시장 현금 (오타 수정)"}
+```
+- 수정 가능 필드: `transactedOn`, `description`, `amount`, `txType`, `category`, `accountName`. 검증은 수동 등록과 같다.
+- `200 OK`, 새 `ETag`. 본문은 거래 한 건. 분석 결과(`expenseType`, `isAnomaly` 등)는 초기화되어 `UNCLASSIFIED`로 돌아오고, 재분석이 끝나면 바뀐다.
+- 재전송 주의: 같은 요청을 두 번 보내면 두 번째는 `If-Match`가 옛 버전이라 `409`가 된다. Vue는 `409`를 받으면 다시 조회해서 이미 반영됐는지 확인한다.
+#### `DELETE /api/v1/me/transactions/{transactionId}` — 수동 거래 삭제 (소프트 삭제)
+- **수동 등록 거래만**. CSV 거래면 `409 TRANSACTION_NOT_EDITABLE`.
+- 헤더: `If-Match`는 선택. 보내면 버전을 확인한다.
+- `204 No Content`. 이미 삭제된 거래도 `204`(멱등). 삭제된 거래는 목록·집계·관측 일수에서 빠진다.
+#### `PATCH /api/v1/me/transactions/{transactionId}/expense-type` — 분류 확정
+- 원장 값(날짜·금액·가맹점)은 바꾸지 않고 **분석 라벨만** 확정한다(SPEC §3.A 우선순위 1).
+- 헤더: `If-Match: "<version>"` 필수.
+```json
+{"expenseType":"FIXED","applyToSimilar":true}
+```
+- `applyToSimilar = true`면 같은 정규화 가맹점의 다른 거래에도 같은 값을 확정한다.
+- `200 OK`: `{ "updatedCount": 3, "transaction": { ... } }`. 버전이 다르면 `409 CONCURRENT_MODIFICATION`. 수입·카드대금·취소 행이면 `400 INVALID_REQUEST`.
+- 같은 트랜잭션에서 값이 실제로 바뀌었으면 `users.ledger_version`을 올리고 `AnomalyCheckRequested` 이벤트(영향 범위 재판정)를 기록한다(SPEC §3.0, §3.C).
+### 4.5 `GET /api/v1/categories` — 표준 카테고리 (인증 불필요)
+```json
+{"items":[{"code":"Groceries","fixedByRule":false,"recurrenceExcluded":true},{"code":"Utilities","fixedByRule":true,"recurrenceExcluded":false}]}
+```
+- `fixedByRule`: SPEC §3.A 카테고리 규칙으로 `FIXED`가 되는지. `recurrenceExcluded`: 반복 판정 제외 목록인지.
+### 4.6 제공하지 않는 것
+- CSV 거래의 수정·삭제, 삭제된 수동 거래 되살리기, 업로드 취소, 회원 탈퇴.
+- 데모 데이터를 다시 올리고 싶으면 새 계정으로 업로드한다.
+## 5. 분석 결과
+### 5.1 `GET /api/v1/me/forecast` — 월 지출 예측
+- 기준일은 프로필의 `balanceAsOf`다(SPEC §3.0). 프로필이 없으면 `422 PROFILE_REQUIRED`. 런웨이(§5.2, §5.3)와 급여 시뮬레이션(§5.4)도 같다.
+```json
+{
+  "asOfDate": "2019-10-01",
+  "targetMonth": "2019-10",
+  "basisStart": "2019-07-01",
+  "basisEnd": "2019-09-30",
+  "observedDays": 92,
+  "coverageRatio": "1.00",
+  "predictedMonthlyExpense": 2839248,
+  "longTermMonthlyExpense": 2823473,
+  "fixedMonthlyTotal": 1969874,
+  "variableDailyAverage": "28044.30",
+  "fixedSchedule": [{"name":"Mortgage Payment","amount":1479500,"billingDay":2}],
+  "anomalyTotal": 431154,
+  "lowConfidence": false,
+  "source": "ANALYTICS",
+  "degraded": false,
+  "snapshotMonth": null,
+  "staleBalance": true
+}
+```
+- 예시 값은 D1 데모 프로필(`balanceAsOf = 2019-10-01`)을 SPEC의 예측 규칙으로 계산한 실제 값이다(DATASET.md §7). `fixedSchedule`은 9개 항목 중 첫 항목만 적었다.
+- `source`: `ANALYTICS` \| `SNAPSHOT` \| `SIMPLE_AVERAGE` (SPEC §1.4).
+- 관측 일수 30일 미만: `422 INSUFFICIENT_TRANSACTION_DATA`. 장애로 폴백도 불가: `503 ANALYTICS_UNAVAILABLE`.
+### 5.2 `GET /api/v1/me/runway` — 저장된 프로필로 런웨이 계산
+```json
+{
+  "status": "SUSTAINABLE",
+  "monthlyIncome": 5828333,
+  "longTermMonthlyExpense": 2823473,
+  "netCashflow": 3004860,
+  "startDate": "2019-10-02",
+  "depletionDate": null,
+  "depletionMonth": null,
+  "depletesBeyondHorizon": false,
+  "shortageDate": null,
+  "minBalance": 3107252,
+  "recoveryDate": null,
+  "runwayDays": null,
+  "runwayMonths": null,
+  "monthlyBalances": [{"month":"2019-10","endBalance":7568796}],
+  "forecast": {"source":"ANALYTICS","degraded":false,"lowConfidence":false,"targetMonth":"2019-10"},
+  "staleBalance": true
+}
+```
+- `status`와 날짜 필드의 관계는 SPEC §3.D 상태표와 같다. 해당 없는 날짜는 `null`.
+- `runwayMonths`는 문자열(`"3.5"`), `DEPLETING`일 때만 값이 있다.
+- 예시는 §3 프로필(잔액 5,000,000원, 2주 급여)의 계산 결과다. `monthlyBalances`는 60개월 중 첫 달만 적었다. `startDate`는 `balanceAsOf` 다음 날이다(SPEC §3.D).
+- 같은 프로필에서 잔액만 300,000원이면 `status = "CASH_SHORTAGE"`, `shortageDate = "2019-10-02"`, `recoveryDate = "2019-10-11"`, `minBalance = -1592747`이 된다(DATASET.md §7).
+### 5.3 `POST /api/v1/me/runway/simulations` — 가정값으로 런웨이 계산 (저장 안 함)
+- 프로필 값 중 바꿔 보고 싶은 것만 보낸다. 보내지 않은 필드는 저장된 프로필 값을 쓴다. 상태를 바꾸지 않으므로 `Idempotency-Key`가 필요 없다.
+```json
+{
+  "payCycle": "MONTHLY",
+  "payAmount": 2000000,
+  "payday": 25,
+  "payAnchorDate": null
+}
+```
+- `200 OK`, 본문은 §5.2와 같다. 위 예시(잔액 5,000,000원 유지 시 `currentBalance`를 빼고 보냄)는 `DEPLETING`, `depletionDate = "2020-01-24"`, `runwayDays = 115`, `runwayMonths = "3.7"`이다(DATASET.md §7 "급여 감소").
+- `payCycle`을 바꾸면 그 주기에 맞는 필드도 함께 보내야 한다(검증은 §3과 같다).
+### 5.4 `POST /api/v1/me/salary-simulations` — 급여 인상 시 추가 가용 예산 (저장 안 함)
+```json
+{"newMonthlyIncome":6500000,"targetSavings":300000}
+```
+- `targetSavings`를 생략하면 프로필 값을 쓴다.
+- `200 OK`
+```json
+{
+  "currentMonthlyIncome": 5828333,
+  "newMonthlyIncome": 6500000,
+  "incomeDelta": 671667,
+  "deficitOffset": 0,
+  "targetSavings": 300000,
+  "extraMonthlyBudget": 371667,
+  "extraDailyBudget": 11989,
+  "remainingDeficit": 0,
+  "newStatus": "SUSTAINABLE",
+  "newDepletionDate": null
+}
+```
+- `newMonthlyIncome <= currentMonthlyIncome`이면 `400 INVALID_INCOME_INCREASE`.
+## 6. 알림
+#### `GET /api/v1/me/alerts`
+- 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. 쿼리 `unreadOnly`(기본 `false`).
+```json
+{"items":[{"id":31,"alertType":"ANOMALY_DETECTED","alertDate":"2019-09-22","message":"Seafood Restaurant 176,330원이 평소보다 큰 지출입니다.","transactionId":797,"payload":{"amount":176330,"anomalyScore":"5.746"},"transactionDeleted":false,"isRead":false,"createdAt":"2026-11-24T15:31:05+09:00"}],"nextCursor":null,"hasNext":false}
+```
+- `payload`는 `alertType`마다 모양이 다르다: `ANOMALY_DETECTED` → `{amount, anomalyScore}`, `DAILY_BUDGET_EXCEEDED` → `{spent, budget, over}`.
+#### `PATCH /api/v1/me/alerts/{alertId}/read`
+- 본문 없음. `204 No Content`. 이미 읽은 알림이어도 `204`(멱등).
+## 7. 내부 Analytics API (Core → FastAPI)
+### 7.1 공통
+- 기본 경로 `/internal/v1`. **외부에 노출하지 않는다**(Docker 내부 네트워크만, 포트 공개 안 함).
+- 인증: `X-Internal-Token` 헤더(환경 변수 `ANALYTICS_INTERNAL_TOKEN`). 틀리면 `401`.
+- 필드 이름: **`snake_case`**. Pydantic 모델은 `extra="forbid"`로 모르는 필드를 거부한다.
+- 모든 요청에 `request_id`, `as_of_date`를 넣고, 응답에 `analytics_version`과 받은 버전 값을 그대로 돌려준다(AGENTS.md §1.2). 분류·이상 판정은 `ledger_version`(+ 대상 거래 `version`), 예측은 `ledger_version`, `analysis_version`, `profile_version`을 주고받는다(SPEC §3.0 결과별 저장 조건).
+- 금액 `amount_krw`는 정수, 소수 값은 10진수 문자열(§1.2와 같다).
+- 에러 형식(snake_case):
+  ```json
+  {
+    "code": "INSUFFICIENT_TRANSACTION_DATA",
+    "message": "observed_days 12 < 30",
+    "timestamp": "2026-11-24T15:31:00+09:00",
+    "trace_id": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
+    "errors": []
+  }
+  ```
+- **FastAPI 기본 검증 에러도 이 형식으로 바꾼다.** FastAPI는 요청 모델 검증에 실패하면 기본으로 `422`와 `{"detail": [...]}`를 돌려준다. 이 `422`는 우리 계약의 `422 INSUFFICIENT_TRANSACTION_DATA`와 뜻이 다르다.
+  - `RequestValidationError` 예외 처리기를 등록해 `400 INVALID_REQUEST`로 바꾸고, `detail`은 `errors: [{"field": "...", "reason": "..."}]`로 옮긴다.
+  - 처리되지 않은 예외는 `500 INTERNAL_ERROR`로 바꾸고 스택 트레이스를 응답에 넣지 않는다.
+  - Core는 Analytics의 `400`을 **Core 쪽 버그**(계약과 다른 요청을 보냄)로 보고 오류 로그를 남긴 뒤 클라이언트에는 `500 INTERNAL_ERROR`로 응답한다. 폴백하지 않는다.
+- `4xx`는 업무 응답이므로 Core의 서킷브레이커가 실패로 세지 않는다. `5xx`·타임아웃만 실패다(SPEC §1.4).
+### 7.2 `POST /internal/v1/classifications` — 고정비/변동비 분류
+- Core가 보내는 거래: 분류 대상 거래 + 반복 판정에 필요한 **대상 거래 달 기준 직전 2개월**의 같은 사용자 지출(SPEC §3.A).
+```json
+{
+  "request_id": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
+  "as_of_date": "2019-10-01",
+  "ledger_version": 42,
+  "targets": [{"transaction_id":790,"version":0,"transacted_on":"2019-09-09","normalized_description":"spotify","category":"Music","amount_krw":14378,"is_user_overridden":false}],
+  "history": [{"transaction_id":700,"transacted_on":"2019-07-09","normalized_description":"spotify","category":"Music","amount_krw":14378},{"transaction_id":745,"transacted_on":"2019-08-09","normalized_description":"spotify","category":"Music","amount_krw":14378}]
+}
+```
+```json
+{"analytics_version":"rules-v4.1","ledger_version":42,"results":[{"transaction_id":790,"version":0,"expense_type":"FIXED","classification_reason":"RECURRING_PATTERN","billing_day":9}]}
+```
+- `is_user_overridden = true`인 대상은 결과에 넣지 않는다(Core도 저장 조건으로 한 번 더 막는다).
+### 7.3 `POST /internal/v1/forecasts` — 월 지출 예측
+- 관측 일수는 Core가 계산해 보낸다(SPEC §3.B). Core는 30일 미만이면 호출하지 않는다.
+```json
+{
+  "request_id": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
+  "as_of_date": "2019-10-01",
+  "ledger_version": 42,
+  "analysis_version": 7,
+  "profile_version": 3,
+  "basis_start": "2019-07-01",
+  "basis_end": "2019-09-30",
+  "observed_days": 92,
+  "basis_calendar_days": 92,
+  "transactions": [{"transaction_id":790,"transacted_on":"2019-09-09","normalized_description":"spotify","description":"Spotify","amount_krw":14378,"expense_type":"FIXED","billing_day":9,"is_anomaly":false}]
+}
+```
+```json
+{
+  "analytics_version": "rules-v4.1",
+  "ledger_version": 42,
+  "analysis_version": 7,
+  "profile_version": 3,
+  "as_of_date": "2019-10-01",
+  "target_month": "2019-10",
+  "predicted_monthly_expense": 2839248,
+  "long_term_monthly_expense": 2823473,
+  "fixed_monthly_total": 1969874,
+  "variable_daily_average": "28044.30",
+  "fixed_schedule": [{"name":"Spotify","amount":14378,"billing_day":9}],
+  "anomaly_total": 431154,
+  "observed_days": 92,
+  "coverage_ratio": "1.00",
+  "low_confidence": false
+}
+```
+### 7.4 `POST /internal/v1/anomaly-detections` — 이상 지출 판정
+- `baseline`: 대상 거래들의 카테고리에 속한 변동비 거래 중 **[가장 이른 대상일 − 12개월, 가장 늦은 대상일 − 1일]** 범위(SPEC §3.C). 각 대상의 기준 분포는 Analytics가 이 안에서 날짜로 다시 자른다.
+- 전송량 제한: 요청당 `targets` 200건, `baseline` 5,000건 이하.
+  - 넘으면 Core가 대상 거래를 날짜 순으로 나눠 여러 번 호출한다. 각 요청의 `baseline`은 그 요청 대상들에 필요한 범위만 담는다.
+  - **대상 거래 하나의 기준 분포만으로 5,000건을 넘으면** 나눠도 줄지 않는다. 이때 Core는 그 거래를 Analytics에 보내지 않고 `is_anomaly = false`, `anomaly_reason = "BASELINE_TOO_LARGE"`로 저장하고 경고 로그를 남긴다(SPEC §3.C).
+  - **기준 분포를 자르거나 표본을 뽑아 보내지 않는다.** Analytics도 받은 기준 분포를 줄이지 않는다.
+  - D1 기준 변동비는 월 약 20건이라 12개월 기준 분포는 수백 건이다.
+```json
+{
+  "request_id": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
+  "as_of_date": "2019-10-01",
+  "ledger_version": 42,
+  "targets": [{"transaction_id":797,"version":1,"transacted_on":"2019-09-22","category":"Restaurants","amount_krw":176330}],
+  "baseline": [{"transaction_id":341,"transacted_on":"2018-09-25","category":"Restaurants","amount_krw":65421}]
+}
+```
+```json
+{"analytics_version":"rules-v4.1","ledger_version":42,"results":[{"transaction_id":797,"version":1,"is_anomaly":true,"anomaly_reason":"Z_SCORE","anomaly_score":"5.746","sample_size":45,"sample_mean":"37559.02","sample_std":"24151.30"}]}
+```
+- 판정 불가면 `is_anomaly = false`, `anomaly_reason = "INSUFFICIENT_SAMPLES"` 또는 `"ZERO_VARIANCE"`, `anomaly_score = null`. (`BASELINE_TOO_LARGE`는 Core가 정하므로 Analytics 응답에는 나오지 않는다.)
+- 결과의 저장 조건은 SPEC §3.0을 따른다: 대상 거래 `version`과 요청 때 `ledger_version`이 둘 다 지금 값과 같아야 저장한다.
+- 예시의 점수·통계값은 D1의 실제 계산값이다(Restaurants 기준 분포 45건). `baseline`은 45건 중 1건만 적었고, `transaction_id`는 예시다.
+### 7.5 `GET /internal/v1/health`
+- `200 OK` `{ "status": "UP", "analytics_version": "rules-v4.1" }`. 인증 불필요(Docker healthcheck용).
+## 8. 필드 이름 매핑과 계약 검증
+### 8.1 시스템 간 매핑 규칙 (AGENTS.md §1.3)
+| 구간 | 규칙 | 구현 |
+|---|---|---|
+| Vue ↔ Spring Boot | camelCase ↔ camelCase | 외부 DTO 기본 설정 (Jackson 기본) |
+| Spring Boot ↔ FastAPI | Java camelCase ↔ JSON snake_case | 내부 DTO 클래스(`analytics.client.dto` 패키지)에만 `@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)` |
+| Spring Boot ↔ PostgreSQL | camelCase ↔ snake_case | 일반 필드는 `@Column(name = "...")`, 연관관계는 `@JoinColumn(name = "...")`으로 **명시**한다. 전역 네이밍 전략에 맡기지 않는다 |
+| FastAPI 내부 | snake_case | Pydantic 필드 그대로 |
+
+- 전역 `spring.jackson.property-naming-strategy`는 설정하지 않는다. 외부와 내부 규칙이 달라서 전역 설정은 한쪽을 깨뜨린다.
+- 외부 DTO와 내부 DTO는 **다른 클래스**로 둔다. 같은 클래스를 양쪽에 재사용하지 않는다.
+- 이름이 달라지는 대표 매핑:
+  | DB / 내부 API (snake_case) | 외부 API (camelCase) |
+  |---|---|
+  | `amount_krw` | `amount` |
+  | `transacted_on` | `transactedOn` |
+  | `balance_as_of` | `balanceAsOf` |
+  | `as_of_date` | `asOfDate` |
+  | `variable_daily_average` | `variableDailyAverage` |
+  | `is_user_overridden` | `isUserOverridden` |
+  | `trace_id` | `traceId` |
+  - `amount_krw` → `amount`: 외부에는 원화만 나가므로 단위를 이름에 넣지 않는다. 외화 원금은 `originalAmount`, `originalCurrency`로 따로 준다.
+  - Java boolean 필드 `isAnomaly`는 Lombok `@Getter`가 `isAnomaly()`를 만들어 Jackson이 `anomaly`로 직렬화할 수 있다. DTO는 record로 만들거나 `@JsonProperty("isAnomaly")`를 붙인다.
+### 8.2 계약 검증
+- **외부 API**: 통합 테스트에서 springdoc의 `/v3/api-docs`를 받아, 이 문서의 엔드포인트·필드 목록과 비교한다. 필드 이름이 camelCase인지 검사한다.
+- **내부 API**:
+  - Python: Pydantic 모델(`extra="forbid"`)로 §7 예시 JSON을 그대로 파싱하는 pytest를 둔다.
+  - Java: `AnalyticsClient` 테스트에서 WireMock이 §7 예시 응답을 돌려주게 하고, 내부 DTO로 파싱되는지 확인한다. 요청 본문이 snake_case인지 검사한다.
+- 이 문서의 JSON 예시를 바꾸면 위 테스트의 fixture도 함께 바꾼다.

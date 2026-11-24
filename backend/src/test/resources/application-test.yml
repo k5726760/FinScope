@@ -1,0 +1,11 @@
+# 테스트 프로필 (build.gradle의 test 작업이 활성화한다)
+# - DB 주소는 여기 적지 않는다. PostgresIntegrationTest가 TEST_DB_* 환경 변수를 검사한 뒤 주입한다.
+# - DB 이름·계정이 '_test'로 끝나지 않거나 슈퍼유저면 테스트가 실패한다 (AGENTS §9.4 테스트 DB 격리).
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: none   # 스키마는 Flyway 마이그레이션으로만 만든다
+    show-sql: false
+  flyway:
+    enabled: true
+    clean-disabled: false   # 테스트 프로필에서만 false (AGENTS §9.4). FlywayMigrationTest가 처음부터 다시 적용한다

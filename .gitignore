@@ -1,0 +1,44 @@
+# ===== 비밀 정보: 커밋 금지 (AGENTS §5). 예시는 *.example 파일에만 둔다 =====
+.env
+.env.*
+!.env.example
+!.env.test.example
+**/application-secret.yml
+
+# ===== 원본 데이터: 라이선스·개인정보 확인 전 커밋 금지 (DATASET §1, §6) =====
+kaggle_Data/
+analytics/data/raw/
+analytics/data/processed/
+
+# ===== 백업·임시 파일 =====
+*.bak
+*.backup
+*.orig
+*.tmp
+*~
+*.log
+
+# ===== 개인 작업 공간 / IDE (저장소 대상 아님) =====
+.metadata/
+analysis/
+MD(간소화버전)/
+MD(백업용)/
+.idea/
+.vscode/
+*.iml
+
+# ===== 빌드 산출물·캐시 =====
+backend/.gradle/
+backend/build/
+backend/bin/
+**/node_modules/
+frontend/dist/
+frontend/coverage/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+
+# ===== 업로드 파일 저장소 (SPEC §2.5) =====
+storage/

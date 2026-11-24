@@ -1,0 +1,102 @@
+plugins {
+	id 'java'
+	id 'org.springframework.boot' version '4.1.2'
+	id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.soloproject'
+version = '0.0.1-SNAPSHOT'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(21) // AGENTS §9.4: JDK 21
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	// 웹 (REST API) + 화면 렌더링
+	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+	implementation 'org.springframework.boot:spring-boot-starter-thymeleaf'
+	implementation 'org.thymeleaf.extras:thymeleaf-extras-springsecurity6'
+
+	// 데이터베이스: JPA + MyBatis 같이 사용
+	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:4.1.0'
+	runtimeOnly 'org.postgresql:postgresql'
+	// 마이그레이션: Flyway (Gradle Flyway 플러그인은 쓰지 않는다, AGENTS §9.4)
+	implementation 'org.springframework.boot:spring-boot-starter-flyway'
+	implementation 'org.flywaydb:flyway-database-postgresql'
+	runtimeOnly 'com.h2database:h2'                                 // PostgreSQL 없이 기동 확인용 (h2 프로필)
+	implementation 'org.springframework.boot:spring-boot-h2console' // http://localhost:8080/h2-console
+
+	// 보안 및 유효성 검증
+	implementation 'org.springframework.boot:spring-boot-starter-security'
+	implementation 'org.springframework.boot:spring-boot-starter-validation'
+
+	// API 문서 (Swagger UI: http://localhost:8080/swagger-ui.html)
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0'
+
+	// 개발 편의
+	developmentOnly 'org.springframework.boot:spring-boot-devtools'
+	annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+	compileOnly 'org.projectlombok:lombok'
+	annotationProcessor 'org.projectlombok:lombok'
+
+	// 테스트
+	testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-thymeleaf-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+	testImplementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter-test:4.1.0'
+	// 통합 테스트 DB: 로컬 PostgreSQL의 테스트 전용 DB·계정만 사용 (AGENTS §8, §9.4). H2로 테스트하지 않는다.
+	testCompileOnly 'org.projectlombok:lombok'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	testAnnotationProcessor 'org.projectlombok:lombok'
+}
+
+// 한글 윈도우 기본 인코딩(MS949) 대신 UTF-8로 컴파일
+// 정적 분석(기본): 컴파일 경고를 오류로 처리 (-processing은 어노테이션 프로세서 안내 메시지 제외)
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.compilerArgs += ['-Xlint:all,-processing', '-Werror']
+}
+
+// 테스트 전용 DB 접속 정보: 환경 변수 TEST_DB_URL / TEST_DB_USERNAME / TEST_DB_PASSWORD.
+// 환경 변수가 없으면 저장소 루트의 .env.test(git 제외, scripts/db/setup-test-db.ps1이 생성)에서 읽는다.
+// 개발용 DB 변수(DB_URL 등)는 테스트에 넘기지 않는다.
+def loadTestDbEnv() {
+	def values = [:]
+	def file = rootProject.file('../.env.test')
+	if (file.exists()) {
+		file.eachLine('UTF-8') { line ->
+			def t = line.trim()
+			if (t && !t.startsWith('#') && t.contains('=')) {
+				def i = t.indexOf('=')
+				values[t.substring(0, i).trim()] = t.substring(i + 1).trim()
+			}
+		}
+	}
+	['TEST_DB_URL', 'TEST_DB_USERNAME', 'TEST_DB_PASSWORD'].each { k ->
+		if (System.getenv(k)) { values[k] = System.getenv(k) }
+	}
+	return values.findAll { k, v -> k.startsWith('TEST_DB_') }
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+	// 테스트는 "test" 프로필로만 실행한다. DB 주소는 PostgresIntegrationTest가 검사 후 주입한다.
+	systemProperty 'spring.profiles.active', 'test'
+	loadTestDbEnv().each { k, v -> environment k, v }
+	// 개발용 DB 설정이 테스트 JVM에 섞이지 않게 제거한다
+	['DB_URL', 'DB_USERNAME', 'DB_PASSWORD', 'SPRING_DATASOURCE_URL', 'SPRING_DATASOURCE_USERNAME',
+	 'SPRING_DATASOURCE_PASSWORD', 'SPRING_FLYWAY_URL', 'SPRING_FLYWAY_USER', 'SPRING_FLYWAY_PASSWORD'].each { k ->
+		environment.remove(k)
+	}
+	// 기본 시간대 고정: 테스트 결과가 PC 시간대에 좌우되지 않게 한다.
+	systemProperty 'user.timezone', 'Asia/Seoul'
+}
