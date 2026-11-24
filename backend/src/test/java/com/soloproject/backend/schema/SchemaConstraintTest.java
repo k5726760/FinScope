@@ -1,0 +1,461 @@
+package com.soloproject.backend.schema;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+
+import com.soloproject.backend.support.PostgresIntegrationTest;
+
+/**
+ * V1 스키마의 제약이 잘못된 행을 거부하는지 확인한다 (SCHEMA §1~9, AGENTS §8 "CHECK 작성 규칙", §9.2 제약).
+ * 특히 NULL이 들어가 CHECK 결과가 NULL이 되는 경우(v3 허점)를 각각 넣어 본다.
+ * 거부 사유는 오류 메시지에 들어 있는 제약 이름으로 확인한다(서버 메시지 언어와 무관).
+ */
+class SchemaConstraintTest extends PostgresIntegrationTest {
+
+    private NamedParameterJdbcTemplate named;
+    private long userId;
+
+    @BeforeEach
+    void setUp() {
+        named = new NamedParameterJdbcTemplate(jdbcTemplate);
+        userId = insertUser("owner@example.com");
+    }
+
+    // ===================================================================== helpers
+
+    private long insertUser(String email) {
+        return jdbcTemplate.queryForObject(
+                "INSERT INTO users (email, password_hash, role) VALUES (?, 'x', 'ROLE_USER') RETURNING id", Long.class, email);
+    }
+
+    private long insert(String table, Map<String, Object> values) {
+        String cols = String.join(", ", values.keySet());
+        String params = values.keySet().stream().map(k -> ":" + k).collect(Collectors.joining(", "));
+        String returning = table.equals("financial_profiles") ? "user_id" : "id";
+        return named.queryForObject("INSERT INTO " + table + " (" + cols + ") VALUES (" + params + ") RETURNING "
+                + returning, values, Long.class);
+    }
+
+    private static Map<String, Object> with(Map<String, Object> base, Object... kv) {
+        Map<String, Object> m = new LinkedHashMap<>(base);
+        for (int i = 0; i < kv.length; i += 2) {
+            m.put((String) kv[i], kv[i + 1]);
+        }
+        return m;
+    }
+
+    private void assertRejected(String constraint, String table, Map<String, Object> values) {
+        assertThatThrownBy(() -> insert(table, values))
+                .as("expected %s to reject %s", constraint, values)
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining(constraint);
+    }
+
+    private void assertAccepted(String table, Map<String, Object> values) {
+        assertThatCode(() -> insert(table, values)).as("valid row %s", values).doesNotThrowAnyException();
+    }
+
+    // ===================================================================== users
+
+    @Nested
+    class Users {
+        @Test
+        void rejectsInvalidRoleAndCaseInsensitiveDuplicateEmail() {
+            assertThatThrownBy(() -> jdbcTemplate.update(
+                    "INSERT INTO users (email, password_hash, role) VALUES ('r@example.com', 'x', 'ROLE_ROOT')"))
+                    .hasMessageContaining("ck_users_role");
+            assertThatThrownBy(() -> insertUser("OWNER@Example.com")).hasMessageContaining("uq_users_email_lower");
+        }
+    }
+
+    // ===================================================================== financial_profiles
+
+    @Nested
+    class FinancialProfiles {
+        private Map<String, Object> monthly() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("user_id", userId);
+            m.put("current_balance", 5_000_000L);
+            m.put("balance_as_of", java.sql.Date.valueOf("2019-10-01"));
+            m.put("pay_cycle", "MONTHLY");
+            m.put("pay_amount", 2_000_000L);
+            m.put("payday", 25);
+            m.put("pay_anchor_date", null);
+            return m;
+        }
+
+        @Test
+        void acceptsValidMonthlyAndBiweekly() {
+            assertAccepted("financial_profiles", monthly());
+            long other = insertUser("bi@example.com");
+            assertAccepted("financial_profiles", with(monthly(), "user_id", other, "pay_cycle", "BIWEEKLY",
+                    "payday", null, "pay_anchor_date", java.sql.Date.valueOf("2019-09-27")));
+        }
+
+        @Test
+        void rejectsPayCycleFieldMismatchIncludingNulls() {
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(monthly(), "payday", null));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles",
+                    with(monthly(), "pay_anchor_date", java.sql.Date.valueOf("2019-09-27")));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles",
+                    with(monthly(), "pay_cycle", "BIWEEKLY", "payday", null, "pay_anchor_date", null));
+        }
+
+        @Test
+        void rejectsOutOfRangeValues() {
+            assertRejected("ck_fp_current_balance", "financial_profiles", with(monthly(), "current_balance", -1L));
+            assertRejected("ck_fp_pay_amount", "financial_profiles", with(monthly(), "pay_amount", -1L));
+            assertRejected("ck_fp_payday", "financial_profiles", with(monthly(), "payday", 29));
+            assertRejected("ck_fp_pay_cycle", "financial_profiles", with(monthly(), "pay_cycle", "WEEKLY"));
+        }
+    }
+
+    // ===================================================================== import_batches
+
+    @Nested
+    class ImportBatches {
+        private Map<String, Object> pending() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("user_id", userId);
+            m.put("source_type", "KAGGLE_SAMPLE");
+            m.put("original_filename", "sample.csv");
+            m.put("file_sha256", "a".repeat(64));
+            m.put("file_path", "storage/imports/x.csv");
+            m.put("status", "PENDING");
+            m.put("claim_token", null);
+            m.put("locked_until", null);
+            m.put("period_start", null);
+            m.put("period_end", null);
+            return m;
+        }
+
+        @Test
+        void claimInfoMustMatchProcessingStatusIncludingNulls() {
+            assertRejected("ck_import_claim", "import_batches", with(pending(), "status", "PROCESSING"));
+            assertRejected("ck_import_claim", "import_batches", with(pending(), "status", "PROCESSING",
+                    "claim_token", UUID.randomUUID()));
+            assertRejected("ck_import_claim", "import_batches", with(pending(), "claim_token", UUID.randomUUID(),
+                    "locked_until", java.sql.Timestamp.valueOf("2026-11-24 10:00:00")));
+        }
+
+        @Test
+        void completedImportNeedsValidPeriod() {
+            assertRejected("ck_import_period", "import_batches", with(pending(), "status", "COMPLETED"));
+            assertRejected("ck_import_period", "import_batches", with(pending(), "status", "COMPLETED",
+                    "period_start", java.sql.Date.valueOf("2019-10-01"), "period_end", java.sql.Date.valueOf("2019-09-01")));
+            assertAccepted("import_batches", with(pending(), "status", "COMPLETED",
+                    "period_start", java.sql.Date.valueOf("2018-01-01"), "period_end", java.sql.Date.valueOf("2019-09-30")));
+        }
+
+        @Test
+        void onlyOneImportInProgressPerUser() {
+            assertAccepted("import_batches", pending());
+            assertRejected("uq_import_in_progress", "import_batches", with(pending(), "file_sha256", "b".repeat(64)));
+        }
+
+        @Test
+        void rejectsUnknownSourceTypeAndStatus() {
+            assertRejected("ck_import_source_type", "import_batches", with(pending(), "source_type", "BANK"));
+            assertRejected("ck_import_status", "import_batches", with(pending(), "status", "DONE"));
+        }
+    }
+
+    // ===================================================================== transactions
+
+    @Nested
+    class Transactions {
+        private Map<String, Object> csvExpense() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("user_id", userId);
+            m.put("source", "CSV");
+            m.put("transacted_on", java.sql.Date.valueOf("2019-09-22"));
+            m.put("description", "Seafood Restaurant");
+            m.put("normalized_description", "seafood restaurant");
+            m.put("amount_krw", 176_330L);
+            m.put("tx_type", "EXPENSE");
+            m.put("entry_kind", "NORMAL");
+            m.put("category", "Restaurants");
+            m.put("account_name", "Platinum Card");
+            m.put("expense_type", "VARIABLE");
+            m.put("is_user_overridden", false);
+            m.put("billing_day", null);
+            m.put("is_excluded", false);
+            m.put("exclusion_reason", null);
+            m.put("deleted_at", null);
+            m.put("is_anomaly", false);
+            m.put("anomaly_reason", null);
+            m.put("original_amount", null);
+            m.put("original_currency", null);
+            m.put("refund_of_id", null);
+            m.put("row_fingerprint", UUID.randomUUID().toString().replace("-", "").repeat(2));
+            return m;
+        }
+
+        private Map<String, Object> tx(Object... kv) {
+            return with(csvExpense(), kv);
+        }
+
+        private Map<String, Object> unmatchedRefund(Object... kv) {
+            return with(tx("entry_kind", "REFUND", "expense_type", null, "is_excluded", true,
+                    "exclusion_reason", "REFUND_UNMATCHED"), kv);
+        }
+
+        private Map<String, Object> manualDeleted(Object... kv) {
+            return with(tx("source", "MANUAL", "is_excluded", true, "exclusion_reason", "MANUAL_DELETED",
+                    "deleted_at", java.sql.Timestamp.valueOf("2026-11-24 10:00:00")), kv);
+        }
+
+        @Test
+        void acceptsValidRows() {
+            assertAccepted("transactions", tx());
+            assertAccepted("transactions", tx("tx_type", "INCOME", "expense_type", null, "category", "Paycheck"));
+            assertAccepted("transactions", tx("expense_type", "FIXED", "billing_day", 31, "is_user_overridden", true));
+            assertAccepted("transactions", tx("original_amount", new java.math.BigDecimal("131.10"), "original_currency", "USD"));
+            assertAccepted("transactions", tx("expense_type", null, "is_excluded", true, "exclusion_reason", "CARD_PAYMENT"));
+            assertAccepted("transactions", unmatchedRefund());
+            assertAccepted("transactions", manualDeleted());
+            assertAccepted("transactions", tx("is_anomaly", true, "anomaly_reason", "Z_SCORE"));
+        }
+
+        @Test
+        void basicColumnChecks() {
+            assertRejected("ck_tx_amount_positive", "transactions", tx("amount_krw", 0L));
+            assertRejected("ck_tx_source", "transactions", tx("source", "API"));
+            assertRejected("ck_tx_tx_type", "transactions", tx("tx_type", "TRANSFER", "expense_type", null));
+            assertRejected("ck_tx_entry_kind", "transactions", tx("entry_kind", "VOID"));
+            assertRejected("ck_tx_expense_type", "transactions", tx("expense_type", "OTHER"));
+            assertRejected("ck_tx_billing_day_range", "transactions", tx("expense_type", "FIXED", "billing_day", 32));
+            assertRejected("ck_tx_exclusion_reason_values", "transactions",
+                    tx("is_excluded", true, "exclusion_reason", "OTHER"));
+            assertRejected("ck_tx_anomaly_reason_values", "transactions", tx("anomaly_reason", "IQR"));
+        }
+
+        @Test
+        void incomeHasNoExpenseType() {
+            assertRejected("ck_tx_income_no_expense_type", "transactions", tx("tx_type", "INCOME", "expense_type", "FIXED"));
+        }
+
+        @Test
+        void userOverrideMustBeConfirmedEvenWhenExpenseTypeIsNull() {
+            assertRejected("ck_tx_override_confirmed", "transactions", tx("is_user_overridden", true, "expense_type", null));
+            assertRejected("ck_tx_override_confirmed", "transactions",
+                    tx("is_user_overridden", true, "expense_type", "UNCLASSIFIED"));
+        }
+
+        @Test
+        void billingDayOnlyForFixedEvenWhenExpenseTypeIsNull() {
+            assertRejected("ck_tx_billing_day_fixed", "transactions", tx("expense_type", null, "billing_day", 5));
+            assertRejected("ck_tx_billing_day_fixed", "transactions", tx("expense_type", "VARIABLE", "billing_day", 5));
+        }
+
+        @Test
+        void currencyPairAndExclusionReason() {
+            assertRejected("ck_tx_currency_pair", "transactions", tx("original_amount", new java.math.BigDecimal("1.00")));
+            assertRejected("ck_tx_currency_pair", "transactions", tx("original_currency", "USD"));
+            assertRejected("ck_tx_exclusion_reason", "transactions", tx("is_excluded", true));
+            assertRejected("ck_tx_exclusion_reason", "transactions",
+                    tx("expense_type", null, "exclusion_reason", "CARD_PAYMENT"));
+        }
+
+        @Test
+        void deletedAtAndReasonGoTogetherEvenWhenReasonIsNull() {
+            assertRejected("ck_tx_deleted_reason", "transactions", manualDeleted("is_excluded", false, "exclusion_reason", null));
+            assertRejected("ck_tx_deleted_reason", "transactions", manualDeleted("deleted_at", null));
+            assertRejected("ck_tx_deleted_manual_only", "transactions", manualDeleted("source", "CSV"));
+        }
+
+        @Test
+        void refundRowsComeFromCsvAndAreExpenseExcludedUnclassified() {
+            assertRejected("ck_tx_refund_csv_only", "transactions", unmatchedRefund("source", "MANUAL"));
+            assertRejected("ck_tx_refund_expense", "transactions", unmatchedRefund("tx_type", "INCOME"));
+            assertRejected("ck_tx_refund_excluded", "transactions",
+                    unmatchedRefund("is_excluded", false, "exclusion_reason", null));
+            assertRejected("ck_tx_refund_excluded", "transactions", unmatchedRefund("exclusion_reason", "CARD_PAYMENT"));
+            assertRejected("ck_tx_unclassifiable_rows", "transactions", unmatchedRefund("expense_type", "VARIABLE"));
+            assertRejected("ck_tx_unclassifiable_rows", "transactions",
+                    tx("is_excluded", true, "exclusion_reason", "CARD_PAYMENT", "expense_type", "VARIABLE"));
+        }
+
+        @Test
+        void anomalyRules() {
+            assertRejected("ck_tx_anomaly_reason", "transactions", tx("is_anomaly", true, "anomaly_reason", null));
+            assertRejected("ck_tx_anomaly_reason", "transactions",
+                    tx("is_anomaly", true, "anomaly_reason", "INSUFFICIENT_SAMPLES"));
+            assertRejected("ck_tx_anomaly_active", "transactions", tx("is_anomaly", true, "anomaly_reason", "Z_SCORE",
+                    "is_excluded", true, "exclusion_reason", "REFUND_MATCHED"));
+        }
+
+        @Test
+        void refundLinkRules() {
+            long original = insert("transactions", tx());
+            assertRejected("ck_tx_refund_link", "transactions", tx("refund_of_id", original));
+            assertRejected("ck_tx_refund_link", "transactions", unmatchedRefund("exclusion_reason", "REFUND_MATCHED"));
+            assertRejected("ck_tx_refund_link", "transactions", unmatchedRefund("refund_of_id", original));
+
+            assertAccepted("transactions", unmatchedRefund("exclusion_reason", "REFUND_MATCHED", "refund_of_id", original));
+            assertRejected("uq_tx_refund_of", "transactions",
+                    unmatchedRefund("exclusion_reason", "REFUND_MATCHED", "refund_of_id", original));
+        }
+
+        @Test
+        void refundCannotPointToItself() {
+            assertThatThrownBy(() -> jdbcTemplate.update("""
+                    INSERT INTO transactions (id, user_id, source, transacted_on, description, normalized_description,
+                        amount_krw, tx_type, entry_kind, refund_of_id, category, is_excluded, exclusion_reason, row_fingerprint)
+                    OVERRIDING SYSTEM VALUE
+                    VALUES (900001, ?, 'CSV', DATE '2019-09-22', 'x', 'x', 100, 'EXPENSE', 'REFUND', 900001, 'Shopping',
+                        TRUE, 'REFUND_MATCHED', ?)
+                    """, userId, "f".repeat(64))).hasMessageContaining("ck_tx_refund_not_self");
+        }
+
+        @Test
+        void duplicateFingerprintPerUser() {
+            Map<String, Object> row = tx();
+            assertAccepted("transactions", row);
+            assertRejected("uq_tx_user_fingerprint", "transactions", new HashMap<>(row));
+            long other = insertUser("other@example.com");
+            assertAccepted("transactions", with(row, "user_id", other));
+        }
+
+        @Test
+        void originalCannotBeDeletedAloneButUserDeletionCascades() {
+            long original = insert("transactions", tx());
+            insert("transactions", unmatchedRefund("exclusion_reason", "REFUND_MATCHED", "refund_of_id", original));
+
+            assertThatThrownBy(() -> jdbcTemplate.update("DELETE FROM transactions WHERE id = ?", original))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+
+            assertThat(jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId)).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM transactions", Integer.class)).isZero();
+        }
+    }
+
+    // ===================================================================== monthly_pattern_snapshots
+
+    @Nested
+    class Snapshots {
+        private Map<String, Object> snapshot() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("user_id", userId);
+            m.put("target_month", java.sql.Date.valueOf("2019-10-01"));
+            m.put("as_of_date", java.sql.Date.valueOf("2019-10-01"));
+            m.put("ledger_version", 1L);
+            m.put("analysis_version", 1L);
+            m.put("profile_version", 1L);
+            m.put("fixed_monthly_total", 1_969_874L);
+            m.put("variable_daily_average", new java.math.BigDecimal("28044.30"));
+            m.put("predicted_monthly_expense", 2_839_248L);
+            m.put("basis_months", 3);
+            m.put("observed_days", 92);
+            m.put("analytics_version", "rules-v4.1");
+            return m;
+        }
+
+        @Test
+        void targetMonthAndAsOfDateRules() {
+            // 1일이 아닌 target_month는 as_of 월 규칙(date_trunc 결과는 항상 1일)도 함께 어기므로 둘 중 하나로 거부된다
+            assertThatThrownBy(() -> insert("monthly_pattern_snapshots",
+                    with(snapshot(), "target_month", java.sql.Date.valueOf("2019-10-02"),
+                            "as_of_date", java.sql.Date.valueOf("2019-10-02"))))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .satisfies(e -> assertThat(e.getMessage())
+                            .containsAnyOf("ck_snapshot_target_month_first_day", "ck_snapshot_as_of_month"));
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_constraint WHERE conname = 'ck_snapshot_target_month_first_day'",
+                    Integer.class)).isEqualTo(1);
+            assertRejected("ck_snapshot_as_of_month", "monthly_pattern_snapshots",
+                    with(snapshot(), "as_of_date", java.sql.Date.valueOf("2019-09-30")));
+            assertAccepted("monthly_pattern_snapshots", snapshot());
+            assertRejected("uq_snapshot_user_month", "monthly_pattern_snapshots", snapshot());
+        }
+    }
+
+    // ===================================================================== outbox_events
+
+    @Nested
+    class Outbox {
+        private Map<String, Object> event() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("event_id", UUID.randomUUID());
+            m.put("aggregate_type", "TRANSACTION");
+            m.put("aggregate_id", 1L);
+            m.put("user_id", userId);
+            m.put("event_type", "ClassificationRequested");
+            m.put("payload", "{}");
+            m.put("status", "PENDING");
+            m.put("claim_token", null);
+            m.put("locked_until", null);
+            return m;
+        }
+
+        private void insertEvent(Map<String, Object> m) {
+            named.update("""
+                    INSERT INTO outbox_events (event_id, aggregate_type, aggregate_id, user_id, event_type, payload,
+                        status, claim_token, locked_until)
+                    VALUES (:event_id, :aggregate_type, :aggregate_id, :user_id, :event_type, CAST(:payload AS JSONB),
+                        :status, :claim_token, :locked_until)
+                    """, m);
+        }
+
+        @Test
+        void eventTypeStatusAndClaimRules() {
+            assertThatCode(() -> insertEvent(event())).doesNotThrowAnyException();
+            assertThatThrownBy(() -> insertEvent(with(event(), "event_type", "SnapshotRequested")))
+                    .hasMessageContaining("ck_outbox_event_type");
+            assertThatThrownBy(() -> insertEvent(with(event(), "status", "DONE")))
+                    .hasMessageContaining("ck_outbox_status");
+            assertThatThrownBy(() -> insertEvent(with(event(), "status", "PROCESSING")))
+                    .hasMessageContaining("ck_outbox_claim");
+            assertThatThrownBy(() -> insertEvent(with(event(), "claim_token", UUID.randomUUID(),
+                    "locked_until", java.sql.Timestamp.valueOf("2026-11-24 10:00:00"))))
+                    .hasMessageContaining("ck_outbox_claim");
+            Map<String, Object> dup = event();
+            insertEvent(dup);
+            assertThatThrownBy(() -> insertEvent(dup)).hasMessageContaining("uq_outbox_event_id");
+        }
+    }
+
+    // ===================================================================== alerts
+
+    @Nested
+    class Alerts {
+        private Map<String, Object> alert(String type, Long transactionId) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("user_id", userId);
+            m.put("transaction_id", transactionId);
+            m.put("alert_type", type);
+            m.put("alert_date", java.sql.Date.valueOf("2019-09-22"));
+            m.put("message", "msg");
+            return m;
+        }
+
+        @Test
+        void typeAndDuplicateRules() {
+            assertRejected("ck_alert_type", "alerts", alert("SOMETHING", null));
+
+            assertAccepted("alerts", alert("DAILY_BUDGET_EXCEEDED", null));
+            assertRejected("uq_alert_budget_daily", "alerts", alert("DAILY_BUDGET_EXCEEDED", null));
+
+            long txId = jdbcTemplate.queryForObject("""
+                    INSERT INTO transactions (user_id, source, transacted_on, description, normalized_description,
+                        amount_krw, tx_type, category, expense_type, row_fingerprint)
+                    VALUES (?, 'CSV', DATE '2019-09-22', 'x', 'x', 100, 'EXPENSE', 'Shopping', 'VARIABLE', ?) RETURNING id
+                    """, Long.class, userId, "e".repeat(64));
+            assertAccepted("alerts", alert("ANOMALY_DETECTED", txId));
+            assertRejected("uq_alert_anomaly_tx", "alerts", alert("ANOMALY_DETECTED", txId));
+        }
+    }
+}

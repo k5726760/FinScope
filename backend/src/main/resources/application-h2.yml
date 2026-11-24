@@ -8,6 +8,10 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+  # V1__init.sql은 PostgreSQL 전용 문법(부분 인덱스, JSONB 등)이라 H2 기동 확인용 프로필에서는 Flyway를 끈다.
+  # 테스트는 H2를 쓰지 않는다 (AGENTS §8).
+  flyway:
+    enabled: false
   h2:
     console:
       enabled: true

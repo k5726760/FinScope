@@ -47,6 +47,18 @@ public abstract class PostgresIntegrationTest {
         registry.add("spring.datasource.password", TEST_DB::password);
         // Flyway는 이 DataSource를 쓴다. SPRING_FLYWAY_* 환경 변수는 build.gradle의 test 작업이 제거하고,
         // FlywayMigrationTest가 Flyway의 실제 접속 세션을 다시 검사한다.
+        // JWT 비밀키는 저장소에 두지 않고 테스트 JVM마다 무작위로 만든다 (AGENTS §5)
+        registry.add("app.jwt.secret", () -> TEST_JWT_SECRET);
+        registry.add("app.cors.allowed-origins", () -> TEST_CORS_ORIGIN);
+    }
+
+    protected static final String TEST_JWT_SECRET = randomSecret();
+    protected static final String TEST_CORS_ORIGIN = "http://localhost:5173";
+
+    private static String randomSecret() {
+        byte[] bytes = new byte[48];
+        new java.security.SecureRandom().nextBytes(bytes);
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     @Autowired
