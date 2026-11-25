@@ -31,12 +31,25 @@ import com.soloproject.backend.transaction.dto.CreateTransactionRequest;
 import com.soloproject.backend.transaction.dto.ExpenseTypeRequest;
 import com.soloproject.backend.transaction.dto.TransactionView;
 
+import com.soloproject.backend.global.openapi.ApiDocSchemas;
+import com.soloproject.backend.global.openapi.OpenApiConfig;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import tools.jackson.databind.JsonNode;
 
 /** 수동 거래·거래 목록·분류 확정·표준 카테고리 (API §4.4~4.5). 사용자 ID는 JWT sub에서만 얻는다. */
+@Tag(name = "수동 거래", description = "수동 등록·조회·수정·소프트 삭제·분류 확정 (API §4.4). 사용자 ID는 JWT에서만 얻는다")
 @RestController
 public class TransactionController {
 
@@ -55,8 +68,17 @@ public class TransactionController {
         this.deadlockRetry = deadlockRetry;
     }
 
+    @Operation(summary = "수동 거래 등록",
+            description = "현금 거래 입력용, 원화만. 원장 버전 +1과 ClassificationRequested 이벤트를 같은 트랜잭션에 기록", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    @ApiResponse(responseCode = "201", description = "등록됨 (같은 키·같은 요청 재전송도 저장된 201을 그대로 반환)",
+            headers = @Header(name = "Location", description = "/api/v1/me/transactions/{id}"),
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiDocSchemas.CreateTransactionResponse.class)))
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 입력 검증 실패, Idempotency-Key 누락·100자 초과")
+    @ApiResponse(responseCode = "409", description = "IDEMPOTENCY_KEY_REUSED: 같은 키로 다른 내용")
     @PostMapping("/api/v1/me/transactions")
     public ResponseEntity<String> create(@AuthenticationPrincipal Jwt jwt,
+                                         @Parameter(in = ParameterIn.HEADER, name = "Idempotency-Key", required = true, description = "요청마다 새 UUID. 같은 키 재전송은 저장된 응답, 같은 키·다른 내용은 409. 최대 100자, 24시간 유효", example = "7c9e6679-7425-40de-944b-e07fc1f90ae7")
                                          @RequestHeader(value = IdempotencyStore.HEADER, required = false) String key,
                                          @Valid @RequestBody CreateTransactionRequest request) {
         long userId = CurrentUser.id(jwt);
@@ -69,20 +91,25 @@ public class TransactionController {
                 .body(r.body());
     }
 
+    @Operation(summary = "거래 목록 (커서 페이지네이션)",
+            description = "정렬: transactedOn 내림차순, 같은 날은 id 내림차순. 다음 페이지는 nextCursor를 cursor로, 필터는 같은 값으로 다시 보낸다. 삭제된 거래는 나오지 않는다",
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    @ApiResponse(responseCode = "200", description = "items, nextCursor(마지막 페이지면 null), hasNext")
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: limit 범위 밖, 잘못된 cursor·날짜·txType·expenseType")
     @GetMapping("/api/v1/me/transactions")
     public TransactionQueryService.Page list(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestParam(defaultValue = "50") @Min(value = 1, message = "must be between 1 and 100")
+            @Parameter(description = "페이지 크기 1~100", example = "50") @RequestParam(defaultValue = "50") @Min(value = 1, message = "must be between 1 and 100")
             @Max(value = 100, message = "must be between 1 and 100") int limit,
-            @RequestParam(required = false) String cursor,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String txType,
-            @RequestParam(required = false) String expenseType,
-            @RequestParam(required = false) String category,
+            @Parameter(description = "이전 응답의 nextCursor. 첫 페이지는 비운다") @RequestParam(required = false) String cursor,
+            @Parameter(description = "거래일 시작(포함) YYYY-MM-DD") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @Parameter(description = "거래일 끝(포함) YYYY-MM-DD") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @Parameter(schema = @Schema(allowableValues = {"INCOME", "EXPENSE"})) @RequestParam(required = false) String txType,
+            @Parameter(schema = @Schema(allowableValues = {"FIXED", "VARIABLE", "UNCLASSIFIED"})) @RequestParam(required = false) String expenseType,
+            @Parameter(description = "표준 카테고리 코드", example = "Groceries") @RequestParam(required = false) String category,
             @RequestParam(required = false) Boolean isAnomaly,
-            @RequestParam(defaultValue = "false") boolean includeExcluded,
-            @RequestParam(required = false) String q) {
+            @Parameter(description = "true면 카드대금 등 집계 제외 거래도 포함") @RequestParam(defaultValue = "false") boolean includeExcluded,
+            @Parameter(description = "가맹점 검색 (정규화 값 앞부분 일치)") @RequestParam(required = false) String q) {
         if (txType != null && !TX_TYPES.contains(txType)) {
             throw ApiException.invalid("txType", "must be INCOME or EXPENSE");
         }
@@ -94,14 +121,28 @@ public class TransactionController {
                 limit, cursor);
     }
 
+    @Operation(summary = "거래 한 건 조회", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    @ApiResponse(responseCode = "200", description = "거래", headers = @Header(name = "ETag", description = "리소스 버전. 수정 시 If-Match에 그대로 보낸다", schema = @Schema(type = "string", example = "\"1\"")))
+    @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·삭제됨·다른 사용자의 거래 (구분하지 않음)")
     @GetMapping("/api/v1/me/transactions/{transactionId}")
     public ResponseEntity<TransactionView> get(@AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId) {
         TransactionView view = service.get(CurrentUser.id(jwt), transactionId);
         return ResponseEntity.ok().header(HttpHeaders.ETAG, EntityTags.format(view.version())).body(view);
     }
 
+    @Operation(summary = "수동 거래 수정",
+            description = "수동 등록 거래만. 바꿀 필드만 보낸다. 값이 실제로 바뀌면 version·원장 버전 +1과 분석 결과 초기화, 같은 값이면 그대로",
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER),
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = ApiDocSchemas.PatchTransactionRequest.class))))
+    @ApiResponse(responseCode = "200", description = "수정됨(또는 변경 없음)", headers = @Header(name = "ETag", description = "리소스 버전. 수정 시 If-Match에 그대로 보낸다", schema = @Schema(type = "string", example = "\"1\"")))
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: If-Match 누락, 잘못된 필드 값, 알 수 없는 필드")
+    @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·삭제됨·다른 사용자의 거래")
+    @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 버전 불일치 / TRANSACTION_NOT_EDITABLE: CSV 거래")
     @PatchMapping("/api/v1/me/transactions/{transactionId}")
     public ResponseEntity<TransactionView> update(@AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId,
+                                                  @Parameter(in = ParameterIn.HEADER, name = "If-Match", required = true, description = "조회 때 받은 ETag 값 (예: \"0\"). 없으면 400, 다르면 409", example = "\"0\"")
                                                   @RequestHeader(value = EntityTags.IF_MATCH, required = false) String ifMatch,
                                                   @RequestBody JsonNode body) {
         long version = EntityTags.required(ifMatch);
@@ -112,8 +153,14 @@ public class TransactionController {
         return ResponseEntity.ok().header(HttpHeaders.ETAG, EntityTags.format(view.version())).body(view);
     }
 
+    @Operation(summary = "수동 거래 삭제 (소프트 삭제)",
+            description = "수동 등록 거래만. 이미 삭제된 거래도 204(멱등). 삭제 후 목록·집계·관측 일수에서 빠진다", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    @ApiResponse(responseCode = "204", description = "삭제됨 또는 이미 삭제됨")
+    @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·다른 사용자의 거래")
+    @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 보낸 If-Match와 버전 불일치 / TRANSACTION_NOT_EDITABLE: CSV 거래")
     @DeleteMapping("/api/v1/me/transactions/{transactionId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId,
+                                       @Parameter(in = ParameterIn.HEADER, name = "If-Match", description = "선택. 보내면 버전을 확인한다", example = "\"0\"")
                                        @RequestHeader(value = EntityTags.IF_MATCH, required = false) String ifMatch) {
         Long version = ifMatch == null || ifMatch.isBlank() ? null : EntityTags.parse(ifMatch);
         long userId = CurrentUser.id(jwt);
@@ -121,9 +168,18 @@ public class TransactionController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "분류 확정",
+            description = "원장 값은 그대로 두고 분석 라벨만 확정 (CSV 포함 모든 지출). applyToSimilar면 같은 정규화 가맹점의 내 다른 지출도", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
+    @ApiResponse(responseCode = "200", description = "확정됨", headers = @Header(name = "ETag", description = "리소스 버전. 수정 시 If-Match에 그대로 보낸다", schema = @Schema(type = "string", example = "\"1\"")),
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiDocSchemas.ExpenseTypeResponse.class)))
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: If-Match 누락, 수입·카드대금·취소 행")
+    @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND")
+    @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 버전 불일치")
     @PatchMapping("/api/v1/me/transactions/{transactionId}/expense-type")
     public ResponseEntity<Map<String, Object>> confirmExpenseType(
             @AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId,
+            @Parameter(in = ParameterIn.HEADER, name = "If-Match", required = true, description = "조회 때 받은 ETag 값 (예: \"0\"). 없으면 400, 다르면 409", example = "\"0\"")
             @RequestHeader(value = EntityTags.IF_MATCH, required = false) String ifMatch,
             @Valid @RequestBody ExpenseTypeRequest request) {
         long version = EntityTags.required(ifMatch);
@@ -136,6 +192,11 @@ public class TransactionController {
     }
 
     /** 표준 카테고리 (인증 불필요, API §4.5) */
+    @Tag(name = "카테고리")
+    @Operation(summary = "표준 카테고리 목록 (인증 불필요)")
+    @ApiResponse(responseCode = "200", description = "22개",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiDocSchemas.CategoriesResponse.class)))
     @GetMapping("/api/v1/categories")
     public Map<String, Object> categories() {
         return Map.of("items", StandardCategories.all());

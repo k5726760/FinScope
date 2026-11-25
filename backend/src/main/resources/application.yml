@@ -48,6 +48,15 @@ mybatis:
 server:
   port: 8080
 
+# API 문서(Swagger UI·OpenAPI): 기본은 꺼 둔다. 로컬 개발 프로필(application-local.yml)에서만 켠다.
+# 꺼져 있으면 /v3/api-docs, /swagger-ui 경로가 등록되지 않고, SecurityConfig도 이 경로를 인증 없이 열지 않는다.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+    persist-authorization: false   # Authorize에 넣은 JWT를 브라우저 저장소에 남기지 않는다(새로고침하면 다시 입력)
+
 app:
   # CORS (API §1.4): 허용 출처는 환경 변수 APP_CORS_ALLOWED_ORIGINS (쉼표 구분, '*' 금지)
   cors:

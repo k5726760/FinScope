@@ -100,6 +100,10 @@ tasks.named('bootRun') {
 	}
 	// 기존 application-secret.yml의 datasource 값보다 .env의 개발 계정이 우선하도록 Spring 표준 변수로도 넘긴다
 	def env = readEnvFile('../.env')
+	// 로컬 개발 실행은 기본으로 local 프로필(Swagger UI 활성화). OS 환경 변수나 .env에 SPRING_PROFILES_ACTIVE가 있으면 그것을 따른다.
+	if (!System.getenv('SPRING_PROFILES_ACTIVE') && !env['SPRING_PROFILES_ACTIVE']) {
+		environment 'SPRING_PROFILES_ACTIVE', 'local'
+	}
 	['URL', 'USERNAME', 'PASSWORD'].each { p ->
 		def v = System.getenv("DB_${p}") ?: env["DB_${p}"]
 		if (v && !System.getenv("SPRING_DATASOURCE_${p}")) { environment "SPRING_DATASOURCE_${p}", v }

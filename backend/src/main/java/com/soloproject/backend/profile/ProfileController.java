@@ -17,9 +17,21 @@ import com.soloproject.backend.global.web.EntityTags;
 import com.soloproject.backend.profile.dto.ProfileRequest;
 import com.soloproject.backend.profile.dto.ProfileResponse;
 
+import com.soloproject.backend.global.openapi.OpenApiConfig;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /** 재무 프로필 (API §3). 사용자 ID는 JWT sub에서만 얻는다. */
+@Tag(name = "재무 프로필", description = "잔액·급여 설정 (API §3). 낙관적 락: ETag / If-Match")
+@SecurityRequirement(name = OpenApiConfig.BEARER)
 @RestController
 public class ProfileController {
 
@@ -31,14 +43,28 @@ public class ProfileController {
         this.deadlockRetry = deadlockRetry;
     }
 
+    @Operation(summary = "재무 프로필 조회", description = "monthlyIncome(환산 월급)·staleBalance는 계산값")
+    @ApiResponse(responseCode = "200", description = "프로필", headers = @Header(name = "ETag",
+            description = "프로필 버전. 수정 시 If-Match에 그대로 보낸다", schema = @Schema(type = "string", example = "\"0\"")))
+    @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 프로필이 아직 없음")
     @GetMapping("/api/v1/me/financial-profile")
     public ResponseEntity<ProfileResponse> get(@AuthenticationPrincipal Jwt jwt) {
         ProfileService.Result r = service.get(CurrentUser.id(jwt));
         return ResponseEntity.ok().header(HttpHeaders.ETAG, EntityTags.format(r.version())).body(r.body());
     }
 
+    @Operation(summary = "재무 프로필 생성 또는 전체 교체",
+            description = "없으면 If-Match 없이 생성(201). 있으면 If-Match 필수(200). 모든 값이 같으면 버전·ETag·이벤트가 바뀌지 않는다. 실제 변경 시 ForecastRequested 기록")
+    @ApiResponse(responseCode = "201", description = "생성됨", headers = @Header(name = "ETag",
+            description = "프로필 버전", schema = @Schema(type = "string", example = "\"0\"")))
+    @ApiResponse(responseCode = "200", description = "수정됨(또는 변경 없음)", headers = @Header(name = "ETag",
+            description = "프로필 버전", schema = @Schema(type = "string", example = "\"1\"")))
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 검증 실패(주기별 필드 조합, 범위, 미래 기준일), 프로필이 있는데 If-Match 누락")
+    @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 버전 불일치, 동시 최초 생성")
     @PutMapping("/api/v1/me/financial-profile")
     public ResponseEntity<ProfileResponse> put(@AuthenticationPrincipal Jwt jwt,
+                                               @Parameter(in = ParameterIn.HEADER, name = "If-Match",
+                                                       description = "프로필이 있으면 필수: 조회 때 받은 ETag (예: \"0\")", example = "\"0\"")
                                                @RequestHeader(value = EntityTags.IF_MATCH, required = false) String ifMatch,
                                                @Valid @RequestBody ProfileRequest request) {
         Long version = ifMatch == null || ifMatch.isBlank() ? null : EntityTags.parse(ifMatch);

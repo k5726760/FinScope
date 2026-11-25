@@ -1,5 +1,6 @@
 package com.soloproject.backend.global.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -26,8 +27,12 @@ public class SecurityConfig {
     /** BCrypt(cost 10) (API §2.1) */
     public static final int BCRYPT_STRENGTH = 10;
 
+    /** API 문서 경로 (springdoc). 문서가 켜졌을 때(로컬 프로필)만 인증 없이 연다. */
+    static final String[] API_DOC_PATHS = {"/v3/api-docs", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"};
+
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, JsonSecurityErrorHandler errorHandler)
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, JsonSecurityErrorHandler errorHandler,
+                                                   @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled)
             throws Exception {
         http
             .csrf(csrf -> csrf.disable())
@@ -37,12 +42,17 @@ public class SecurityConfig {
             .formLogin(form -> form.disable())
             .httpBasic(basic -> basic.disable())
             .logout(logout -> logout.disable())
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.POST, "/api/v1/auth/signup", "/api/v1/auth/login").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/health", "/api/v1/categories").permitAll()
-                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/h2-console/**").permitAll()
-                .requestMatchers("/error").permitAll()
-                .anyRequest().authenticated())
+            .authorizeHttpRequests(auth -> {
+                auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/signup", "/api/v1/auth/login").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/health", "/api/v1/categories").permitAll()
+                    .requestMatchers("/h2-console/**").permitAll()
+                    .requestMatchers("/error").permitAll();
+                if (apiDocsEnabled) {
+                    // 문서 화면·JSON만 연다. 문서에서 호출하는 업무 API는 아래 규칙대로 JWT가 필요하다.
+                    auth.requestMatchers(API_DOC_PATHS).permitAll();
+                }
+                auth.anyRequest().authenticated();
+            })
             .oauth2ResourceServer(oauth2 -> oauth2
                 .jwt(Customizer.withDefaults())
                 .authenticationEntryPoint(errorHandler)

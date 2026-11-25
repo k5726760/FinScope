@@ -14,6 +14,7 @@ import com.soloproject.backend.global.error.ApiException;
 import com.soloproject.backend.ledger.domain.DescriptionNormalizer;
 import com.soloproject.backend.transaction.dto.TransactionView;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import tools.jackson.databind.JsonNode;
@@ -34,7 +35,10 @@ public class TransactionQueryService {
                          Boolean isAnomaly, boolean includeExcluded, String q) {
     }
 
-    public record Page(List<TransactionView> items, String nextCursor, boolean hasNext) {
+    @Schema(name = "TransactionPage", description = "커서 페이지")
+    public record Page(List<TransactionView> items,
+                       @Schema(description = "다음 페이지 커서(불투명 base64url). 마지막 페이지면 null", nullable = true) String nextCursor,
+                       boolean hasNext) {
     }
 
     private record CursorKey(LocalDate transactedOn, long id) {

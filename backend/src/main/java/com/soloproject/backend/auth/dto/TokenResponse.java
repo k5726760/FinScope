@@ -1,7 +1,12 @@
 package com.soloproject.backend.auth.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 /** 로그인 응답 (API §2.4) */
-public record TokenResponse(String accessToken, String tokenType, long expiresIn) {
+@Schema(description = "로그인 응답. accessToken을 Authorization: Bearer 헤더(Swagger UI는 Authorize)에 넣는다")
+public record TokenResponse(
+        @Schema(description = "JWT HS256 Access 토큰 (sub·iat·exp만 담김)", example = "<로그인 응답의 토큰>") String accessToken,
+        @Schema(example = "Bearer") String tokenType,
+        @Schema(description = "유효 시간(초)", example = "3600") long expiresIn) {
 
     public static TokenResponse bearer(String accessToken, long expiresIn) {
         return new TokenResponse(accessToken, "Bearer", expiresIn);
