@@ -166,6 +166,21 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertRejected("uq_import_in_progress", "import_batches", with(pending(), "file_sha256", "b".repeat(64)));
         }
 
+        /** V2 ck_import_warnings_object: NULL(적재 전)과 객체만 허용, 배열·문자열 등은 거부 */
+        @Test
+        void warningsMustBeNullOrJsonObject() {
+            String sql = "INSERT INTO import_batches (user_id, source_type, original_filename, file_sha256, file_path, "
+                    + "status, warnings) VALUES (?, 'KAGGLE_SAMPLE', 's.csv', ?, 'x.csv', 'FAILED', CAST(? AS JSONB))";
+            assertThatCode(() -> jdbcTemplate.update(sql, userId, "c".repeat(64), null)).doesNotThrowAnyException();
+            assertThatCode(() -> jdbcTemplate.update(sql, userId, "d".repeat(64), "{\"totalCount\":0,\"items\":[]}"))
+                    .doesNotThrowAnyException();
+            for (String bad : new String[] {"[]", "\"x\"", "1", "null"}) {
+                assertThatThrownBy(() -> jdbcTemplate.update(sql, userId, "e".repeat(64), bad)).as(bad)
+                        .isInstanceOf(DataIntegrityViolationException.class)
+                        .hasMessageContaining("ck_import_warnings_object");
+            }
+        }
+
         @Test
         void rejectsUnknownSourceTypeAndStatus() {
             assertRejected("ck_import_source_type", "import_batches", with(pending(), "source_type", "BANK"));

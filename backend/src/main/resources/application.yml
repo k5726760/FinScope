@@ -40,6 +40,12 @@ spring:
   jackson:
     time-zone: Asia/Seoul
 
+  # CSV 업로드 10MB (SPEC §2.5). 앱에서 10MB를 다시 검사하고, 한도를 넘는 요청은 413 FILE_TOO_LARGE로 바꾼다.
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
 mybatis:
   mapper-locations: classpath:mapper/**/*.xml   # src/main/resources/mapper 아래 XML
   configuration:
@@ -47,6 +53,8 @@ mybatis:
 
 server:
   port: 8080
+  tomcat:
+    max-swallow-size: 12MB   # 한도를 조금 넘는 업로드도 연결을 끊지 않고 413 JSON으로 응답한다
 
 # API 문서(Swagger UI·OpenAPI): 기본은 꺼 둔다. 로컬 개발 프로필(application-local.yml)에서만 켠다.
 # 꺼져 있으면 /v3/api-docs, /swagger-ui 경로가 등록되지 않고, SecurityConfig도 이 경로를 인증 없이 열지 않는다.
@@ -65,3 +73,12 @@ app:
   jwt:
     secret: ${APP_JWT_SECRET:}
     access-token-ttl: 60m
+  # CSV 적재 (SPEC §2.5, P3). 저장 경로는 Git 제외(.gitignore의 storage/)
+  import:
+    storage-dir: ${APP_IMPORT_STORAGE_DIR:storage/imports}
+    lease: 10m              # 선점 만료 시간
+    max-attempts: 3         # 4번째 선점에서 FAILED(MAX_ATTEMPTS_EXCEEDED)
+    jdbc-batch-size: 1000   # JDBC batch 크기 (커밋 단위가 아님)
+    worker:
+      enabled: true         # test 프로필에서는 false (테스트가 직접 호출)
+      poll-interval: 2s

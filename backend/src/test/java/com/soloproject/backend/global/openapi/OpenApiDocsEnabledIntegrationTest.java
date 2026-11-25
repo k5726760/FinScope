@@ -91,6 +91,26 @@ class OpenApiDocsEnabledIntegrationTest extends HttpApiTest {
         expected.forEach((path, methods) -> methods.forEach(m -> op(docs, path, m)));
     }
 
+    /** P3: CSV 업로드 접수·상태·이력이 문서화되고 모두 JWT가 필요하며 오류는 공통 형식이다 */
+    @Test
+    void documentsP3ImportEndpoints() {
+        JsonNode docs = docs();
+        JsonNode upload = op(docs, "/api/v1/me/imports", "post");
+        assertThat(secured(upload)).isTrue();
+        assertThat(upload.get("requestBody").get("content").has("multipart/form-data")).isTrue();
+        assertThat(upload.get("responses").has("202")).isTrue();
+        assertThat(upload.get("responses").has("413")).isTrue();
+        assertThat(upload.get("responses").get("409").get("content").get("application/json").get("schema")
+                .get("$ref").asString()).endsWith("/ErrorResponse");
+        assertThat(upload.toString()).contains("Idempotency-Key");
+        assertThat(secured(op(docs, "/api/v1/me/imports", "get"))).isTrue();
+        assertThat(secured(op(docs, "/api/v1/me/imports/{importId}", "get"))).isTrue();
+        assertThat(docs.get("components").get("schemas").has("ImportView")).isTrue();
+        assertThat(docs.get("components").get("schemas").has("ImportPage")).isTrue();
+        assertThat(docs.get("components").get("schemas").get("ImportView").get("properties").has("warningCount")).isTrue();
+        assertThat(docs.get("components").get("schemas").get("ImportView").get("properties").has("warnings")).isTrue();
+    }
+
     @Test
     void bearerSchemeIsDefinedAndOnlyProtectedApisRequireIt() {
         JsonNode docs = docs();

@@ -44,4 +44,11 @@ public final class ApiDocSchemas {
             @Schema(example = "Groceries", description = "GET /api/v1/categories 목록 안의 값") String category,
             @Schema(example = "Cash", maxLength = 50, nullable = true) String accountName) {
     }
+
+    @Schema(name = "ImportAcceptedResponse", description = "업로드 접수 결과 (API §4.1)")
+    public record ImportAcceptedResponse(
+            @Schema(example = "12") long importId,
+            @Schema(allowableValues = {"PENDING", "COMPLETED"}, example = "PENDING") String status,
+            @Schema(description = "이미 COMPLETED된 같은 파일이면 기존 importId, 아니면 null", nullable = true) Long duplicateOf) {
+    }
 }

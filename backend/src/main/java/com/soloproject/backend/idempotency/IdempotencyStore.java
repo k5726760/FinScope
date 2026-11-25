@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.soloproject.backend.global.error.ApiException;
+import com.soloproject.backend.global.error.ErrorCode;
 
 /**
  * 요청 단위 멱등성 (SPEC §2.4 (1), SCHEMA §4, AGENTS §4.1).
@@ -122,11 +123,17 @@ public class IdempotencyStore {
 
     /** 헤더 검증: 필수, 1~100자 (API §1.3). 없으면 400 INVALID_REQUEST. */
     public static String requireKey(String header) {
+        String generic = ErrorCode.INVALID_REQUEST.defaultMessage();
+        return requireKey(header, generic, generic);
+    }
+
+    /** 같은 검사·field·reason에 사용자 표시용 message만 따로 준다 (CSV 업로드 접수, API §4.1) */
+    public static String requireKey(String header, String missingMessage, String invalidMessage) {
         if (header == null || header.isBlank()) {
-            throw ApiException.invalid(HEADER, "required header is missing");
+            throw ApiException.invalid(missingMessage, HEADER, "required header is missing");
         }
         if (header.length() > MAX_KEY_LENGTH) {
-            throw ApiException.invalid(HEADER, "must be at most 100 characters");
+            throw ApiException.invalid(invalidMessage, HEADER, "must be at most 100 characters");
         }
         return header;
     }

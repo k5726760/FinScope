@@ -33,6 +33,12 @@ public final class ApiException extends RuntimeException {
         return invalid(List.of(new ErrorResponse.FieldErrorDetail(field, reason)));
     }
 
+    /** 입력 검증 실패에 사용자 표시용 message를 따로 준다. code·field·reason은 위와 같다 */
+    public static ApiException invalid(String message, String field, String reason) {
+        return new ApiException(ErrorCode.INVALID_REQUEST, message,
+                List.of(new ErrorResponse.FieldErrorDetail(field, reason)));
+    }
+
     public ErrorCode errorCode() {
         return errorCode;
     }

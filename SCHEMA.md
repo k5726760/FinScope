@@ -62,12 +62,14 @@
 | `failed_count` | `INT` | `NOT NULL DEFAULT 0` | 파싱 실패 행 수 |
 | `failed_rows` | `JSONB` | `NULL` | 실패 행 번호와 사유 `[{row, reason}]` |
 | `error_message` | `VARCHAR(500)` | `NULL` | 배치 전체 실패 사유 |
+| `warnings` | `JSONB` | `NULL`, `CHECK (warnings IS NULL OR jsonb_typeof(warnings) = 'object')` | 적재 경고 (V2, 2026-11-25 추가). `{"totalCount": n, "items": [...]}`. 항목은 `{type, row, reason}`(`REFUND_UNMATCHED`, 내부 식별용 `refundTransactionId` 포함) 또는 `{type, row, transactionId}`(`POSSIBLE_MANUAL_DUPLICATE`). **항목은 전부 저장**하고 `totalCount`는 항목 수와 같다. 재매칭된 취소 행의 경고는 `refundTransactionId`로 찾아 지운다. API는 앞의 100건만 내보내고 `totalCount`를 `warningCount`로 함께 준다 (API §4.2). 재매칭으로 항목을 지우면 `totalCount`도 같은 UPDATE에서 다시 센다. 적재 전·실패한 import는 NULL |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 요청 일시 |
 | `started_at` | `TIMESTAMPTZ` | `NULL` | 마지막 처리 시작 일시 |
 | `completed_at` | `TIMESTAMPTZ` | `NULL` | 완료·실패 일시 |
 
 - **제약조건 / 인덱스:**
   - `ck_import_claim`: `CHECK ((status = 'PROCESSING') = (claim_token IS NOT NULL AND locked_until IS NOT NULL))` — 처리 중일 때만 선점 정보가 있다
+  - `ck_import_warnings_object` (V2): `CHECK (warnings IS NULL OR jsonb_typeof(warnings) = 'object')`
   - `ck_import_period`: `CHECK (status <> 'COMPLETED' OR (period_start IS NOT NULL AND period_end IS NOT NULL AND period_start <= period_end))` — 완료된 import는 수집 기간이 있다
   - `idx_import_claimable`: `(created_at) WHERE status = 'PENDING'`, `idx_import_lease`: `(locked_until) WHERE status = 'PROCESSING'` — 워커의 선점·복구 조회
   - `uq_import_in_progress`: `UNIQUE (user_id) WHERE status IN ('PENDING','PROCESSING')` — **사용자당 처리 중 업로드 1건** (SPEC §2.6)

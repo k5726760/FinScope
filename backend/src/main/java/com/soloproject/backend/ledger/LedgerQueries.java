@@ -38,6 +38,25 @@ public class LedgerQueries {
         return days == null ? 0 : days;
     }
 
+    /**
+     * 새 import의 수집 기간이 기존 수집 기간(완료 import ∪ 삭제되지 않은 수동 거래일)에 다 들어가지 않는가 (SCHEMA §3, SPEC §3.0).
+     * 새 import를 COMPLETED로 바꾸기 <b>전에</b> 부른다. 기존 수집 기간이 없으면 true.
+     */
+    public boolean coverageExpandedBy(long userId, LocalDate periodStart, LocalDate periodEnd) {
+        Boolean expanded = jdbcTemplate.queryForObject("""
+                WITH coverage AS (
+                  SELECT range_agg(r) AS m
+                    FROM (SELECT daterange(period_start, period_end, '[]') AS r
+                            FROM import_batches WHERE user_id = ? AND status = 'COMPLETED'
+                          UNION ALL
+                          SELECT daterange(transacted_on, transacted_on, '[]')
+                            FROM transactions WHERE user_id = ? AND source = 'MANUAL' AND deleted_at IS NULL) x
+                )
+                SELECT COALESCE(NOT (coverage.m @> daterange(?, ?, '[]')), TRUE) FROM coverage
+                """, Boolean.class, userId, userId, Date.valueOf(periodStart), Date.valueOf(periodEnd));
+        return expanded == null || expanded;
+    }
+
     /** 집계 대상 지출 합계 (일반 지출, 집계 제외·이상 지출 제외): idx_tx_user_expense_active 조건과 같다 */
     public long activeExpenseTotal(long userId, LocalDate from, LocalDate to) {
         Long total = jdbcTemplate.queryForObject("""

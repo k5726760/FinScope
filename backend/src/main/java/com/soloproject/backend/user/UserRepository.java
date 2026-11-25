@@ -29,9 +29,18 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // ------------------------------------------------------------------ 잠금 순서 ① users (SPEC §3.0, AGENTS §2)
     // 트랜잭션 시작 직후 네이티브 쿼리로 바로 잠근다. 버전 증가는 실제 변경이 확정된 뒤 같은 트랜잭션 끝에서 한다.
 
-    /** 버전을 올릴 수 있는 트랜잭션: FOR UPDATE */
-    @Query(nativeQuery = true, value = "SELECT id FROM users WHERE id = :id FOR UPDATE")
-    Optional<Long> lockForUpdate(@Param("id") long id);
+    /**
+     * 버전(일반 컬럼)을 올릴 수 있는 트랜잭션: <b>FOR NO KEY UPDATE</b> (2026-11-25 변경, AGENTS §2, SPEC §3.0).
+     * <ul>
+     *   <li>⓪ idempotency_keys·import_batches INSERT의 FK 확인이 이 users 행에 FOR KEY SHARE를 건다. FOR UPDATE로 승격하면
+     *       같은 사용자의 두 요청이 서로의 KEY SHARE를 기다리는 교착이 생겼다(P3에서 재현, 3건 동시 × 10회 중 19건 500).</li>
+     *   <li>FOR NO KEY UPDATE는 FOR KEY SHARE와 충돌하지 않고, FOR NO KEY UPDATE·FOR SHARE·FOR UPDATE와는 충돌한다.
+     *       그래서 버전을 올리는 트랜잭션끼리는 여전히 하나씩 실행되고(직렬화), 프로필 트랜잭션(FOR SHARE)과도 배타적이다.</li>
+     *   <li>users의 키(id)를 바꾸는 경로는 없다. ledger_version UPDATE 자체도 PostgreSQL이 FOR NO KEY UPDATE로 잠근다.</li>
+     * </ul>
+     */
+    @Query(nativeQuery = true, value = "SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE")
+    Optional<Long> lockForLedgerUpdate(@Param("id") long id);
 
     /** 읽기만 하는 트랜잭션(프로필 생성·수정): FOR SHARE */
     @Query(nativeQuery = true, value = "SELECT id FROM users WHERE id = :id FOR SHARE")

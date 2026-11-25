@@ -40,6 +40,12 @@
 - `TransactionIngestionAdapter` 인터페이스 아래에 소스별 구현체를 둔다.
   - `KaggleSampleCsvAdapter`: `personal_transactions.csv`(DATASET.md의 D1) 전용 (`Date`, `Description`, `Amount`, `Transaction Type`, `Category`, `Account Name`). 금액은 USD로 보고 환율을 적용한다.
   - `DomesticCardCsvAdapter`: 국내 카드사 이용내역 CSV 1종 이상 (컬럼 매핑과 카테고리 매핑 테이블 포함)
+    - **MVP 구현 형식 (2026-11-25 승인, D2)**: 실제 카드사의 공식 규격이 아니라 **이 프로젝트가 정의한 가상의 테스트용 표준 형식** `SOLO-CARD-V1`이다. 실제 카드사 형식은 구현체를 추가해 지원한다.
+      - 헤더(순서·이름 고정): `이용일자,카드명,가맹점명,이용금액,업종,취소여부`
+      - 인코딩: UTF-8, UTF-8 BOM, CP949. 판별 순서: BOM이 있으면 UTF-8 → 엄격한 UTF-8 디코딩 성공 시 UTF-8 → 엄격한 CP949 디코딩 성공 시 CP949 → 모두 실패하면 `400 INVALID_FILE_FORMAT`.
+      - `이용일자`: `yyyy-MM-dd` 또는 `yyyy.MM.dd`. `카드명` → `account_name`, `가맹점명` → `description`, 금액은 원화 정수(천 단위 쉼표 허용, 앞에 `-` 허용, 0 불가).
+      - `업종` → 표준 카테고리는 버전 관리하는 명시적 매핑표(`DomesticCategoryMapping` v1)로만 변환한다. 매핑표에 없는 업종은 추정하지 않고 행 실패(`UNKNOWN_CATEGORY`).
+      - `취소여부`(`Y`/`N`, 대소문자 무시)와 금액 부호: `N` + 양수 → 일반 결제, `Y` + 음수 또는 양수 → 취소 행(금액은 절댓값), `N` + 음수 → 행 실패(`CANCEL_FLAG_CONFLICT`), 그 밖의 값 → 행 실패(`INVALID_CANCEL_FLAG`). 카드 이용내역이므로 모든 행은 `EXPENSE`다.
 - DATASET.md의 D2·D3·D4는 서비스에 적재하지 않는다. Python 오프라인 분석에서만 사용한다(D2는 합성 데이터, D3는 통화 미확인·개인정보 포함, D4는 D1 중복).
 - 단건 수동 등록 API (`POST /me/transactions`). 수동 등록한 거래일은 그날 하루가 수집된 것으로 본다(§3.B 관측 일수). 수동 등록 거래만 수정·삭제할 수 있다(§2.7).
 - 모든 어댑터는 공통 내부 모델 `RawTransaction`으로 변환하고, 이후 정규화·검증·적재 로직은 공통으로 사용한다.
@@ -51,6 +57,9 @@
 5. **카드 취소/환불** (`DomesticCardCsvAdapter`, MVP는 **전액 취소만** 지원):
    - **저장 형태**: 취소 행(음수 금액 또는 취소 표시)은 `tx_type = EXPENSE`, `entry_kind = REFUND`, 금액은 양수, `is_excluded = true`, `expense_type = NULL`로 저장한다. `INCOME`으로 저장하지 않는다(수입이 부풀려지기 때문).
    - **매칭 후보**: 같은 사용자, **`source = CSV`**, 같은 `account_name`, 같은 `normalized_description`, **같은 금액**, `entry_kind = NORMAL`, `tx_type = EXPENSE`, 집계 제외되지 않은 거래, 아직 다른 취소 행과 연결되지 않은 거래, 거래일이 취소일 이전 90일 이내.
+     - 기간은 `[취소일 − 90일, 취소일]`로 **취소일 당일을 포함**한다(2026-11-25 승인). 같은 금액은 원화 거래면 `amount_krw`, 외화 거래면 원통화·원금액이 같은 것이다.
+     - 실패 사유 판정 순서(2026-11-25 승인): ① 같은 금액 후보가 기간 안에 있으나 모두 이미 취소와 연결됨 → `ALREADY_REFUNDED`, ② 같은 금액 후보는 없고 같은 계좌·가맹점의 다른 금액 일반 지출(CSV)이 기간 안에 있음 → `AMOUNT_MISMATCH`, ③ 그 밖 → `ORIGINAL_NOT_FOUND`.
+     - 매칭된 원거래는 `is_anomaly = false`로만 바꾸고 `anomaly_score`·`anomaly_reason`·`anomaly_checked_at`은 이력으로 유지한다. 수동 소프트 삭제(§2.7)와 같은 처리다. 집계 제외 여부는 `is_excluded`·`exclusion_reason`으로 판단한다.
    - 수동 등록 거래를 후보에서 빼는 이유: 수동 거래는 수정·삭제될 수 있어서(§2.7), 환불 연결의 원거래가 바뀌거나 사라지면 안 된다. 카드 취소는 카드 내역(CSV)의 결제에만 연결된다.
    - **후보가 여러 건**이면 거래일이 가장 최근인 것, 같으면 `id`가 가장 작은 것을 고른다.
    - **매칭 성공**: 취소 행 `refund_of_id = 원거래 id`, `exclusion_reason = REFUND_MATCHED`. 원거래는 `is_excluded = true`, `exclusion_reason = REFUND_MATCHED`, `is_anomaly = false`로 바꾸고 `expense_type`은 유지한다(집계에서만 빠진다).
@@ -60,6 +69,7 @@
    - **후속 갱신**: 매칭은 CSV 적재 트랜잭션 안에서 일어나므로, 적재가 기록하는 `ClassificationRequested`의 페이로드에 환불로 제외된 원거래의 영향 범위를 함께 넣는다. 파이프라인이 이상 판정과 예측까지 다시 계산한다(§3.0). 이미 보낸 이상 지출 알림은 지우지 않고 이력으로 남긴다.
 6. 카드대금 이체(규칙 2)는 `exclusion_reason = CARD_PAYMENT`로 기록한다. D1에서 Checking 출금 71건과 카드 입금 72건이 모두 이 규칙으로 제외된다.
 7. 카드 지출은 **카드 사용일**에 지출로 집계한다. 실제 현금은 카드대금 결제일에 빠져나가므로, 런웨이의 일별 잔액은 근사치다(§3.D 한계 참조).
+8. **미래 날짜 행** (2026-11-25 승인): CSV 거래일은 **업로드 접수 시점**(`import_batches.created_at`, 앱 `Clock`)의 KST 날짜 이하만 허용한다. 더 뒤의 날짜는 그 행만 실패(`FUTURE_DATE`)로 처리하고 수집 기간(`period_start`·`period_end`) 계산에서도 뺀다. 수동 등록(오늘 KST 이하)과 같은 기준이며, 워커 실행 시각이 아니라 접수 시각을 쓰므로 재시도해도 판정이 같다. 실패 행은 실패율(§2.5)에 포함된다.
 ### 2.3 금액 타입 규칙
 - 저장: 원 단위 정수 `BIGINT` (`amount_krw`).
 - 중간 계산: `BigDecimal`. `double`/`float`는 사용하지 않는다.
@@ -112,6 +122,7 @@
   - 이미 생긴 중복은 사용자가 **수동 등록 쪽을 삭제**해 정리한다(§2.7). CSV 거래는 삭제할 수 없으므로 항상 CSV 쪽이 남는다.
 - `occurrence_index` (CSV 전용): 같은 파일 안에서 앞의 일곱 값이 모두 같은 행이 몇 번째로 나왔는지(0부터 시작).
   - D1에는 이런 행이 한 건도 없어서(occurrence_index가 항상 0) 이 규칙은 직접 만든 테스트 데이터로만 검증한다.
+  - **한계** (2026-11-25 기록): `occurrence_index`는 파일 안에서 같은 키가 나온 순서다. 같은 날 같은 결제가 2건인데 겹치는 다른 파일에는 그날 1건만 들어 있으면(기간이 그날 중간에 잘림), 두 번째 파일의 1건은 index 0으로 이미 저장된 행과 같다고 보고 건너뛴다. 실제로는 다른 결제일 수 있지만 구분할 수 없다. 반대로 같은 파일 안의 행 순서만 바뀐 경우는 키가 같은 행끼리만 순번을 매기므로 결과가 같다.
   - 같은 날 같은 가게에서 같은 금액으로 두 번 결제한 경우 `occurrence_index`가 0과 1로 달라서 **둘 다 저장된다.**
   - 기간이 겹치는 파일(9~10월 파일 다음에 10~11월 파일)을 올려도 겹치는 날의 행은 같은 fingerprint가 되어 중복 저장되지 않는다.
 - 제약: `UNIQUE (user_id, row_fingerprint)`, 적재는 `INSERT ... ON CONFLICT DO NOTHING`.
@@ -148,6 +159,17 @@
 | 선점 만료 후 두 워커가 동시에 적재 | 행은 fingerprint로 중복 차단 | 늦게 끝난 워커는 `claim_token` 확인에서 0건 → 롤백 |
 | 3회 연속 실패 | — | `FAILED (MAX_ATTEMPTS_EXCEEDED)` |
 
+**⑤ 세부 규칙** (2026-11-25 승인, P3)
+- **행 번호**: `failedRows[].row`, `warnings[].row`는 **헤더를 뺀 CSV 레코드 순번(1부터)**이다. 빈 줄은 레코드가 아니므로 세지 않고, 따옴표 안의 줄바꿈은 한 레코드로 센다. 텍스트 편집기의 줄 번호와 다를 수 있다.
+- **행 실패 사유**: `MISSING_FIELD`, `COLUMN_COUNT_MISMATCH`, `INVALID_DATE`, `FUTURE_DATE`, `INVALID_AMOUNT`, `AMOUNT_OUT_OF_RANGE`(1원 미만·999,999,999,999원 초과·환산 결과가 범위 밖), `UNKNOWN_TRANSACTION_TYPE`, `UNKNOWN_CATEGORY`, `INVALID_CANCEL_FLAG`, `CANCEL_FLAG_CONFLICT`, `DESCRIPTION_TOO_LONG`(정규화 전·후 200자 초과), `ACCOUNT_NAME_TOO_LONG`(50자 초과). 한 행에는 첫 번째 사유 하나만 기록한다. `failed_rows`는 앞의 100건만 저장하고, 전체 수는 `failed_count`다.
+- **실패율 경계**: 실패율 = 실패 행 ÷ 전체 데이터 행. **50%를 넘을 때만**(`실패 × 2 > 전체`) 전체를 적재하지 않는다. 정확히 50%면 정상 행을 적재하고 `COMPLETED`.
+- **빈 파일**: 헤더만 있고 데이터 레코드가 0건이면 `FAILED`, `error_message = NO_DATA_ROWS`. 헤더가 없거나 다르면 접수 단계에서 `400 INVALID_FILE_FORMAT`.
+- **환율**: `KAGGLE_SAMPLE`은 요청의 `exchangeRate`를 그대로 쓰고 서버가 기본값을 넣지 않는다(학습·데모·테스트 값은 1,345, DATASET §4). `DOMESTIC_CARD`는 원화 파일이므로 `exchangeRate`를 보내면 `400 INVALID_REQUEST`.
+- **시도 횟수 경계**: 선점할 때 `attempt_count`가 1 오른다. 1·2·3번째 선점은 적재하고, 4번째 선점(`attempt_count = 4`)에서 적재하지 않고 `FAILED`(`MAX_ATTEMPTS_EXCEEDED`)로 바꾼다.
+- **적재 중 예외**: 트랜잭션은 전부 롤백되고 import는 `PROCESSING`으로 남는다. 선점 만료 후 다시 선점된다(강제 종료와 같은 경로).
+- **건수**: `inserted_count`는 이 import의 `import_id`로 저장된 행 수를 같은 트랜잭션에서 세어 정한다(JDBC batch의 반환값 `SUCCESS_NO_INFO`에 의존하지 않는다). `skipped_duplicate_count = 정상 행 − inserted_count`.
+- **경고**: `import_batches.warnings`에 전부 저장하고 전체 건수를 함께 기록한다(SCHEMA §3). 다른 import의 적재에서 재매칭에 성공한 취소 행의 `REFUND_UNMATCHED` 경고는 그 매칭과 같은 트랜잭션에서 원래 import의 경고에서 지운다.
+- **업로드 파일 정리**: 접수가 실패했거나(검증 실패, 트랜잭션 롤백), 새 import를 만들지 않은 요청(멱등성 재전송, 같은 완료 파일)의 저장 파일은 응답 전에 바로 지운다. 남은 파일은 정리 배치가 지운다: 어떤 import도 가리키지 않고 1일이 지난 파일, `COMPLETED`·`FAILED` 후 7일이 지난 파일. `PENDING`·`PROCESSING` import의 파일은 지우지 않는다. 자동 실행 주기는 P5에서 정한다.
 - 선점 시간(10분)은 최대 파일(10MB, 약 5만 행)의 적재 시간보다 충분히 길어야 한다. 성능 측정(§7)에서 실제 시간을 확인하고 조정한다.
 - 업로드 파일은 `COMPLETED`/`FAILED` 후 7일 뒤 삭제한다.
 - `GET /imports/{import_id}`로 진행 상태를 조회한다.
@@ -165,7 +187,7 @@
   - **삭제**: 실제로 지우지 않는 **소프트 삭제**. `deleted_at = now()`, `is_excluded = true`, `exclusion_reason = MANUAL_DELETED`, `is_anomaly = false`로 바꾼다. 집계 쿼리는 이미 `is_excluded = false`만 보므로 별도 필터를 추가하지 않아도 빠진다. 목록 조회에서도 빠진다. 되살리기는 없다.
   - 소프트 삭제를 쓰는 이유: 알림·이상 판정 이력이 가리키는 거래가 사라지지 않고, FK 문제가 없고, 언제 지웠는지 남는다.
 - **수정·삭제 시 같은 트랜잭션에서 하는 일**
-  1. **먼저** `users` 행을 `FOR UPDATE`로 잠그고(잠금 순서, §3.0), `transactions`를 `If-Match` 버전 조건으로 갱신한 뒤, 값이 실제로 바뀌었으면 `transactions.version`과 `users.ledger_version`을 1씩 올린다.
+  1. **먼저** `users` 행을 `FOR NO KEY UPDATE`로 잠그고(잠금 순서, §3.0), `transactions`를 `If-Match` 버전 조건으로 갱신한 뒤, 값이 실제로 바뀌었으면 `transactions.version`과 `users.ledger_version`을 1씩 올린다.
   2. 분석 결과를 초기화한다: 지출이면 `expense_type = UNCLASSIFIED`(단, `is_user_overridden = true`이고 여전히 지출이면 확정값 유지), 수입이 되면 `expense_type = NULL`·`is_user_overridden = false`. `billing_day`, `is_anomaly`, `anomaly_*`도 초기화한다.
   3. `normalized_description`을 다시 계산한다. `row_fingerprint`는 멱등성 키 기반(§2.4)이라 바뀌지 않는다.
   4. 아웃박스에 파이프라인 시작 이벤트를 기록한다: 수정은 `ClassificationRequested`, 삭제는 `AnomalyCheckRequested`(§3.0). 페이로드에 바뀐 (카테고리, 날짜)를 수정 전·후 모두 넣어 이상 판정 영향 범위(§3.C)를 계산하게 한다.
@@ -254,21 +276,22 @@
 | 순서 | 대상 | 방법 |
 |---|---|---|
 | 0 | **작업 선점·멱등성 확인** (트랜잭션마다 해당하는 것 하나) | `idempotency_keys` INSERT, 아웃박스 행 `claim_token` 확인, `import_batches` 행 `claim_token` 확인 |
-| 1 | `users` | `SELECT ... FOR UPDATE`(버전을 올릴 수 있을 때) 또는 `FOR SHARE`(읽기만) |
+| 1 | `users` | `SELECT ... FOR NO KEY UPDATE`(버전을 올릴 수 있을 때) 또는 `FOR SHARE`(읽기만). 2026-11-25 `FOR UPDATE`에서 변경, 아래 FK 잠금 참고 |
 | 2 | `financial_profiles` | `FOR SHARE` 또는 INSERT/UPDATE |
 | 3 | `transactions` | INSERT/UPDATE |
 | 4 | 그 밖 | `monthly_pattern_snapshots`, `alerts`, 새 아웃박스 이벤트 INSERT, 0단계에서 잡은 행의 최종 갱신(응답 기록, `PUBLISHED`, `COMPLETED`) |
 
+- **FK가 거는 `users` 잠금** (2026-11-25 추가): `users`를 참조하는 행의 INSERT(⓪ `idempotency_keys`·`import_batches`, ③ `transactions`, ④ `outbox_events`)는 PostgreSQL FK 확인 때문에 `users` 행에 `FOR KEY SHARE`를 건다. 그래서 "0단계는 `users`를 건드리지 않는다"는 버전을 읽거나 바꾸지 않는다는 뜻이고, 잠금이 전혀 없다는 뜻이 아니다. 1단계를 `FOR UPDATE`로 하면 `FOR KEY SHARE`를 쥔 두 트랜잭션이 서로의 승격을 기다려 교착 상태가 된다(같은 사용자의 수동 등록 동시 요청에서 재현). `FOR NO KEY UPDATE`는 `FOR KEY SHARE`와 충돌하지 않으므로 이 승격 교착이 없고, 버전을 올리는 트랜잭션끼리·`FOR SHARE`(프로필)와는 여전히 배타적이다(AGENTS §2).
 - **0단계가 맨 앞인 이유**: 이미 처리된 요청·이벤트·선점을 잃은 작업이면 `users`를 건드리기 전에 바로 롤백해 **버전을 올리지 않는다.** 0단계 행은 같은 요청(같은 키), 같은 이벤트, 같은 import를 다루는 트랜잭션끼리만 경합하고, 그 트랜잭션들도 같은 순서를 따르므로 교착 상태를 만들지 않는다.
-- **잠금과 버전 증가를 분리한다.** 1단계에서 `users`를 `FOR UPDATE`로 잠가 두고, 실제 변경이 확정된 뒤 같은 트랜잭션 끝에서 `UPDATE users SET ledger_version = ledger_version + 1`을 한다. 잠금은 처음부터 잡혀 있으므로 순서는 지켜지고, 바뀐 것이 없으면 버전을 올리지 않는다.
+- **잠금과 버전 증가를 분리한다.** 1단계에서 `users`를 `FOR NO KEY UPDATE`로 잠가 두고, 실제 변경이 확정된 뒤 같은 트랜잭션 끝에서 `UPDATE users SET ledger_version = ledger_version + 1`을 한다. 잠금은 처음부터 잡혀 있으므로 순서는 지켜지고, 바뀐 것이 없으면 버전을 올리지 않는다.
 
 | 트랜잭션 | 순서 |
 |---|---|
 | 업로드 접수 | ⓪ 멱등성 키 INSERT → ④ `import_batches` INSERT, 키 행 응답 기록 |
-| CSV 적재 (파싱은 트랜잭션 전에 끝냄, §2.5) | ⓪ `import_batches` 행 `FOR UPDATE` + `claim_token` 확인 → ① `users` `FOR UPDATE` → ③ 거래 INSERT·환불 매칭 → 바뀐 것이 있으면 원장 버전 +1 → ④ import 상태 `COMPLETED`, `ClassificationRequested` 기록 |
-| 수동 등록 | ⓪ 멱등성 키 INSERT → ① `users` `FOR UPDATE` → ③ 거래 INSERT → 원장 버전 +1 → ④ 키 행 응답 기록, 이벤트 기록 |
-| 수동 수정·삭제, 사용자 분류 확정 | ① `users` `FOR UPDATE` → ③ `transactions` UPDATE(`If-Match` 버전 조건) → 바뀌었으면 원장 버전 +1 → ④ 이벤트 기록 |
-| 분류·이상 판정 단계 저장 | ⓪ 아웃박스 행 `FOR UPDATE` + `claim_token` 확인 → ① `users` `FOR UPDATE`, 버전 비교 → ③ `transactions` UPDATE → 바뀌었으면 해당 카운터 +1 → ④ 알림 INSERT(이상 판정), 다음 단계 이벤트 기록, 현재 이벤트 `PUBLISHED` |
+| CSV 적재 (파싱은 트랜잭션 전에 끝냄, §2.5) | ⓪ `import_batches` 행 `FOR UPDATE` + `claim_token` 확인 → ① `users` `FOR NO KEY UPDATE` → ③ 거래 INSERT·환불 매칭 → 바뀐 것이 있으면 원장 버전 +1 → ④ import 상태 `COMPLETED`, `ClassificationRequested` 기록 |
+| 수동 등록 | ⓪ 멱등성 키 INSERT → ① `users` `FOR NO KEY UPDATE` → ③ 거래 INSERT → 원장 버전 +1 → ④ 키 행 응답 기록, 이벤트 기록 |
+| 수동 수정·삭제, 사용자 분류 확정 | ① `users` `FOR NO KEY UPDATE` → ③ `transactions` UPDATE(`If-Match` 버전 조건) → 바뀌었으면 원장 버전 +1 → ④ 이벤트 기록 |
+| 분류·이상 판정 단계 저장 | ⓪ 아웃박스 행 `FOR UPDATE` + `claim_token` 확인 → ① `users` `FOR NO KEY UPDATE`, 버전 비교 → ③ `transactions` UPDATE → 바뀌었으면 해당 카운터 +1 → ④ 알림 INSERT(이상 판정), 다음 단계 이벤트 기록, 현재 이벤트 `PUBLISHED` |
 | 예측 단계 저장 | ⓪ 아웃박스 행 `claim_token` 확인 → ① `users` `FOR SHARE` → ② `financial_profiles` `FOR SHARE`, 세 버전 비교 → ④ 스냅샷 upsert, 일일 예산 알림, 현재 이벤트 `PUBLISHED` |
 | 프로필 생성·수정 | ① `users` `FOR SHARE` → ② `financial_profiles` INSERT/UPDATE(`@Version`) → ④ 값이 바뀌었으면 `ForecastRequested` 기록 |
 

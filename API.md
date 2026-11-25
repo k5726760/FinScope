@@ -72,6 +72,8 @@
 }
 ```
 - `errors[].field`는 요청 필드 이름(camelCase)이다. 입력 검증 실패일 때만 포함한다.
+- **역할 구분 (2026-11-25 명시):** `code`와 `errors[].field`·`reason`은 **기계 판독용 계약**이고 값이 바뀌지 않는다. `message`는 사용자에게 보여 줄 수 있는 **설명 문구**이며 개선을 위해 바뀔 수 있다. 클라이언트(Vue, P7)는 `message` 문자열로 오류를 판별하지 않고 `code`(+ `field`·`reason`)로 분기한다. `traceId`는 개발자·문의용 식별자로 화면에는 보조 정보로만 표시한다.
+- `500` 응답의 `message`는 항상 고정 문구다. 내부 예외 메시지·SQL·스택 트레이스·파일 저장 경로는 어떤 응답에도 담지 않는다.
 ### 1.6 커서 페이지네이션
 목록 API는 모두 같은 방식이다.
 
@@ -197,7 +199,33 @@
 ```
 - 이미 `COMPLETED`된 같은 파일이면 새로 접수하지 않고 `200 OK`와 `{"importId": 7, "status": "COMPLETED", "duplicateOf": 7}`.
 - 에러: `400 INVALID_FILE_FORMAT`(헤더·인코딩 불일치), `413 FILE_TOO_LARGE`, `409 IMPORT_IN_PROGRESS`, `409 IDEMPOTENCY_KEY_REUSED`.
-- 멱등성 키의 `request_hash`는 파일 SHA-256 + `sourceType` + `exchangeRate`로 계산한다.
+- 멱등성 키의 `request_hash`는 파일 SHA-256 + `sourceType` + `exchangeRate`로 계산한다. `exchangeRate`는 끝자리 0을 뗀 값으로 비교한다(`"1345"`와 `"1345.00"`은 같다).
+- 검증(2026-11-25): `exchangeRate`는 0보다 크고 정수부 8자리·소수 4자리 이하(`NUMERIC(12,4)`), `DOMESTIC_CARD`에 보내면 `400 INVALID_REQUEST`. 확장자가 `.csv`가 아니거나 빈 파일, 인코딩·헤더 불일치는 `400 INVALID_FILE_FORMAT`.
+- **오류 `message` (2026-11-25 개선, 사용자 승인).** 상태·`code`·`field`·`reason`은 개선 전과 같고 `message`만 분기별로 다르다. 검사 순서도 그대로다(`sourceType` → `exchangeRate` → `file` 누락 → 크기 → 확장자·빈 파일 → 파일 이름 길이 → 인코딩·헤더·CSV 구조). `Idempotency-Key`는 컨트롤러에서 가장 먼저 검사한다.
+
+  | 상황 | HTTP · `code` | `errors[].field` / `reason` (변경 없음) | `message` |
+  |---|---|---|---|
+  | `Idempotency-Key` 없음·공백 | 400 `INVALID_REQUEST` | `Idempotency-Key` / `required header is missing` | 요청 식별 정보가 누락되었습니다. 다시 시도해 주세요. |
+  | `Idempotency-Key` 100자 초과 | 400 `INVALID_REQUEST` | `Idempotency-Key` / `must be at most 100 characters` | 요청 식별 정보가 올바르지 않습니다. 다시 시도해 주세요. |
+  | `sourceType` 없음·지원 안 함 | 400 `INVALID_REQUEST` | `sourceType` / `must be KAGGLE_SAMPLE or DOMESTIC_CARD` | 지원하지 않는 데이터 유형입니다. KAGGLE_SAMPLE 또는 DOMESTIC_CARD 중에서 선택해 주세요. |
+  | `DOMESTIC_CARD`에 환율 | 400 `INVALID_REQUEST` | `exchangeRate` / `must be empty for KRW files` | 국내 카드 데이터는 원화이므로 환율을 입력할 수 없습니다. |
+  | `KAGGLE_SAMPLE`에 환율 없음 | 400 `INVALID_REQUEST` | `exchangeRate` / `required for KAGGLE_SAMPLE` | 원화 환산에 필요한 환율을 입력해 주세요. |
+  | 환율 형식·범위 오류(0 이하, 문자, 정수 9자리 이상, 소수 5자리 이상, 지수 표기) | 400 `INVALID_REQUEST` | `exchangeRate` / `must be a positive decimal with up to 8 integer and 4 fraction digits` | 환율은 0보다 큰 숫자로, 정수 8자리·소수 4자리 이내로 입력해 주세요. |
+  | `file` 파트 없음 | 400 `INVALID_REQUEST` | `file` / `required part is missing` | 업로드할 CSV 파일을 선택해 주세요. |
+  | 파일 이름 255자 초과 | 400 `INVALID_REQUEST` | `file` / `file name must be at most 255 characters` | 파일 이름은 255자 이하여야 합니다. |
+  | 10MB(10,485,760바이트) 초과 | 413 `FILE_TOO_LARGE` | — | CSV 파일은 최대 10MB까지 업로드할 수 있습니다. |
+  | 확장자가 `.csv`가 아님(이름 없음 포함) | 400 `INVALID_FILE_FORMAT` | — | CSV(.csv) 파일만 업로드할 수 있습니다. |
+  | `.csv`지만 0바이트 | 400 `INVALID_FILE_FORMAT` | — | 빈 파일은 업로드할 수 없습니다. |
+  | UTF-8(BOM 포함)·CP949 어느 쪽으로도 읽을 수 없음 | 400 `INVALID_FILE_FORMAT` | — | 지원하지 않는 파일 인코딩입니다. UTF-8 또는 CP949 형식을 확인해 주세요. |
+  | 첫 줄이 선택한 유형의 헤더와 다름 | 400 `INVALID_FILE_FORMAT` | — | 선택한 데이터 유형과 CSV 파일의 형식이 일치하지 않습니다. |
+  | 빈 줄만 있어 헤더가 없음 | 400 `INVALID_FILE_FORMAT` | — | CSV 파일에 헤더(첫 줄)가 없습니다. |
+  | CSV 구조 오류(닫히지 않은 따옴표 등 파서 오류) | 400 `INVALID_FILE_FORMAT` | — | CSV 파일의 구조가 올바르지 않습니다. |
+  | 같은 키·다른 요청 | 409 `IDEMPOTENCY_KEY_REUSED` | — | 이전 요청과 다른 내용입니다. 새로운 요청으로 다시 시도해 주세요. |
+  | 같은 사용자의 업로드가 `PENDING`/`PROCESSING` | 409 `IMPORT_IN_PROGRESS` | — | 현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요. |
+
+  - 헤더 불일치 문구는 "유형을 잘못 골랐다"와 "지원하지 않는 형식의 파일"을 구분하지 않는다. 서버가 실제로 아는 것은 헤더가 다르다는 사실뿐이기 때문이다.
+  - P2 수동 등록(`POST /api/v1/me/transactions`)의 `Idempotency-Key` 누락·재사용 문구는 이번에 바꾸지 않았다(기존 "입력값이 올바르지 않습니다." / "같은 Idempotency-Key로 다른 요청을 보냈습니다."). 통일은 P7에서 별도 승인 후 검토한다.
+  - Swagger UI는 필수 헤더가 비어 있으면 요청을 보내지 않는다. 헤더 누락은 `curl.exe`로 직접 확인한다(`docs/manual-test/p3/README.md` §4).
 ### 4.2 `GET /api/v1/me/imports/{importId}` — 처리 상태
 - Vue는 `status`가 `PENDING`/`PROCESSING`인 동안 **2초 간격으로 폴링**한다(최대 5분).
 ```json
@@ -215,15 +243,69 @@
   "periodStart": "2018-01-01",
   "periodEnd": "2019-09-30",
   "warnings": [],
+  "warningCount": 0,
   "errorMessage": null,
   "createdAt": "2026-11-24T15:31:00+09:00",
   "completedAt": "2026-11-24T15:31:04+09:00"
 }
 ```
-- `failedRows`: 최대 100건 `[{ "row": 15, "reason": "INVALID_DATE" }]`. 나머지는 `failedCount`로만 센다.
+- `failedRows`: 최대 100건 `[{ "row": 15, "reason": "INVALID_DATE" }]`. 나머지는 `failedCount`로만 센다. `row`는 헤더를 뺀 CSV 레코드 순번(1부터), 사유 목록은 SPEC §2.5 ⑤.
+- `warnings`: 최대 100건(2026-11-25 승인, D1). 서버는 전부 저장하지만 응답에는 앞의 100건(행 번호 순)만 담는다.
+- `warningCount` (2026-11-25 추가, 승인): 생략된 경고를 포함한 **전체 경고 수**. 경고가 없거나 아직 적재 전·실패한 import면 `0`. 다른 import의 적재에서 재매칭된 취소 행의 경고가 지워지면 그 매칭과 같은 트랜잭션에서 함께 줄어든다. 기존 필드는 바뀌지 않는다. DB 컬럼은 추가하지 않았다(`import_batches.warnings.totalCount`, SCHEMA §3).
 - `warnings`: `[{ "type": "REFUND_UNMATCHED", "row": 40, "reason": "AMOUNT_MISMATCH" }]`, `[{ "type": "POSSIBLE_MANUAL_DUPLICATE", "row": 52, "transactionId": 901 }]` (SPEC §2.2, §2.4).
 ### 4.3 `GET /api/v1/me/imports` — 업로드 이력
-- 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. `items`는 §4.2에서 `failedRows`, `warnings`를 뺀 요약이다.
+- 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. `items`는 §4.2에서 `failedRows`, `warnings`를 뺀 요약이다. 따라서 `warningCount`는 포함된다.
+### 4.3.1 업로드 결과 표시 지침 (P7 참고, 2026-11-25)
+코드 값과 저장값은 바꾸지 않는다. 아래 문구는 Vue가 **코드를 키로** 찾아 보여 줄 권장 문구이며, 서버는 이 문구를 응답에 넣지 않는다.
+
+**네 가지 결과를 구분한다**
+
+| 구분 | 어디서 알 수 있나 | 의미 | 화면 표시 |
+|---|---|---|---|
+| ① HTTP 요청 실패 | `POST /imports`의 4xx·5xx, 공통 오류 형식 | 접수 자체가 안 됨. import가 만들어지지 않고 저장 파일도 남지 않음 | 업로드 폼 옆 오류. 서버 `message`를 그대로 써도 되지만 분기는 `code`·`field`·`reason`으로. `field`가 있으면 해당 입력 아래에 표시 |
+| ② 비동기 적재 실패 | `GET /imports/{id}`가 `status = FAILED`, `errorMessage` 코드 | 접수는 됐지만 적재 결과가 0건(전체 롤백) | 결과 화면의 실패 배너 + `errorMessage` 매핑 문구. `FAILURE_RATE_EXCEEDED`면 `failedRows`도 함께 |
+| ③ 일부 행 검증 실패 | `status = COMPLETED`이고 `failedCount > 0`, `failedRows[].reason` | 정상 행은 저장됐고 일부 행만 건너뜀(실패율 50% 이하) | 성공 표시 + "n개 행을 건너뛰었습니다" + 행 번호별 사유 표. 100건을 넘으면 `failedCount`로 전체 수만 |
+| ④ 정상 적재 후 경고 | `status = COMPLETED`, `warningCount > 0`, `warnings[]` | 저장은 정상. 확인을 권하는 안내(오류 아님) | 성공 표시 + 주의 아이콘 + 경고 목록. 100건을 넘으면 `warningCount`로 전체 수 |
+
+**② `errorMessage` (FAILED)**
+
+| 코드 | 의미 | 권장 문구 |
+|---|---|---|
+| `FAILURE_RATE_EXCEEDED` | 실패 행이 전체의 50%를 넘어 아무것도 저장하지 않음 | 오류가 있는 행이 너무 많아(50% 초과) 파일 전체를 저장하지 않았습니다. 아래 행을 확인해 주세요. |
+| `NO_DATA_ROWS` | 헤더만 있고 데이터 행이 없음 | 파일에 거래 데이터가 없습니다. |
+| `INVALID_FILE_FORMAT` | 워커가 파일을 다시 읽을 때 형식 오류(접수 검증 이후라 보통 생기지 않음) | 파일 형식을 읽을 수 없습니다. 파일을 확인한 뒤 다시 업로드해 주세요. |
+| `FILE_UNAVAILABLE` | 저장된 업로드 파일을 읽을 수 없음 | 업로드한 파일을 처리할 수 없습니다. 다시 업로드해 주세요. |
+| `UNSUPPORTED_SOURCE_TYPE` | 저장된 `sourceType`에 맞는 어댑터 없음(정상 경로에서는 생기지 않음) | 지원하지 않는 데이터 유형입니다. |
+| `MAX_ATTEMPTS_EXCEEDED` | 적재를 3번 시도했지만 끝내지 못함 | 처리 중 문제가 반복되어 중단했습니다. 잠시 후 다시 업로드해 주세요. |
+
+**③ `failedRows[].reason` (SPEC §2.5 ⑤)**
+
+| 코드 | 권장 문구 |
+|---|---|
+| `MISSING_FIELD` | 필수 값이 비어 있습니다. |
+| `COLUMN_COUNT_MISMATCH` | 열 개수가 헤더와 다릅니다. |
+| `INVALID_DATE` | 날짜 형식이 올바르지 않습니다. |
+| `FUTURE_DATE` | 업로드한 날짜(한국 시간)보다 뒤의 거래입니다. |
+| `INVALID_AMOUNT` | 금액 형식이 올바르지 않습니다. |
+| `AMOUNT_OUT_OF_RANGE` | 금액이 허용 범위(원화 환산 1원 ~ 999,999,999,999원)를 벗어났습니다. |
+| `UNKNOWN_TRANSACTION_TYPE` | 거래 유형(debit/credit)을 알 수 없습니다. |
+| `UNKNOWN_CATEGORY` | 지원하지 않는 카테고리(업종)입니다. |
+| `INVALID_CANCEL_FLAG` | 취소여부 값은 Y 또는 N이어야 합니다. |
+| `CANCEL_FLAG_CONFLICT` | 취소가 아닌 거래(N)인데 금액이 음수입니다. |
+| `DESCRIPTION_TOO_LONG` | 거래 설명이 너무 깁니다(200자 초과). |
+| `ACCOUNT_NAME_TOO_LONG` | 계좌·카드 이름이 너무 깁니다(50자 초과). |
+
+**④ `warnings[]` (`type`, 필요하면 `reason`)**
+
+| `type` / `reason` | 의미 | 권장 문구 |
+|---|---|---|
+| `POSSIBLE_MANUAL_DUPLICATE` (`transactionId`) | 같은 날짜·금액·가맹점의 수동 등록 거래가 있음. 둘 다 저장됨 | 직접 등록한 거래와 중복일 수 있습니다. 필요하면 수동 거래를 삭제해 주세요. |
+| `REFUND_UNMATCHED` / `AMOUNT_MISMATCH` | 같은 가맹점 원거래는 있지만 금액이 다름(부분 환불은 지원 안 함) | 원거래와 금액이 달라 취소 거래를 연결하지 못했습니다. |
+| `REFUND_UNMATCHED` / `ORIGINAL_NOT_FOUND` | 원거래를 찾지 못함(나중에 원거래가 올라오면 자동으로 연결되고 경고가 사라짐) | 취소 거래의 원거래를 찾지 못했습니다. 원거래가 포함된 파일을 올리면 자동으로 연결됩니다. |
+| `REFUND_UNMATCHED` / `ALREADY_REFUNDED` | 같은 금액 원거래가 모두 이미 다른 취소와 연결됨 | 이미 취소 처리된 거래라 연결하지 못했습니다. |
+
+- `failedRows[].row`, `warnings[].row`는 헤더를 뺀 레코드 순번이다. 화면에서 "파일의 n번째 줄"로 보여 주려면 +1(헤더)을 더한다.
+- **입력 사전 검증(P7):** 확장자 `.csv`, 크기 10MB 이하, `sourceType` 선택 필수, `KAGGLE_SAMPLE`이면 환율 필수(정규식 `^\d{1,8}(\.\d{1,4})?$`, 0 초과, 기본 입력값 1345), `DOMESTIC_CARD`면 환율 입력란 비활성화, 요청마다 새 UUID를 `Idempotency-Key`로. 사전 검증은 편의일 뿐이며 서버 검증을 대신하지 않는다.
 ### 4.4 거래
 #### `POST /api/v1/me/transactions` — 수동 등록
 - 헤더: `Idempotency-Key` 필수. 카드 내역에 없는 **현금 거래 입력용**이다. 금액은 원화만 받는다.

@@ -60,6 +60,28 @@ public abstract class HttpApiTest extends PostgresIntegrationTest {
                 .method("PATCH", HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8)), headers);
     }
 
+    /** multipart/form-data: file 파트 하나(파일 이름·바이트)와 텍스트 파트들 (값이 null인 파트는 보내지 않는다) */
+    protected Res postMultipart(String path, String fileName, byte[] file, Map<String, String> fields,
+                                String... headers) {
+        String boundary = "----soloTestBoundary" + java.util.UUID.randomUUID();
+        java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+        java.util.function.Consumer<String> w = s -> body.writeBytes(s.getBytes(StandardCharsets.UTF_8));
+        fields.forEach((k, v) -> {
+            if (v != null) {
+                w.accept("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + k + "\"\r\n\r\n" + v + "\r\n");
+            }
+        });
+        if (file != null) {
+            w.accept("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + fileName
+                    + "\"\r\nContent-Type: text/csv\r\n\r\n");
+            body.writeBytes(file);
+            w.accept("\r\n");
+        }
+        w.accept("--" + boundary + "--\r\n");
+        return send(HttpRequest.newBuilder(uri(path)).header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())), headers);
+    }
+
     protected Res delete(String path, String... headers) {
         return send(HttpRequest.newBuilder(uri(path)).DELETE(), headers);
     }

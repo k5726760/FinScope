@@ -110,6 +110,19 @@ public class GlobalExceptionHandler {
                 factory.create(ErrorCode.INVALID_REQUEST, "지원하지 않는 Content-Type입니다.", request, null));
     }
 
+    /** 업로드 크기 한도 초과 (multipart 10MB, SPEC §2.5) → 413 FILE_TOO_LARGE */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleUploadTooLarge(Exception e, HttpServletRequest request) {
+        return respond(HttpStatus.CONTENT_TOO_LARGE, factory.create(ErrorCode.FILE_TOO_LARGE, request));
+    }
+
+    /** multipart 본문을 읽을 수 없음 → 400 INVALID_REQUEST */
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<ErrorResponse> handleMultipart(Exception e, HttpServletRequest request) {
+        return respond(HttpStatus.BAD_REQUEST,
+                factory.create(ErrorCode.INVALID_REQUEST, "업로드 요청을 읽을 수 없습니다.", request, null));
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorResponse> handleNotFound(NoResourceFoundException e, HttpServletRequest request) {
         return respond(HttpStatus.NOT_FOUND, factory.create(ErrorCode.RESOURCE_NOT_FOUND, request));

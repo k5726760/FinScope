@@ -36,8 +36,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 수동 거래 원장 (SPEC §2.4, §2.7, §3.0; API §4.4). 잠금 순서는 SPEC §3.0 표를 따른다:
  * <ul>
- *   <li>수동 등록: ⓪ 멱등성 키 INSERT → ① users FOR UPDATE → ③ 거래 INSERT → 원장 버전 +1 → ④ 응답 기록, 이벤트</li>
- *   <li>수정·삭제·분류 확정: ① users FOR UPDATE → ③ 거래 FOR UPDATE·UPDATE(@Version) → 바뀌었으면 원장 버전 +1 → ④ 이벤트</li>
+ *   <li>수동 등록: ⓪ 멱등성 키 INSERT → ① users FOR NO KEY UPDATE → ③ 거래 INSERT → 원장 버전 +1 → ④ 응답 기록, 이벤트</li>
+ *   <li>수정·삭제·분류 확정: ① users FOR NO KEY UPDATE → ③ 거래 FOR UPDATE·UPDATE(@Version) → 바뀌었으면 원장 버전 +1 → ④ 이벤트</li>
  * </ul>
  * 원장 변경과 outbox 이벤트는 같은 트랜잭션에서 함께 커밋되거나 함께 롤백된다 (AGENTS §2).
  */
@@ -94,7 +94,7 @@ public class TransactionService {
             return new Stored(stored.responseStatus(), stored.responseBody(), storedId);
         }
 
-        users.lockForUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
+        users.lockForLedgerUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
         Instant now = clock.instant();
         LedgerTransaction tx = LedgerTransaction.manual(userId, fields,
                 RowFingerprintGenerator.manual(userId, idempotencyKey, acquired.get()), now);
@@ -126,7 +126,7 @@ public class TransactionService {
 
     @Transactional
     public Updated update(long userId, long id, long ifMatchVersion, PatchFields patch) {
-        users.lockForUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
+        users.lockForLedgerUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
         LedgerTransaction tx = transactions.lockOwned(id, userId)                                            // ③
                 .filter(t -> !t.isDeleted())
                 .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
@@ -164,7 +164,7 @@ public class TransactionService {
     /** 이미 삭제된 거래도 성공(204). 수정·조회는 404. */
     @Transactional
     public void delete(long userId, long id, Long ifMatchVersion) {
-        users.lockForUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
+        users.lockForLedgerUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
         LedgerTransaction tx = transactions.lockOwned(id, userId)                                            // ③
                 .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
         if (!tx.isManual()) {
@@ -189,7 +189,7 @@ public class TransactionService {
     @Transactional
     public ExpenseTypeResult confirmExpenseType(long userId, long id, long ifMatchVersion, String expenseType,
                                                 boolean applyToSimilar) {
-        users.lockForUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
+        users.lockForLedgerUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
         LedgerTransaction target = transactions.lockOwned(id, userId)                                        // ③
                 .filter(t -> !t.isDeleted())
                 .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));

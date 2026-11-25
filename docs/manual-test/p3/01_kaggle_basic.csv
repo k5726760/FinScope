@@ -1,0 +1,8 @@
+Date,Description,Amount,Transaction Type,Category,Account Name
+1/1/2018,Amazon,11.11,debit,Shopping,Platinum Card
+1/2/2018,"Mike's Construction, Co.",8000,debit,Home Improvement,Checking
+1/3/2018,Credit Card Payment,754.09,debit,Credit Card Payment,Checking
+1/3/2018,Credit Card Payment,754.09,credit,Credit Card Payment,Platinum Card
+1/5/2018,Starbucks,4.5,debit,Coffee Shops,Silver Card
+1/5/2018,Starbucks,4.5,debit,Coffee Shops,Silver Card
+1/12/2018,Biweekly Paycheck,2000,credit,Paycheck,Checking

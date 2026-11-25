@@ -42,6 +42,9 @@ dependencies {
 	// API 문서 (Swagger UI: http://localhost:8080/swagger-ui.html)
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0'
 
+	// CSV 파싱 (P3, 2026-11-25 승인 D3): 따옴표·구분자·줄바꿈 처리 (Spring Boot BOM 관리 대상이 아니므로 버전 명시)
+	implementation 'org.apache.commons:commons-csv:1.14.1'
+
 	// 개발 편의
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 	annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
@@ -128,16 +131,34 @@ def loadTestDbEnv() {
 	return values.findAll { k, v -> k.startsWith('TEST_DB_') }
 }
 
-tasks.named('test') {
-	useJUnitPlatform()
+// 테스트 JVM 공통 설정 (test, importPerformanceTest)
+def configureTestDbJvm = { Test t ->
+	t.useJUnitPlatform()
 	// 테스트는 "test" 프로필로만 실행한다. DB 주소는 PostgresIntegrationTest가 검사 후 주입한다.
-	systemProperty 'spring.profiles.active', 'test'
-	loadTestDbEnv().each { k, v -> environment k, v }
+	t.systemProperty 'spring.profiles.active', 'test'
+	loadTestDbEnv().each { k, v -> t.environment k, v }
 	// 개발용 DB 설정이 테스트 JVM에 섞이지 않게 제거한다
 	['DB_URL', 'DB_USERNAME', 'DB_PASSWORD', 'SPRING_DATASOURCE_URL', 'SPRING_DATASOURCE_USERNAME',
 	 'SPRING_DATASOURCE_PASSWORD', 'SPRING_FLYWAY_URL', 'SPRING_FLYWAY_USER', 'SPRING_FLYWAY_PASSWORD'].each { k ->
-		environment.remove(k)
+		t.environment.remove(k)
 	}
 	// 기본 시간대 고정: 테스트 결과가 PC 시간대에 좌우되지 않게 한다.
-	systemProperty 'user.timezone', 'Asia/Seoul'
+	t.systemProperty 'user.timezone', 'Asia/Seoul'
+}
+
+tasks.named('test') {
+	configureTestDbJvm(it)
+	// 성능 측정(5만 행)은 정확성 테스트가 아니므로 일반 빌드에서 돌리지 않고 아래 전용 작업으로만 실행한다 (SPEC §7, D6)
+	exclude '**/ImportPerformanceMeasurement.class'
+}
+
+// CSV 적재 성능 측정: .\gradlew.bat importPerformanceTest (테스트 전용 DB, 가짜 5만 행). 결과는 build/reports/import-performance.txt
+tasks.register('importPerformanceTest', Test) {
+	description = 'Measures single INSERT vs JDBC batch INSERT for a 50,000-row fake CSV on the test DB'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	configureTestDbJvm(it)
+	filter { includeTestsMatching 'com.soloproject.backend.importbatch.ImportPerformanceMeasurement' }
+	outputs.upToDateWhen { false }
 }
