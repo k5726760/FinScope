@@ -1,0 +1,7 @@
+{
+  "code": "INSUFFICIENT_TRANSACTION_DATA",
+  "message": "observed_days 12 < 30",
+  "timestamp": "2026-11-24T15:31:00+09:00",
+  "trace_id": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
+  "errors": []
+}

@@ -1,0 +1,23 @@
+{
+  "request_id": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
+  "as_of_date": "2019-10-01",
+  "ledger_version": 42,
+  "analysis_version": 7,
+  "profile_version": 3,
+  "basis_start": "2019-07-01",
+  "basis_end": "2019-09-29",
+  "observed_days": 92,
+  "basis_calendar_days": 91,
+  "transactions": [
+    {
+      "transaction_id": 790,
+      "transacted_on": "2019-09-09",
+      "normalized_description": "spotify",
+      "description": "Spotify",
+      "amount_krw": 14378,
+      "expense_type": "FIXED",
+      "billing_day": 9,
+      "is_anomaly": false
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "request_id": "manual-p4-15",
+  "as_of_date": "2019-10-01",
+  "ledger_version": 1,
+  "targets": [
+    {
+      "transaction_id": 13,
+      "transacted_on": "2019-09-05",
+      "normalized_description": "fake stream",
+      "category": "Movies & DVDs",
+      "amount_krw": 13900,
+      "version": 0,
+      "is_user_overridden": false
+    },
+    {
+      "transaction_id": 23,
+      "transacted_on": "2019-09-07",
+      "normalized_description": "fake cafe club",
+      "category": "Music",
+      "amount_krw": 9900,
+      "version": 0,
+      "is_user_overridden": false
+    }
+  ],
+  "history": [
+    {
+      "transaction_id": 11,
+      "transacted_on": "2019-07-05",
+      "normalized_description": "fake stream",
+      "category": "Television",
+      "amount_krw": 13900
+    },
+    {
+      "transaction_id": 12,
+      "transacted_on": "2019-08-05",
+      "normalized_description": "fake stream",
+      "category": "Movies & DVDs",
+      "amount_krw": 13900
+    },
+    {
+      "transaction_id": 21,
+      "transacted_on": "2019-07-07",
+      "normalized_description": "fake cafe club",
+      "category": "Coffee Shops",
+      "amount_krw": 9900
+    },
+    {
+      "transaction_id": 22,
+      "transacted_on": "2019-08-07",
+      "normalized_description": "fake cafe club",
+      "category": "Music",
+      "amount_krw": 9900
+    }
+  ]
+}

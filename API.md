@@ -468,7 +468,10 @@
 ## 7. 내부 Analytics API (Core → FastAPI)
 ### 7.1 공통
 - 기본 경로 `/internal/v1`. **외부에 노출하지 않는다**(Docker 내부 네트워크만, 포트 공개 안 함).
+  - Docker는 쓰지 않는다(AGENTS §9.4). 로컬 실행은 `127.0.0.1`에만 바인딩한다. 운영 배포의 네트워크 정책은 P8에서 확인한다 (2026-11-26 사용자 승인, P4 C5).
 - 인증: `X-Internal-Token` 헤더(환경 변수 `ANALYTICS_INTERNAL_TOKEN`). 틀리면 `401`.
+  - `ANALYTICS_INTERNAL_TOKEN`이 없거나 비어 있으면 Analytics는 기동하지 않는다. health는 인증 없이 응답한다. 401 응답(`UNAUTHORIZED`)에는 받은 토큰·설정 토큰을 넣지 않는다 (2026-11-26 사용자 승인, P4 A7).
+  - 에러 응답의 `timestamp`는 응답 시각(KST)이다. 분석 계산은 요청의 `as_of_date`만 쓰고 현재 시각을 쓰지 않는다 (2026-11-26 사용자 승인, P4 A6).
 - 필드 이름: **`snake_case`**. Pydantic 모델은 `extra="forbid"`로 모르는 필드를 거부한다.
 - 모든 요청에 `request_id`, `as_of_date`를 넣고, 응답에 `analytics_version`과 받은 버전 값을 그대로 돌려준다(AGENTS.md §1.2). 분류·이상 판정은 `ledger_version`(+ 대상 거래 `version`), 예측은 `ledger_version`, `analysis_version`, `profile_version`을 주고받는다(SPEC §3.0 결과별 저장 조건).
 - 금액 `amount_krw`는 정수, 소수 값은 10진수 문자열(§1.2와 같다).
@@ -504,6 +507,8 @@
 - `is_user_overridden = true`인 대상은 결과에 넣지 않는다(Core도 저장 조건으로 한 번 더 막는다).
 ### 7.3 `POST /internal/v1/forecasts` — 월 지출 예측
 - 관측 일수는 Core가 계산해 보낸다(SPEC §3.B). Core는 30일 미만이면 호출하지 않는다.
+  - 수집 기간 합집합과 관측 일수 계산은 Core의 책임이다. Analytics는 `observed_days`·`basis_calendar_days`를 그대로 쓰고, 수집 기간 목록 필드는 받지 않는다(SPEC §3.B의 "수집 기간 목록을 함께 보낸다"는 이 두 필드로 대신한다) (2026-11-26 사용자 승인, P4 C3).
+  - 이 응답은 SPEC §3.B의 응답 필드 중 `source`·`basis_months`를 담지 않는다. 두 값은 Core가 붙인다(`source`는 폴백 단계, `basis_months`는 스냅샷 컬럼). Core 외부 응답 계약(§5.1)은 바꾸지 않는다 (2026-11-26 사용자 승인, P4 C2).
 ```json
 {
   "request_id": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
@@ -540,6 +545,7 @@
 ### 7.4 `POST /internal/v1/anomaly-detections` — 이상 지출 판정
 - `baseline`: 대상 거래들의 카테고리에 속한 변동비 거래 중 **[가장 이른 대상일 − 12개월, 가장 늦은 대상일 − 1일]** 범위(SPEC §3.C). 각 대상의 기준 분포는 Analytics가 이 안에서 날짜로 다시 자른다.
 - 전송량 제한: 요청당 `targets` 200건, `baseline` 5,000건 이하.
+  - Analytics는 한도를 넘는 요청을 `400 INVALID_REQUEST`로 거부하고 자르거나 표본을 뽑지 않는다. 이 요청 오류는 거래의 판정 상태(`BASELINE_TOO_LARGE`, Core가 P5에서 정함)와 다르다 (2026-11-26 사용자 승인, P4 C4).
   - 넘으면 Core가 대상 거래를 날짜 순으로 나눠 여러 번 호출한다. 각 요청의 `baseline`은 그 요청 대상들에 필요한 범위만 담는다.
   - **대상 거래 하나의 기준 분포만으로 5,000건을 넘으면** 나눠도 줄지 않는다. 이때 Core는 그 거래를 Analytics에 보내지 않고 `is_anomaly = false`, `anomaly_reason = "BASELINE_TOO_LARGE"`로 저장하고 경고 로그를 남긴다(SPEC §3.C).
   - **기준 분포를 자르거나 표본을 뽑아 보내지 않는다.** Analytics도 받은 기준 분포를 줄이지 않는다.

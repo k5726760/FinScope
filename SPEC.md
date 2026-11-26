@@ -321,6 +321,7 @@
      - 3건의 금액이 3건 중앙값의 `±5%` 이내다.
      - 3건의 결제일(일자)의 최댓값 - 최솟값이 **3일 이하**다.
      - 카테고리가 반복 판정 제외 목록에 없다: `Restaurants`, `Groceries`, `Gas & Fuel`, `Shopping`, `Fast Food`, `Coffee Shops`, `Alcohol & Bars`, `Food & Dining`, `Entertainment`, `Home Improvement`, `Electronics & Software`.
+       - 위 3건 **모두**의 카테고리가 제외 목록에 없어야 한다. 3건의 카테고리가 서로 같을 필요는 없다(예: Netflix가 `Television` → `Movies & DVDs`로 바뀐 경우). 한 건이라도 제외 카테고리면 반복 결제로 보지 않는다. 이 조건은 반복 결제 규칙에만 적용하고 사용자 확정값·카테고리 규칙에는 적용하지 않는다 (2026-11-26 사용자 확정, P4 결정 ④).
   4. 그 외 → `VARIABLE`.
 - 반복 조건을 강화한 이유: 기존 규칙(3개월 중 2개월, 결제일 조건 없음)은 D1에서 식당(Brunch·Thai·Greek·Fancy Restaurant), 주유소(BP, Shell), Amazon을 일부 구간에서 `FIXED`로 잘못 분류했다. 강화한 규칙은 오탐 0건이고, Netflix(카테고리가 `Movies & DVDs`로 기록된 기간 포함)와 Spotify를 잡는다.
 - 분류 결과에 `classification_reason`(`USER_OVERRIDE`, `CATEGORY_RULE`, `RECURRING_PATTERN`, `DEFAULT`)을 함께 저장한다.
@@ -352,6 +353,9 @@
   - `variable_daily_average` = 기준 기간 `VARIABLE` 지출 합계 ÷ 관측 일수
   - `predicted_monthly_expense` = `fixed_monthly_total` + `variable_daily_average × 대상 월 실제 일수` → 원 단위 올림
 - 제외 대상: `is_excluded = true`(카드대금, 취소 행, 환불된 원거래), `is_anomaly = true`(이상 지출은 평균을 부풀리므로 제외하고 `anomaly_total`로 따로 보여준다), `UNCLASSIFIED`(비율이 10%를 넘으면 `low_confidence = true`).
+  - **`UNCLASSIFIED` 비율** (2026-11-26 사용자 승인, P4 A1): 금액이 아니라 **건수** 기준이다. 비율 = 기준 기간 요청 거래 중 `UNCLASSIFIED` 건수 ÷ 기준 기간 요청 거래 전체 건수(`FIXED`·`VARIABLE`·`UNCLASSIFIED`, 이상 지출 포함, 집계 제외 거래는 Core가 보내지 않으므로 제외). 정확히 10%는 해당하지 않고 10%를 **넘을 때만** `low_confidence = true`. 분모가 0이면 이 조건은 적용하지 않는다. 수집 비율(90%) 조건과는 별개이며 둘 중 하나라도 해당하면 `low_confidence = true`.
+  - **정밀도** (2026-11-26 사용자 승인, P4 A2): 중간 계산은 반올림하지 않는다(Analytics는 정확한 유리수로 계산). `predicted_monthly_expense`·`long_term_monthly_expense`는 반올림 전 일평균으로 계산한 뒤 원 단위 올림한다. `variable_daily_average`·`coverage_ratio` 출력 문자열은 소수 둘째 자리 `HALF_UP`이며, 출력값을 계산에 다시 쓰지 않는다. `low_confidence` 판정도 반올림 전 비율로 한다.
+  - **`fixed_schedule`** (2026-11-26 사용자 승인, P4 A4): 항목 = 정규화 description. `amount`·`name`은 기준 기간에서 가장 최근 거래(거래일, 같으면 id가 큰 것)의 금액·원문 description. 같은 날 동률을 id로 푸는 것은 날짜 단위 데이터에서 결과를 입력 순서와 무관하게 정하기 위한 결정적 규칙이며, id가 크다고 실제 결제 시각이 늦다는 뜻은 아니다 (2026-11-26 사용자 승인). `billing_day`는 그 거래에 저장된 값을 쓰고, 없으면(예: 사용자 확정으로 `billing_day`가 없는 거래) 기준 기간 발생일의 최빈값, 동률이면 가장 이른 날.
 - 응답 필드: `predicted_monthly_expense`, `fixed_monthly_total`, `variable_daily_average`, `fixed_schedule[{name, amount, billing_day}]`, `anomaly_total`, `basis_months`, `observed_days`, `low_confidence`, `source`.
 ### C. 이상 지출 탐지 (Analytics, 비동기)
 - **판정 대상**: `tx_type = EXPENSE`, `entry_kind = NORMAL`, `is_excluded = false`, `expense_type = VARIABLE`인 거래.
@@ -365,6 +369,8 @@
   - 표준편차는 **표본표준편차**(n − 1로 나눔, Python `statistics.stdev`, pandas `std()` 기본값)
   - 표준편차 0 → 판정 안 함 (`anomaly_reason = ZERO_VARIANCE`). 0으로 나누지 않는다.
   - `z = (금액 − 평균) ÷ 표준편차`, **z ≥ 2.5**이면 이상 지출 (`is_anomaly = true`, `anomaly_reason = Z_SCORE`, `anomaly_score = z`, 소수 셋째 자리 반올림)
+  - **판정과 출력** (2026-11-26 사용자 승인, P4 A3): z ≥ 2.5 판정은 출력용 반올림 전의 정확한 값으로 한다(정확히 2.5 포함). 출력은 `anomaly_score` 소수 셋째 자리, `sample_mean`·`sample_std` 소수 둘째 자리, 모두 `HALF_UP`. 그래서 2.49975처럼 표시는 `"2.500"`이어도 이상 지출이 아닐 수 있다.
+  - **12개월 전 날짜** (2026-11-26 사용자 승인, P4 A5): 그 달에 같은 날이 없으면 말일로 맞춘다(예: 2020-02-29 − 12개월 = 2019-02-28). 범위의 양 끝은 포함한다.
 - **재판정 대상 (영향 범위)** — 어떤 거래 X의 기준 분포는 "같은 카테고리, X 이전 12개월의 변동비 거래"다. 그래서 **(카테고리 c, 날짜 d)의 변동비 집합이 바뀌면**, c 카테고리에서 거래일이 **[d + 1일, d + 12개월]**인 변동비 거래의 기준 분포가 바뀐다.
   - 기준 분포를 바꾸는 변경(모두 원장 변경, §3.0 표):
     | 변경 | 바뀐 (카테고리, 날짜) |

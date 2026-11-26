@@ -1,0 +1,22 @@
+{
+  "request_id": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
+  "as_of_date": "2019-10-01",
+  "ledger_version": 42,
+  "targets": [
+    {
+      "transaction_id": 797,
+      "version": 1,
+      "transacted_on": "2019-09-22",
+      "category": "Restaurants",
+      "amount_krw": 176330
+    }
+  ],
+  "baseline": [
+    {
+      "transaction_id": 341,
+      "transacted_on": "2018-09-25",
+      "category": "Restaurants",
+      "amount_krw": 65421
+    }
+  ]
+}

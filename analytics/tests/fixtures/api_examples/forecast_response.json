@@ -1,0 +1,17 @@
+{
+  "analytics_version": "rules-v4.1",
+  "ledger_version": 42,
+  "analysis_version": 7,
+  "profile_version": 3,
+  "as_of_date": "2019-10-01",
+  "target_month": "2019-10",
+  "predicted_monthly_expense": 2839248,
+  "long_term_monthly_expense": 2823473,
+  "fixed_monthly_total": 1969874,
+  "variable_daily_average": "28044.30",
+  "fixed_schedule": [{"name":"Spotify","amount":14378,"billing_day":9}],
+  "anomaly_total": 431154,
+  "observed_days": 92,
+  "coverage_ratio": "1.00",
+  "low_confidence": false
+}

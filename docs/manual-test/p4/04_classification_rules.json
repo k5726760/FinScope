@@ -1,0 +1,50 @@
+{
+  "request_id": "manual-p4-04",
+  "as_of_date": "2019-10-01",
+  "ledger_version": 1,
+  "targets": [
+    {
+      "transaction_id": 3,
+      "version": 0,
+      "transacted_on": "2019-09-12",
+      "normalized_description": "fake bistro",
+      "category": "Restaurants",
+      "amount_krw": 30000,
+      "is_user_overridden": false
+    },
+    {
+      "transaction_id": 4,
+      "version": 0,
+      "transacted_on": "2019-09-25",
+      "normalized_description": "fake water co",
+      "category": "Utilities",
+      "amount_krw": 40000,
+      "is_user_overridden": false
+    },
+    {
+      "transaction_id": 5,
+      "version": 2,
+      "transacted_on": "2019-09-09",
+      "normalized_description": "fake gym",
+      "category": "Health & Fitness",
+      "amount_krw": 50000,
+      "is_user_overridden": true
+    }
+  ],
+  "history": [
+    {
+      "transaction_id": 1,
+      "transacted_on": "2019-07-12",
+      "normalized_description": "fake bistro",
+      "category": "Restaurants",
+      "amount_krw": 30000
+    },
+    {
+      "transaction_id": 2,
+      "transacted_on": "2019-08-12",
+      "normalized_description": "fake bistro",
+      "category": "Restaurants",
+      "amount_krw": 30000
+    }
+  ]
+}

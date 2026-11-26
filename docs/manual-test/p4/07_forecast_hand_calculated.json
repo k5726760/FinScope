@@ -1,0 +1,113 @@
+{
+  "request_id": "manual-p4-07",
+  "as_of_date": "2019-10-01",
+  "ledger_version": 5,
+  "analysis_version": 2,
+  "profile_version": 1,
+  "basis_start": "2019-07-01",
+  "basis_end": "2019-09-30",
+  "observed_days": 92,
+  "basis_calendar_days": 92,
+  "transactions": [
+    {
+      "transaction_id": 1,
+      "transacted_on": "2019-07-01",
+      "normalized_description": "fake mortgage",
+      "description": "Fake Mortgage",
+      "amount_krw": 1000000,
+      "expense_type": "FIXED",
+      "billing_day": 1,
+      "is_anomaly": false
+    },
+    {
+      "transaction_id": 2,
+      "transacted_on": "2019-07-15",
+      "normalized_description": "fake phone",
+      "description": "Fake Phone",
+      "amount_krw": 50000,
+      "expense_type": "FIXED",
+      "billing_day": 15,
+      "is_anomaly": false
+    },
+    {
+      "transaction_id": 3,
+      "transacted_on": "2019-07-10",
+      "normalized_description": "fake market 2019-07",
+      "description": "Fake Market",
+      "amount_krw": 300000,
+      "expense_type": "VARIABLE",
+      "billing_day": null,
+      "is_anomaly": false
+    },
+    {
+      "transaction_id": 4,
+      "transacted_on": "2019-08-01",
+      "normalized_description": "fake mortgage",
+      "description": "Fake Mortgage",
+      "amount_krw": 1000000,
+      "expense_type": "FIXED",
+      "billing_day": 1,
+      "is_anomaly": false
+    },
+    {
+      "transaction_id": 5,
+      "transacted_on": "2019-08-15",
+      "normalized_description": "fake phone",
+      "description": "Fake Phone",
+      "amount_krw": 50000,
+      "expense_type": "FIXED",
+      "billing_day": 15,
+      "is_anomaly": false
+    },
+    {
+      "transaction_id": 6,
+      "transacted_on": "2019-08-10",
+      "normalized_description": "fake market 2019-08",
+      "description": "Fake Market",
+      "amount_krw": 320000,
+      "expense_type": "VARIABLE",
+      "billing_day": null,
+      "is_anomaly": false
+    },
+    {
+      "transaction_id": 7,
+      "transacted_on": "2019-09-01",
+      "normalized_description": "fake mortgage",
+      "description": "Fake Mortgage",
+      "amount_krw": 900000,
+      "expense_type": "FIXED",
+      "billing_day": 1,
+      "is_anomaly": false
+    },
+    {
+      "transaction_id": 8,
+      "transacted_on": "2019-09-15",
+      "normalized_description": "fake phone",
+      "description": "Fake Phone",
+      "amount_krw": 50000,
+      "expense_type": "FIXED",
+      "billing_day": 15,
+      "is_anomaly": false
+    },
+    {
+      "transaction_id": 9,
+      "transacted_on": "2019-09-10",
+      "normalized_description": "fake market 2019-09",
+      "description": "Fake Market",
+      "amount_krw": 300000,
+      "expense_type": "VARIABLE",
+      "billing_day": null,
+      "is_anomaly": false
+    },
+    {
+      "transaction_id": 10,
+      "transacted_on": "2019-09-20",
+      "normalized_description": "fake jeweler",
+      "description": "Fake Jeweler",
+      "amount_krw": 500000,
+      "expense_type": "VARIABLE",
+      "billing_day": null,
+      "is_anomaly": true
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+Date,Description,Amount,Transaction Type,Category,Account Name
+01/01/2018,Fake Bakery,1.75,debit,Groceries,Fake Card
+1/2/2018,"Fake Diner, Inc.",10.10,debit,Restaurants,Fake Card
+01/03/2018,Fake Payroll,2000,credit,Paycheck,Fake Checking
+01/04/2018,Fake Card Payoff,500.00,debit,Credit Card Payment,Fake Checking
+01/04/2018,Fake Card Payoff,500.00,credit,Credit Card Payment,Fake Card
+01/05/2018,Fake Bakery,1.75,debit,Groceries,Fake Card
+01/05/2018,Fake Bakery,1.75,debit,Groceries,Fake Card
+02/30/2018,Fake Invalid Date,5.00,debit,Groceries,Fake Card
+01/06/2018,Fake Negative,-5.00,debit,Groceries,Fake Card
+01/07/2018,Fake Three Decimals,5.001,debit,Groceries,Fake Card
+01/08/2018,Fake Unknown Type,5.00,refund,Groceries,Fake Card
+01/09/2018,,5.00,debit,Groceries,Fake Card
+01/31/2018,  Fake  Movie   Club. ,9200,debit,Movies & DVDs,

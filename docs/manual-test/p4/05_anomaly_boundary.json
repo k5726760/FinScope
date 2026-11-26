@@ -1,0 +1,83 @@
+{
+  "request_id": "manual-p4-05",
+  "as_of_date": "2019-10-01",
+  "ledger_version": 3,
+  "targets": [
+    {
+      "transaction_id": 1,
+      "version": 0,
+      "transacted_on": "2019-09-22",
+      "category": "Restaurants",
+      "amount_krw": 16000
+    },
+    {
+      "transaction_id": 2,
+      "version": 0,
+      "transacted_on": "2019-09-22",
+      "category": "Restaurants",
+      "amount_krw": 15999
+    }
+  ],
+  "baseline": [
+    {
+      "transaction_id": 100,
+      "transacted_on": "2019-09-21",
+      "category": "Restaurants",
+      "amount_krw": 1000
+    },
+    {
+      "transaction_id": 101,
+      "transacted_on": "2019-09-20",
+      "category": "Restaurants",
+      "amount_krw": 1000
+    },
+    {
+      "transaction_id": 102,
+      "transacted_on": "2019-09-19",
+      "category": "Restaurants",
+      "amount_krw": 2000
+    },
+    {
+      "transaction_id": 103,
+      "transacted_on": "2019-09-18",
+      "category": "Restaurants",
+      "amount_krw": 2000
+    },
+    {
+      "transaction_id": 104,
+      "transacted_on": "2019-09-17",
+      "category": "Restaurants",
+      "amount_krw": 7000
+    },
+    {
+      "transaction_id": 105,
+      "transacted_on": "2019-09-16",
+      "category": "Restaurants",
+      "amount_krw": 8000
+    },
+    {
+      "transaction_id": 106,
+      "transacted_on": "2019-09-15",
+      "category": "Restaurants",
+      "amount_krw": 9000
+    },
+    {
+      "transaction_id": 107,
+      "transacted_on": "2019-09-14",
+      "category": "Restaurants",
+      "amount_krw": 10000
+    },
+    {
+      "transaction_id": 108,
+      "transacted_on": "2019-09-13",
+      "category": "Restaurants",
+      "amount_krw": 10000
+    },
+    {
+      "transaction_id": 109,
+      "transacted_on": "2019-09-12",
+      "category": "Restaurants",
+      "amount_krw": 10000
+    }
+  ]
+}

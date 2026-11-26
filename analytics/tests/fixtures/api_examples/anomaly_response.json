@@ -1,0 +1,1 @@
+{"analytics_version":"rules-v4.1","ledger_version":42,"results":[{"transaction_id":797,"version":1,"is_anomaly":true,"anomaly_reason":"Z_SCORE","anomaly_score":"5.746","sample_size":45,"sample_mean":"37559.02","sample_std":"24151.30"}]}
