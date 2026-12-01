@@ -318,6 +318,87 @@ class IdempotencyExpiryIntegrationTest extends HttpApiTest {
                         RowFingerprintGenerator.manual(userId, "legacy", t0));
     }
 
+    // ================================================================== 배치 한도 회귀 (2026-11-27 P2 결함 수정)
+
+    private void key(long user, String key, Instant expiresAt) {
+        jdbcTemplate.update("""
+                INSERT INTO idempotency_keys (user_id, idem_key, request_hash, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?)""", user, key, "h".repeat(64), Timestamp.from(expiresAt.minus(Duration.ofHours(24))),
+                Timestamp.from(expiresAt));
+    }
+
+    private List<String> keys(long user) {
+        return jdbcTemplate.queryForList("SELECT idem_key FROM idempotency_keys WHERE user_id = ? ORDER BY idem_key",
+                String.class, user);
+    }
+
+    /**
+     * 예전 SQL(IN + LIMIT 서브쿼리)은 실행 계획이 Nested Loop Semi Join이면 LIMIT이 바깥 행마다 다시 실행되어 첫 호출에서 5건을
+     * 지웠다. 삭제 후보를 MATERIALIZED CTE로 한 번만 고르므로 호출마다 batchSize 이하, 만료 시각 순서로 지운다.
+     */
+    @Test
+    void eachPurgeDeletesAtMostBatchSizeOldestFirstAndNeverUnexpiredOrOtherUsersKeys() {
+        long other = jdbcTemplate.queryForObject(
+                "INSERT INTO users (email, password_hash, role) VALUES ('other@example.com', 'x', 'ROLE_USER') RETURNING id",
+                Long.class);
+        Instant now = clock.instant();
+        for (int i = 1; i <= 4; i++) {
+            key(userId, "e" + i, now.minus(Duration.ofMinutes(10 - i)));   // 만료 (e1이 가장 오래됨)
+        }
+        key(userId, "e5", now);                                           // 정확히 지금: 만료 (기존 정책 expires_at <= now)
+        key(userId, "live", now.plusNanos(1_000));                        // 1µs 뒤: 유효
+        key(other, "e1", now.plus(Duration.ofHours(1)));                  // 같은 idem_key, 다른 사용자, 유효
+
+        assertThat(store.purgeExpired(2)).isEqualTo(2);
+        assertThat(keys(userId)).containsExactly("e3", "e4", "e5", "live");   // 가장 오래된 둘
+        assertThat(store.purgeExpired(2)).isEqualTo(2);
+        assertThat(store.purgeExpired(2)).isEqualTo(1);
+        assertThat(store.purgeExpired(2)).isZero();
+        assertThat(keys(userId)).containsExactly("live");
+        assertThat(keys(other)).containsExactly("e1");                    // 복합 키가 다른 행은 지우지 않는다
+
+        clock.advance(Duration.ofHours(2));
+        assertThat(store.purgeExpired(1)).isEqualTo(1);
+        assertThat(store.purgeExpired(1)).isEqualTo(1);
+        assertThat(store.purgeExpired(1)).isZero();
+    }
+
+    @Test
+    void lockedExpiredKeysAreSkippedWithoutWaitingAndCleanedAfterRelease() throws Exception {
+        Instant now = clock.instant();
+        key(userId, "a", now.minus(Duration.ofMinutes(3)));
+        key(userId, "b", now.minus(Duration.ofMinutes(2)));
+        key(userId, "c", now.minus(Duration.ofMinutes(1)));
+        try (Connection c = testConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT 1 FROM idempotency_keys WHERE user_id = ? AND idem_key = 'a' FOR UPDATE")) {
+                ps.setLong(1, userId);
+                ps.executeQuery();
+            }
+            long started = System.nanoTime();
+            assertThat(store.purgeExpired(1)).isEqualTo(1);               // 가장 오래된 a는 잠겨 있어 b를 지운다
+            assertThat(store.purgeExpired(10)).isEqualTo(1);              // c만 (a는 건너뜀)
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));   // 기다리지 않음
+            assertThat(keys(userId)).containsExactly("a");
+            c.rollback();
+        }
+        assertThat(store.purgeExpired(10)).isEqualTo(1);                  // 잠금이 풀리면 정리된다
+        assertThat(keys(userId)).isEmpty();
+    }
+
+    @Test
+    void purgeAllExpiredLoopsInBatchesUntilAShortBatch() {
+        Instant now = clock.instant();
+        for (int i = 0; i < 7; i++) {
+            key(userId, "x" + i, now.minus(Duration.ofSeconds(10 + i)));
+        }
+        key(userId, "live", now.plus(Duration.ofHours(1)));
+        assertThat(store.purgeAllExpired(3)).isEqualTo(7);                // 3 + 3 + 1
+        assertThat(keys(userId)).containsExactly("live");
+        assertThat(store.purgeAllExpired(3)).isZero();
+    }
+
     private Connection testConnection() throws Exception {
         return DriverManager.getConnection(TEST_DB.url(), TEST_DB.username(), TEST_DB.password());
     }

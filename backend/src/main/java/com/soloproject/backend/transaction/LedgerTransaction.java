@@ -104,7 +104,7 @@ public class LedgerTransaction {
     @Column(name = "is_anomaly", nullable = false)
     private boolean anomaly;
 
-    @Column(name = "anomaly_score", precision = 8, scale = 3)
+    @Column(name = "anomaly_score", precision = 18, scale = 3)
     private BigDecimal anomalyScore;
 
     @Column(name = "anomaly_reason", length = 30)

@@ -2,9 +2,12 @@ package com.soloproject.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
@@ -21,7 +24,8 @@ import com.soloproject.backend.support.TestDatabaseGuard;
 class FlywayMigrationTest extends PostgresIntegrationTest {
 
     private static final List<String> SCHEMA_TABLES = List.of("alerts", "financial_profiles", "idempotency_keys",
-            "import_batches", "monthly_pattern_snapshots", "outbox_events", "processed_events", "transactions", "users");
+            "import_batches", "monthly_pattern_snapshots", "outbox_events", "outbox_recoveries", "processed_events", "transactions",
+            "users");
 
     @Autowired
     private Flyway flyway;
@@ -39,7 +43,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
 
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(Arrays.stream(flyway.info().applied()).map(MigrationInfo::getVersion).map(Object::toString))
-                .contains("1", "2");   // V2 import_batches.warnings (P3, V1은 수정하지 않음)
+                .contains("1", "2", "3", "4", "5");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
         assertThat(Arrays.stream(flyway.info().applied()).allMatch(m -> m.getState().isApplied())).isTrue();
 
         List<String> tables = jdbcTemplate.queryForList(
@@ -71,6 +75,178 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         flyway.validate();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM import_batches WHERE original_filename = 'old.csv' "
                 + "AND warnings IS NULL AND status = 'COMPLETED'", Long.class)).isEqualTo(1);
+    }
+
+    /**
+     * V1·V2가 적용된 DB에 기존 분석 값이 있는 상태에서 V3를 적용한다 (P5 5-1, additive).
+     * 정수부만 넓어지고(scale 유지) 기존 값·NULL·제약·인덱스·V1/V2 체크섬이 그대로인지 확인한다.
+     * 마지막에 최신 버전까지 적용된 상태로 끝나 다른 테스트가 쓰는 스키마와 같다.
+     */
+    @Test
+    void v3UpgradeWidensPrecisionAndKeepsExistingValues() throws Exception {
+        try (Connection connection = flyway.getConfiguration().getDataSource().getConnection()) {
+            TestDatabaseGuard.verifyConnection(connection);
+        }
+        Flyway v2 = Flyway.configure().configuration(flyway.getConfiguration()).target("2").load();
+        flyway.clean();
+        v2.migrate();
+        assertThat(numericType("transactions", "anomaly_score")).isEqualTo("8,3");
+        assertThat(numericType("monthly_pattern_snapshots", "variable_daily_average")).isEqualTo("15,2");
+        Map<String, Integer> checksumsBefore = appliedChecksums(v2);
+        List<String> constraintsBefore = constraints();
+        List<String> indexesBefore = indexes();
+
+        long userId = jdbcTemplate.queryForObject(
+                "INSERT INTO users (email, password_hash, role) VALUES ('v2@example.com', 'x', 'ROLE_USER') RETURNING id",
+                Long.class);
+        long scored = insertExpense(userId, "a", new BigDecimal("12.345"));
+        long maxOld = insertExpense(userId, "b", new BigDecimal("-99999.999"));
+        long unscored = insertExpense(userId, "c", null);
+        jdbcTemplate.update("""
+                INSERT INTO monthly_pattern_snapshots (user_id, target_month, as_of_date, ledger_version, analysis_version,
+                    profile_version, fixed_monthly_total, variable_daily_average, predicted_monthly_expense, basis_months,
+                    observed_days, analytics_version)
+                VALUES (?, DATE '2019-10-01', DATE '2019-10-01', 1, 1, 1, 1969874, ?, 2839248, 3, 92, 'rules-v4.1')
+                """, userId, new BigDecimal("9999999999999.99"));   // 기존 NUMERIC(15,2) 최댓값
+
+        // V4(P5 5-6)가 생긴 뒤로는 V3까지만 올려 V3의 변화만 비교한다 (최신까지 올리면 V4 제약이 더해진다)
+        Flyway v3 = Flyway.configure().configuration(flyway.getConfiguration()).target("3").load();
+        v3.migrate();
+        v3.validate();
+
+        assertThat(v3.info().pending()).isEmpty();
+        assertThat(numericType("transactions", "anomaly_score")).isEqualTo("18,3");
+        assertThat(numericType("monthly_pattern_snapshots", "variable_daily_average")).isEqualTo("17,2");
+        assertThat(nullable("transactions", "anomaly_score")).isTrue();
+        assertThat(nullable("monthly_pattern_snapshots", "variable_daily_average")).isFalse();
+
+        assertThat(score(scored)).isEqualTo("12.345");
+        assertThat(score(maxOld)).isEqualTo("-99999.999");
+        assertThat(score(unscored)).isNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT variable_daily_average::text FROM monthly_pattern_snapshots",
+                String.class)).isEqualTo("9999999999999.99");
+
+        Map<String, Integer> checksumsAfter = appliedChecksums(v3);
+        assertThat(checksumsAfter).containsAllEntriesOf(checksumsBefore).containsKey("3");
+        assertThat(constraints()).containsExactlyElementsOf(constraintsBefore);
+        assertThat(indexes()).containsExactlyElementsOf(indexesBefore);
+        flyway.migrate();   // 다른 테스트가 쓰는 최신 스키마로 되돌린다
+        flyway.validate();
+    }
+
+    /**
+     * V1~V3가 적용된 DB에 기존 스냅샷이 있는 상태에서 V4를 적용한다 (P5 5-6 F7, additive).
+     * 새 두 컬럼은 NULL 허용이고 기존 행은 NULL로 남으며(0·계산값을 채우지 않음), 기존 값·제약·인덱스·V1~V3 체크섬은 그대로다.
+     */
+    @Test
+    void v4UpgradeAddsForecastColumnsAsNullForExistingSnapshots() throws Exception {
+        try (Connection connection = flyway.getConfiguration().getDataSource().getConnection()) {
+            TestDatabaseGuard.verifyConnection(connection);
+        }
+        Flyway v3 = Flyway.configure().configuration(flyway.getConfiguration()).target("3").load();
+        flyway.clean();
+        v3.migrate();
+        Map<String, Integer> checksumsBefore = appliedChecksums(v3);
+        List<String> constraintsBefore = constraints();
+        List<String> indexesBefore = indexes();
+        long userId = jdbcTemplate.queryForObject(
+                "INSERT INTO users (email, password_hash, role) VALUES ('v3@example.com', 'x', 'ROLE_USER') RETURNING id",
+                Long.class);
+        jdbcTemplate.update("""
+                INSERT INTO monthly_pattern_snapshots (user_id, target_month, as_of_date, ledger_version, analysis_version,
+                    profile_version, fixed_monthly_total, variable_daily_average, predicted_monthly_expense, fixed_schedule,
+                    anomaly_total, basis_months, observed_days, low_confidence, analytics_version, generated_at)
+                VALUES (?, DATE '2019-10-01', DATE '2019-10-01', 4, 5, 6, 1969874, 28044.30, 2839248,
+                    '[{"name":"Spotify","amount":14378,"billing_day":9}]', 431154, 3, 92, TRUE, 'rules-v4.1',
+                    TIMESTAMPTZ '2019-10-01 09:00:00+09')""", userId);
+        String before = jdbcTemplate.queryForObject("SELECT row(s.*)::text FROM monthly_pattern_snapshots s", String.class);
+
+        // V5(P5 5-8)가 생긴 뒤로는 V4까지만 올려 V4의 변화만 비교한다 (최신까지 올리면 V5 제약·인덱스가 더해진다)
+        Flyway v4 = Flyway.configure().configuration(flyway.getConfiguration()).target("4").load();
+        v4.migrate();
+        v4.validate();
+
+        assertThat(v4.info().pending()).isEmpty();
+        assertThat(numericType("monthly_pattern_snapshots", "coverage_ratio")).isEqualTo("5,2");
+        assertThat(nullable("monthly_pattern_snapshots", "long_term_monthly_expense")).isTrue();
+        assertThat(nullable("monthly_pattern_snapshots", "coverage_ratio")).isTrue();
+        Map<String, Object> row = jdbcTemplate.queryForMap("SELECT * FROM monthly_pattern_snapshots");
+        assertThat(row.get("long_term_monthly_expense")).isNull();
+        assertThat(row.get("coverage_ratio")).isNull();
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT row(s.user_id, s.target_month, s.as_of_date, s.ledger_version, s.analysis_version, s.profile_version,
+                       s.fixed_monthly_total, s.variable_daily_average, s.predicted_monthly_expense, s.fixed_schedule,
+                       s.anomaly_total, s.basis_months, s.observed_days, s.low_confidence, s.analytics_version,
+                       s.generated_at, s.id)::text FROM monthly_pattern_snapshots s""", String.class))
+                .isEqualTo(reorder(before));   // 기존 컬럼 값 그대로
+
+        Map<String, Integer> checksumsAfter = appliedChecksums(v4);
+        assertThat(checksumsAfter).containsAllEntriesOf(checksumsBefore).containsKey("4");
+        List<String> added = new java.util.ArrayList<>(constraints());
+        assertThat(added).containsAll(constraintsBefore);
+        added.removeAll(constraintsBefore);
+        assertThat(added).hasSize(3).allMatch(c -> c.startsWith("monthly_pattern_snapshots ck_snapshot_"));
+        assertThat(indexes()).containsExactlyElementsOf(indexesBefore);
+        flyway.migrate();   // 다른 테스트가 쓰는 최신 스키마로 되돌린다
+    }
+
+    /** row(s.*) 순서(id가 맨 앞)를 위 비교 순서(id가 맨 뒤)로 바꾼다 */
+    private static String reorder(String rowText) {
+        String inner = rowText.substring(1, rowText.length() - 1);
+        int comma = inner.indexOf(',');
+        return "(" + inner.substring(comma + 1) + "," + inner.substring(0, comma) + ")";
+    }
+
+    private long insertExpense(long userId, String key, BigDecimal score) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO transactions (user_id, source, transacted_on, description, normalized_description, amount_krw,
+                    tx_type, category, expense_type, anomaly_score, row_fingerprint)
+                VALUES (?, 'CSV', DATE '2019-09-22', 'Shop', 'shop', 1000, 'EXPENSE', 'Shopping', 'VARIABLE', ?, ?)
+                RETURNING id
+                """, Long.class, userId, score, key.repeat(64));
+    }
+
+    private String score(long id) {
+        return jdbcTemplate.queryForObject("SELECT anomaly_score::text FROM transactions WHERE id = ?", String.class, id);
+    }
+
+    private String numericType(String table, String column) {
+        return jdbcTemplate.queryForObject("""
+                SELECT numeric_precision || ',' || numeric_scale FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = ? AND column_name = ?
+                """, String.class, table, column);
+    }
+
+    private boolean nullable(String table, String column) {
+        return "YES".equals(jdbcTemplate.queryForObject("""
+                SELECT is_nullable FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = ? AND column_name = ?
+                """, String.class, table, column));
+    }
+
+    /** 두 테이블의 제약 이름·정의 (CHECK·FK·UNIQUE·PK·NOT NULL 외 테이블 제약) */
+    private List<String> constraints() {
+        return jdbcTemplate.queryForList("""
+                SELECT conrelid::regclass || ' ' || conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint
+                 WHERE conrelid IN ('transactions'::regclass, 'monthly_pattern_snapshots'::regclass)
+                 ORDER BY 1
+                """, String.class);
+    }
+
+    private List<String> indexes() {
+        return jdbcTemplate.queryForList("""
+                SELECT indexname || ' ' || indexdef FROM pg_indexes
+                 WHERE schemaname = 'public' AND tablename IN ('transactions', 'monthly_pattern_snapshots')
+                 ORDER BY 1
+                """, String.class);
+    }
+
+    private static Map<String, Integer> appliedChecksums(Flyway f) {
+        Map<String, Integer> m = new TreeMap<>();
+        for (MigrationInfo info : f.info().applied()) {
+            m.put(info.getVersion().toString(), info.getChecksum());
+        }
+        return m;
     }
 
     @Test

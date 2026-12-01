@@ -426,7 +426,12 @@ class TransactionApiIntegrationTest extends HttpApiTest {
                     .containsEntry("exclusion_reason", "MANUAL_DELETED").containsEntry("is_anomaly", false)
                     .containsEntry("d", true);
             assertThat(ledgerVersion(userId)).isEqualTo(2);              // 등록 1 + 삭제 1 (재삭제는 변화 없음)
-            assertThat(events("AnomalyCheckRequested")).isEqualTo(1);
+            // P5 N1·D5: 삭제는 이웃 거래의 반복 결제 근거를 없앨 수 있어 분류 단계부터 시작한다 (재삭제는 이벤트 없음)
+            assertThat(events("AnomalyCheckRequested")).isZero();
+            assertThat(events("ClassificationRequested")).isEqualTo(2);  // 등록 1 + 삭제 1
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*)::int FROM outbox_events "
+                    + "WHERE event_type = 'ClassificationRequested' AND payload->>'trigger' = 'MANUAL_DELETED'", Integer.class))
+                    .isEqualTo(1);
         }
 
         @Test

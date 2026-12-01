@@ -308,8 +308,9 @@ class UserLockConcurrencyIntegrationTest extends HttpApiTest {
         }
         assertThat(ledgerVersion(userId)).isEqualTo(ledgerStart + ROUNDS * 3L);       // 등록·수정·삭제
         assertThat(events(userId, "ForecastRequested")).isEqualTo(forecastStart + ROUNDS);
-        assertThat(events(userId, "ClassificationRequested")).isEqualTo(classifyStart + ROUNDS * 2);
-        assertThat(events(userId, "AnomalyCheckRequested")).isEqualTo(anomalyStart + ROUNDS);
+        // P5 N1·D5: 삭제도 ClassificationRequested (등록·수정·삭제 = 라운드당 3), 삭제의 AnomalyCheckRequested는 없음
+        assertThat(events(userId, "ClassificationRequested")).isEqualTo(classifyStart + ROUNDS * 3);
+        assertThat(events(userId, "AnomalyCheckRequested")).isEqualTo(anomalyStart);
         assertThat(jdbcTemplate.queryForObject("SELECT version FROM financial_profiles WHERE user_id = ?", Long.class,
                 userId)).isEqualTo(ROUNDS);
         assertNoDeadlockAtAll();

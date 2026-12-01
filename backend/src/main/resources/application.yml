@@ -40,6 +40,13 @@ spring:
   jackson:
     time-zone: Asia/Seoul
 
+  # @Scheduled 스레드 (P5 N8·K6): CSV 워커·relay polling·정리 작업이 한 스레드를 나눠 쓰지 않게 4개.
+  # relay 처리 자체는 전용 실행기에서 하고 스케줄러 스레드는 작업을 넘기기만 한다.
+  task:
+    scheduling:
+      pool:
+        size: 4
+
   # CSV 업로드 10MB (SPEC §2.5). 앱에서 10MB를 다시 검사하고, 한도를 넘는 요청은 413 FILE_TOO_LARGE로 바꾼다.
   servlet:
     multipart:
@@ -82,3 +89,63 @@ app:
     worker:
       enabled: true         # test 프로필에서는 false (테스트가 직접 호출)
       poll-interval: 2s
+  # 내부 Analytics 호출 (SPEC §1.3, AGENTS §6, P5 5-2). 토큰은 환경 변수로만 받는다(코드·저장소에 두지 않음).
+  # 토큰이 비어 있어도 앱은 기동하고, 호출할 때 설정 오류(USAGE_ERROR)가 된다. 로컬 FastAPI는 127.0.0.1에만 바인딩한다 (API §7.1).
+  analytics:
+    base-url: ${ANALYTICS_BASE_URL:http://127.0.0.1:8000}
+    internal-token: ${ANALYTICS_INTERNAL_TOKEN:}
+    connect-timeout: 1s
+    read-timeout: 3s
+    circuit-breaker:        # 이름 "analytics": 최근 20건 중 실패율 50% 이상이면 OPEN, 30초 뒤 HALF_OPEN 시험 호출 3건
+      sliding-window-size: 20
+      minimum-number-of-calls: 20
+      failure-rate-threshold: 50
+      wait-duration-in-open-state: 30s
+      permitted-number-of-calls-in-half-open-state: 3
+    retry:                  # 최초 호출 포함 최대 2회(재시도 1회). 연결 실패·타임아웃·5xx만
+      max-attempts: 2
+      wait-duration: 1s
+  # 유지보수 작업 (P5 5-8): DEAD 복구 스윕 10분, 04:00 알림 보강·안전 배치, 매시 멱등성 키, 03:30 업로드 파일,
+  # 04:30 스냅샷, 04:45 PUBLISHED(30일). 기본 꺼짐: 켜려면 별도 승인 후 APP_MAINTENANCE_ENABLED=true. HTTP를 부르지 않는다.
+  maintenance:
+    enabled: ${APP_MAINTENANCE_ENABLED:false}
+    max-run-duration: 5m
+    queue-capacity: 16
+    recovery: { interval: 10m, discover: 500, start: 100, await: 500 }
+    safety: { inspect: 2000, create: 500, page: 200, backfill-users: 500 }
+    idempotency: { batch-size: 1000, max-batches: 100 }
+    uploads: { max-files: 10000 }
+    published: { retention: 30d, batch-size: 1000, max-batches: 50 }
+    snapshots: { users: 1000 }
+  # Outbox relay (SPEC §3.C, SCHEMA §7, P5 5-3). 기본 꺼짐: 켜려면 별도 승인 후 APP_OUTBOX_RELAY_ENABLED=true.
+  # 처리기(StageHandler)가 없는 이벤트 종류는 선점하지 않는다. 5-3 시점에는 운영 처리기가 없다.
+  outbox:
+    relay:
+      enabled: ${APP_OUTBOX_RELAY_ENABLED:false}
+      poll-interval: 5s
+      max-per-tick: 10        # polling 한 번에 최대 10건. 한꺼번에 선점하지 않고 처리 직전에 1건씩 선점
+      lease: 120s             # 선점 유효 시간 (locked_until > now면 유효)
+      lease-cap: 15m          # 한 선점의 최대 수명 (잠정값, 5-4·5-5 측정 후 재검토)
+      workers: 1
+      max-failures: 5         # 5번째 실패에서 DEAD
+      max-reschedules: 5      # 버전 불일치 재예약 한도
+      backoff-base: 10s       # n번째 실패 후 min(10초 × 2^(n−1), 600초)
+      backoff-max: 600s
+      circuit-open-delay: 30s # 서킷 차단 반납: 30초 + 지터 0~5초
+      circuit-open-jitter: 5s
+      shutdown-timeout: 30s
+  # CLASSIFY 분할 한도 (P5 5-4 D6, 가짜 데이터 실측으로 정함). 가맹점·대상 달 단위로 나누고 필요한 이력은 빠짐없이 넣는다
+  analysis:
+    classify:
+      max-targets-per-request: 500
+      max-pool-per-request: 2000
+    # ANOMALY 분할 한도 (P5 5-5 K5). targets·baseline은 Analytics 계약 한도(200, 5,000) 이하, max-work는 요청당 Σn(t)
+    # (대상별 기준 분포 건수 합). n(t) ≤ 5,000인 대상을 항상 단독으로 보낼 수 있도록 max-baseline 5000, max-work ≥ 5000을 유지한다
+    anomaly:
+      max-targets-per-request: 200
+      max-baseline-per-request: 5000
+      max-work-per-request: 192000   # 실측(2026-11-27): Σn 192,000 요청의 HTTP 427~511ms, 목표 1.5초의 절반 이하
+    # FORECAST 단일 요청 한도 (P5 5-6 F11). 예측은 나누지 않으므로 넘으면 INPUT_TOO_LARGE (잘라내지 않음)
+    forecast:
+      max-transactions-per-request: 50000   # 실측(2026-11-27): 5만 건·24.6MB 요청의 HTTP 최대 595ms (측정한 범위까지만 허용)
+      max-request-bytes: 25000000

@@ -20,7 +20,7 @@ analytics/data/processed/
 
 # ===== 개인 작업 공간 / IDE (저장소 대상 아님) =====
 .metadata/
-analysis/
+/analysis/
 MD(간소화버전)/
 MD(백업용)/
 .idea/

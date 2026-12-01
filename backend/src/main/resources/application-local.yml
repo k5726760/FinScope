@@ -9,3 +9,12 @@ springdoc:
     persist-authorization: false   # JWT를 브라우저에 영구 저장하지 않는다
     operations-sorter: method
     tags-sorter: alpha
+
+# Outbox relay는 local(개발 DB)에서도 꺼 둔다. 개발 DB에 남아 있는 이벤트를 승인 없이 소비하지 않는다 (P5 Q15).
+app:
+  outbox:
+    relay:
+      enabled: false
+  # 유지보수 작업(복구 스윕·안전 배치·정리)도 local에서 꺼 둔다 (P5 5-8, 개발 DB를 승인 없이 바꾸지 않음)
+  maintenance:
+    enabled: false

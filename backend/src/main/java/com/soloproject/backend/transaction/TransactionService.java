@@ -110,7 +110,8 @@ public class TransactionService {
 
         idempotency.saveResponse(userId, idempotencyKey, 201, body);                                         // ④
         outbox.record(userId, "TRANSACTION", tx.getId(), OutboxEventType.ClassificationRequested,
-                payload("MANUAL_CREATED", List.of(tx.getId()), affected(Set.of(), tx)));
+                payload("MANUAL_CREATED", List.of(tx.getId()), affected(Set.of(), tx),
+                        classificationAffected(null, tx)));
         return new Stored(201, body, tx.getId());
     }
 
@@ -145,6 +146,8 @@ public class TransactionService {
         String beforeCategory = tx.getCategory();
         LocalDate beforeDate = tx.getTransactedOn();
         boolean wasExpense = LedgerTransaction.EXPENSE.equals(tx.getTxType());
+        Map<String, String> beforeClassification = tx.isClassifiable()        // 변경 전 분류 영향 (P5 Q7·D9)
+                ? classificationKey(tx.getNormalizedDescription(), beforeDate) : null;
 
         tx.applyLedgerFields(after, clock.instant());
         transactions.saveAndFlush(tx);                       // UPDATE ... WHERE version = ? → version + 1
@@ -155,7 +158,8 @@ public class TransactionService {
             affected.add(Map.of("category", beforeCategory, "date", beforeDate.toString()));                 // 수정 전
         }
         outbox.record(userId, "TRANSACTION", tx.getId(), OutboxEventType.ClassificationRequested,
-                payload("MANUAL_UPDATED", List.of(tx.getId()), affected(affected, tx)));                    // ④
+                payload("MANUAL_UPDATED", List.of(tx.getId()), affected(affected, tx),
+                        classificationAffected(beforeClassification, tx)));                               // ④
         return new Updated(TransactionView.from(tx));
     }
 
@@ -176,11 +180,13 @@ public class TransactionService {
         if (ifMatchVersion != null && tx.getVersion() != ifMatchVersion) {
             throw new ApiException(ErrorCode.CONCURRENT_MODIFICATION);
         }
+        // 삭제 전 분류 영향: 삭제된 거래가 이웃 거래의 반복 결제 근거였을 수 있다 (P5 N1·D5)
+        List<Map<String, String>> classification = classificationAffected(null, tx);
         tx.softDelete(clock.instant());
         transactions.saveAndFlush(tx);
         users.incrementLedgerVersion(userId);
-        outbox.record(userId, "TRANSACTION", tx.getId(), OutboxEventType.AnomalyCheckRequested,
-                payload("MANUAL_DELETED", List.of(tx.getId()), affected(Set.of(), tx)));                    // ④
+        outbox.record(userId, "TRANSACTION", tx.getId(), OutboxEventType.ClassificationRequested,
+                payload("MANUAL_DELETED", List.of(tx.getId()), affected(Set.of(), tx), classification));    // ④
     }
 
     // ================================================================== 분류 확정
@@ -232,6 +238,35 @@ public class TransactionService {
         p.put("transaction_ids", ids);
         p.put("affected", affected);
         return p;
+    }
+
+    /**
+     * ClassificationRequested 페이로드: 위 내용 + 분류 영향 범위 {@code classification_affected[{normalized_description, date}]}
+     * (변경 전·후 중 분류 대상이었던 쪽, 중복 제거). 분류 단계가 같은 가맹점의 그 달과 이후 2개월을 재분류한다 (P5 Q7·D9).
+     */
+    private static Map<String, Object> payload(String trigger, List<Long> ids, List<Map<String, String>> affected,
+                                               List<Map<String, String>> classificationAffected) {
+        Map<String, Object> p = payload(trigger, ids, affected);
+        p.put("classification_affected", classificationAffected);
+        return p;
+    }
+
+    private static List<Map<String, String>> classificationAffected(Map<String, String> before, LedgerTransaction tx) {
+        Set<Map<String, String>> keys = new LinkedHashSet<>();
+        if (before != null) {
+            keys.add(before);
+        }
+        if (tx.isClassifiable()) {
+            keys.add(classificationKey(tx.getNormalizedDescription(), tx.getTransactedOn()));
+        }
+        return List.copyOf(keys);
+    }
+
+    private static Map<String, String> classificationKey(String normalizedDescription, LocalDate date) {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("normalized_description", normalizedDescription);
+        m.put("date", date.toString());
+        return m;
     }
 
     private static List<Map<String, String>> affected(Set<Map<String, String>> extra, LedgerTransaction tx) {

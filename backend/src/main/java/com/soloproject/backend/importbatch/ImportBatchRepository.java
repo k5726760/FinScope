@@ -177,6 +177,24 @@ public class ImportBatchRepository {
 
     // ------------------------------------------------------------------ 파일 정리
 
+    /** 여러 파일의 소유 import (P5 5-8 정리 배치, 한 번에 조회). 같은 파일을 가리키는 행이 여럿이면 모두 돌려준다 */
+    public java.util.Map<String, List<FileOwner>> findFileOwners(java.util.Collection<String> filePaths) {
+        java.util.Map<String, List<FileOwner>> out = new java.util.HashMap<>();
+        if (filePaths.isEmpty()) {
+            return out;
+        }
+        jdbc.query(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement(
+                    "SELECT file_path, status, completed_at FROM import_batches WHERE file_path = ANY(?)");
+            ps.setArray(1, con.createArrayOf("varchar", filePaths.toArray()));
+            return ps;
+        }, rs -> {
+            out.computeIfAbsent(rs.getString(1), k -> new java.util.ArrayList<>())
+                    .add(new FileOwner(rs.getString(2), instant(rs, "completed_at")));
+        });
+        return out;
+    }
+
     public Optional<FileOwner> findFileOwner(String filePath) {
         return jdbc.query("SELECT status, completed_at FROM import_batches WHERE file_path = ?",
                 (rs, n) -> new FileOwner(rs.getString(1), instant(rs, "completed_at")), filePath).stream().findFirst();

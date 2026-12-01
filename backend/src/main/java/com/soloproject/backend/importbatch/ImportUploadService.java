@@ -22,7 +22,7 @@ import com.soloproject.backend.ingestion.TransactionIngestionAdapter;
  * 업로드 접수 순서 (SPEC §2.5 ①). <b>트랜잭션이 없다</b>: 파일 저장은 트랜잭션 밖에서, 접수 트랜잭션 전에 한다(AGENTS §4.1).
  * <ol>
  *   <li>입력 검증: sourceType, exchangeRate, 크기(10MB), 확장자(.csv), 인코딩·헤더·CSV 구조.</li>
- *   <li>파일 저장 + SHA-256.</li>
+ *   <li>파일 이름 예약({@link ImportFileStorage#reserve}) + 저장 + SHA-256. 예약은 아래 4까지 쥔다.</li>
  *   <li>접수 트랜잭션 ({@link ImportAcceptance}, 교착 상태면 {@link DeadlockRetry}로 1회 재시도).</li>
  *   <li>새 import를 만들지 않았거나(재전송, 같은 완료 파일) 접수가 실패하면 저장한 파일을 바로 지운다.</li>
  * </ol>
@@ -83,25 +83,29 @@ public class ImportUploadService {
         }
 
         String sha256 = ImportAcceptance.sha256Hex(content);
-        String filePath = storage.write(content);                                         // 트랜잭션 밖
-        ImportAcceptance.Result result;
-        try {
-            result = deadlockRetry.run("import.accept", () -> acceptance.accept(userId, idempotencyKey,
-                    adapter.sourceType(), rate, filename, sha256, filePath));
-        } catch (DataIntegrityViolationException e) {
-            storage.deleteQuietly(filePath);
-            if (isInProgressViolation(e)) {
-                throw new ApiException(ErrorCode.IMPORT_IN_PROGRESS);                           // AGENTS §4.3
+        // 트랜잭션 밖. 파일을 만들기 전에 이름을 예약하고, 접수가 끝나고 자기 정리까지 마칠 때까지 쥔다 (정리 배치 보호, 5-8 보완 A)
+        try (ImportFileStorage.Reservation reservation = storage.reserve()) {
+            String filePath = reservation.name();
+            ImportAcceptance.Result result;
+            try {
+                reservation.write(content);
+                result = deadlockRetry.run("import.accept", () -> acceptance.accept(userId, idempotencyKey,
+                        adapter.sourceType(), rate, filename, sha256, filePath));
+            } catch (DataIntegrityViolationException e) {
+                storage.deleteQuietly(filePath);
+                if (isInProgressViolation(e)) {
+                    throw new ApiException(ErrorCode.IMPORT_IN_PROGRESS);                       // AGENTS §4.3
+                }
+                throw e;
+            } catch (RuntimeException e) {
+                storage.deleteQuietly(filePath);
+                throw e;
             }
-            throw e;
-        } catch (RuntimeException e) {
-            storage.deleteQuietly(filePath);
-            throw e;
+            if (!result.created()) {
+                storage.deleteQuietly(filePath);    // 재전송·같은 완료 파일: 새 import가 이 파일을 가리키지 않는다
+            }
+            return result;
         }
-        if (!result.created()) {
-            storage.deleteQuietly(filePath);        // 재전송·같은 완료 파일: 새 import가 이 파일을 가리키지 않는다
-        }
-        return result;
     }
 
     /** KAGGLE_SAMPLE은 필수(요청 값을 그대로 쓰고 기본값을 넣지 않는다), DOMESTIC_CARD는 보내면 400 */

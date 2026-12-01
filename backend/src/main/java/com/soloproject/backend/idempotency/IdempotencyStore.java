@@ -95,18 +95,24 @@ public class IdempotencyStore {
      * 만료 키 정리 (SCHEMA §4 idx_idem_expires). 한 번에 최대 batchSize건을 지우고 지운 건수를 돌려준다.
      * 다른 트랜잭션이 잠근 행(재사용 중인 만료 키)은 건너뛴다(SKIP LOCKED). 그 트랜잭션이 커밋하면 유효기간이 늘어나
      * 다음 정리에서도 지우지 않는다. 아직 커밋되지 않은 신규 키는 다른 트랜잭션에 보이지 않으므로 지워지지 않는다.
+     * <p>
+     * 삭제 후보는 {@code MATERIALIZED} CTE로 <b>한 번만</b> 고른다 (2026-11-27 P2 결함 수정, 승인). 예전의
+     * {@code WHERE (user_id, idem_key) IN (SELECT … LIMIT ? FOR UPDATE SKIP LOCKED)}는 통계에 따라 Nested Loop Semi Join이 되면
+     * LIMIT 서브쿼리가 바깥 행마다 다시 실행되어(EXPLAIN ANALYZE {@code Limit loops=6}) 한 번에 batchSize보다 많이 지웠다.
      */
     public int purgeExpired(int batchSize) {
         Timestamp now = Timestamp.from(now());   // 한 문장(자동 커밋)으로 실행: 선택·삭제가 같은 기준 시각을 쓴다
         return jdbcTemplate.update("""
-                DELETE FROM idempotency_keys
-                 WHERE (user_id, idem_key) IN (
-                       SELECT user_id, idem_key FROM idempotency_keys
-                        WHERE expires_at <= ?
-                        ORDER BY expires_at
-                        LIMIT ?
-                        FOR UPDATE SKIP LOCKED)
-                   AND expires_at <= ?
+                WITH candidates AS MATERIALIZED (
+                    SELECT user_id, idem_key FROM idempotency_keys
+                     WHERE expires_at <= ?
+                     ORDER BY expires_at
+                     LIMIT ?
+                     FOR UPDATE SKIP LOCKED)
+                DELETE FROM idempotency_keys k
+                 USING candidates c
+                 WHERE k.user_id = c.user_id AND k.idem_key = c.idem_key
+                   AND k.expires_at <= ?
                 """, now, batchSize, now);
     }
 

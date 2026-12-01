@@ -45,6 +45,11 @@ dependencies {
 	// CSV 파싱 (P3, 2026-11-25 승인 D3): 따옴표·구분자·줄바꿈 처리 (Spring Boot BOM 관리 대상이 아니므로 버전 명시)
 	implementation 'org.apache.commons:commons-csv:1.14.1'
 
+	// Analytics 호출 장애 대응 (P5 5-2, 2026-11-26 승인 Q3): 서킷브레이커·재시도. Spring Boot BOM 관리 대상이 아니라 버전을 명시한다.
+	// core 모듈만 쓴다(Spring Boot starter·Spring Cloud 없음). 전이 의존성: resilience4j-core, slf4j-api(BOM 버전으로 맞춰짐)
+	implementation 'io.github.resilience4j:resilience4j-circuitbreaker:2.4.0'
+	implementation 'io.github.resilience4j:resilience4j-retry:2.4.0'
+
 	// 개발 편의
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 	annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
@@ -58,6 +63,8 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testImplementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter-test:4.1.0'
+	// Analytics 장애 재현 (AGENTS §8, P5 5-2): 동적 포트 HTTP 스텁. standalone은 Jetty·Jackson 2 등을 내부에 shading해 앱 클래스패스와 섞이지 않는다
+	testImplementation 'org.wiremock:wiremock-standalone:3.13.2'
 	// 통합 테스트 DB: 로컬 PostgreSQL의 테스트 전용 DB·계정만 사용 (AGENTS §8, §9.4). H2로 테스트하지 않는다.
 	testCompileOnly 'org.projectlombok:lombok'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

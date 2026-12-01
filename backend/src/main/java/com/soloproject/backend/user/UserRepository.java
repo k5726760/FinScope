@@ -53,4 +53,15 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query(nativeQuery = true, value = "SELECT ledger_version FROM users WHERE id = :id")
     long ledgerVersion(@Param("id") long id);
+
+    /**
+     * 이상 판정 결과 버전 +1 (P5 5-5 K1). ANOMALY 저장에서 판정 필드가 실제로 바뀐 행이 있을 때만, users를 잠근 뒤 이벤트당 1회 부른다.
+     * 호출자는 반환값이 1인지 확인한다.
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = "UPDATE users SET analysis_version = analysis_version + 1 WHERE id = :id")
+    int incrementAnalysisVersion(@Param("id") long id);
+
+    @Query(nativeQuery = true, value = "SELECT analysis_version FROM users WHERE id = :id")
+    long analysisVersion(@Param("id") long id);
 }

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,6 +15,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
@@ -62,6 +65,23 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
                 .as("expected %s to reject %s", constraint, values)
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining(constraint);
+    }
+
+    /** NUMERIC 정밀도 초과: PostgreSQL SQLSTATE 22003 (numeric_value_out_of_range) */
+    private void assertNumericOverflow(String table, Map<String, Object> values) {
+        assertThatThrownBy(() -> insert(table, values))
+                .as("expected numeric overflow for %s", values)
+                .isInstanceOf(DataAccessException.class)
+                .satisfies(e -> assertThat(sqlState(e)).isEqualTo("22003"));
+    }
+
+    private static String sqlState(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SQLException sql) {
+                return sql.getSQLState();
+            }
+        }
+        return null;
     }
 
     private void assertAccepted(String table, Map<String, Object> values) {
@@ -313,6 +333,43 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
                     "is_excluded", true, "exclusion_reason", "REFUND_MATCHED"));
         }
 
+        /**
+         * V3: anomaly_score NUMERIC(18,3) (P5 5-1). 이상 판정 계약의 이론 범위 |z| ≈ 7.21 × 10^13을 양수·음수 모두 담는다.
+         * 문장마다 자동 커밋(JdbcTemplate)이라 거부된 INSERT가 다음 문장에 영향을 주지 않는다.
+         */
+        @Test
+        void anomalyScorePrecisionBoundaries() {
+            for (String v : new String[] {"12.345", "3118321.684", "70710678118513.331", "72104091423297.222",
+                    "-72104091423297.222", "999999999999999.999", "-999999999999999.999", "0.000"}) {
+                long id = insert("transactions", tx("anomaly_score", new BigDecimal(v)));
+                assertThat(storedScore(id)).as("stored %s", v).isEqualTo(new BigDecimal(v));
+                assertThat(storedScore(id).toPlainString()).isEqualTo(v);
+            }
+            long nullScore = insert("transactions", tx("anomaly_score", null));
+            assertThat(storedScore(nullScore)).isNull();
+
+            // 정수부 16자리: numeric field overflow (SQLSTATE 22003)
+            assertNumericOverflow("transactions", tx("anomaly_score", new BigDecimal("1000000000000000.000")));
+            assertNumericOverflow("transactions", tx("anomaly_score", new BigDecimal("-1000000000000000.000")));
+        }
+
+        /**
+         * 소수 넷째 자리 이상은 PostgreSQL이 scale 3으로 반올림해 저장한다(0에서 먼 쪽). 앱 계약은 Analytics가 셋째 자리로
+         * 반올림한 문자열을 그대로 저장하는 것이라 이 동작에 기대지 않는다. 반올림 결과가 정수부 16자리가 되면 거부된다.
+         */
+        @Test
+        void anomalyScoreExtraFractionDigitsArePostgresRounded() {
+            long up = insert("transactions", tx("anomaly_score", new BigDecimal("12.3455")));
+            long down = insert("transactions", tx("anomaly_score", new BigDecimal("-12.3455")));
+            assertThat(storedScore(up).toPlainString()).isEqualTo("12.346");
+            assertThat(storedScore(down).toPlainString()).isEqualTo("-12.346");
+            assertNumericOverflow("transactions", tx("anomaly_score", new BigDecimal("999999999999999.9995")));
+        }
+
+        private BigDecimal storedScore(long id) {
+            return jdbcTemplate.queryForObject("SELECT anomaly_score FROM transactions WHERE id = ?", BigDecimal.class, id);
+        }
+
         @Test
         void refundLinkRules() {
             long original = insert("transactions", tx());
@@ -395,6 +452,74 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
                     with(snapshot(), "as_of_date", java.sql.Date.valueOf("2019-09-30")));
             assertAccepted("monthly_pattern_snapshots", snapshot());
             assertRejected("uq_snapshot_user_month", "monthly_pattern_snapshots", snapshot());
+        }
+
+        /**
+         * V3: variable_daily_average NUMERIC(17,2) (P5 5-1). 예측 금액이 안전 정수(2^53 − 1) 안일 때의 일평균 상한
+         * (÷ 30.4375 ≈ 2.96 × 10^14, ÷ 28 ≈ 3.22 × 10^14)을 담는다. NOT NULL은 그대로이고, 이 컬럼의 부호 CHECK는
+         * V1부터 없다(V3에서 추가·삭제하지 않음).
+         */
+        @Test
+        void variableDailyAveragePrecisionBoundaries() {
+            String[] values = {"28044.30", "10000000000000.00", "295924410833379.58", "321685687669321.11",
+                    "999999999999999.99"};
+            for (int i = 0; i < values.length; i++) {
+                String month = String.format("2019-%02d-01", i + 1);
+                long id = insert("monthly_pattern_snapshots", with(snapshot(),
+                        "target_month", java.sql.Date.valueOf(month), "as_of_date", java.sql.Date.valueOf(month),
+                        "variable_daily_average", new BigDecimal(values[i])));
+                BigDecimal stored = jdbcTemplate.queryForObject(
+                        "SELECT variable_daily_average FROM monthly_pattern_snapshots WHERE id = ?", BigDecimal.class, id);
+                assertThat(stored).as("stored %s", values[i]).isEqualTo(new BigDecimal(values[i]));
+                assertThat(stored.toPlainString()).isEqualTo(values[i]);
+            }
+            assertNumericOverflow("monthly_pattern_snapshots", with(snapshot(),
+                    "variable_daily_average", new BigDecimal("1000000000000000.00")));
+            assertThatThrownBy(() -> insert("monthly_pattern_snapshots", with(snapshot(), "variable_daily_average", null)))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .satisfies(e -> assertThat(sqlState(e)).isEqualTo("23502"));   // not_null_violation
+            assertThat(jdbcTemplate.queryForObject("""
+                    SELECT count(*) FROM pg_constraint
+                     WHERE conrelid = 'monthly_pattern_snapshots'::regclass AND contype = 'c'
+                       AND pg_get_constraintdef(oid) LIKE '%variable_daily_average%'
+                    """, Integer.class)).isZero();
+        }
+
+        /**
+         * V4 (P5 5-6 F7): long_term_monthly_expense 0 ~ 2^53 − 1, coverage_ratio 0.00 ~ 1.00, 둘 다 NULL(이전 스냅샷)이거나
+         * 둘 다 값이 있어야 한다. NULL 한쪽만 있는 행과 범위 밖 값이 거부되는지 실제 행으로 확인한다(CHECK의 NULL 허점 회귀 방지).
+         */
+        @Test
+        void v4LongTermAndCoverageRangesAndPairRule() {
+            int[] month = {0};
+            java.util.function.Function<Object[], Map<String, Object>> row = kv -> {
+                String m = String.format("2018-%02d-01", ++month[0]);
+                Map<String, Object> base = with(snapshot(), "target_month", java.sql.Date.valueOf(m),
+                        "as_of_date", java.sql.Date.valueOf(m));
+                return with(base, kv);
+            };
+            assertAccepted("monthly_pattern_snapshots", row.apply(new Object[] {}));   // 둘 다 NULL (이전 스냅샷)
+            for (Object[] ok : new Object[][] {
+                    {"long_term_monthly_expense", 0L, "coverage_ratio", new BigDecimal("0.00")},
+                    {"long_term_monthly_expense", 9_007_199_254_740_991L, "coverage_ratio", new BigDecimal("1.00")},
+                    {"long_term_monthly_expense", 2_823_473L, "coverage_ratio", new BigDecimal("0.97")}}) {
+                assertAccepted("monthly_pattern_snapshots", row.apply(ok));
+            }
+            assertRejected("ck_snapshot_long_term_range", "monthly_pattern_snapshots",
+                    row.apply(new Object[] {"long_term_monthly_expense", -1L, "coverage_ratio", new BigDecimal("1.00")}));
+            assertRejected("ck_snapshot_long_term_range", "monthly_pattern_snapshots",
+                    row.apply(new Object[] {"long_term_monthly_expense", 9_007_199_254_740_992L, "coverage_ratio",
+                            new BigDecimal("1.00")}));
+            assertRejected("ck_snapshot_coverage_range", "monthly_pattern_snapshots",
+                    row.apply(new Object[] {"long_term_monthly_expense", 1L, "coverage_ratio", new BigDecimal("-0.01")}));
+            assertRejected("ck_snapshot_coverage_range", "monthly_pattern_snapshots",
+                    row.apply(new Object[] {"long_term_monthly_expense", 1L, "coverage_ratio", new BigDecimal("1.01")}));
+            assertRejected("ck_snapshot_v4_pair", "monthly_pattern_snapshots",
+                    row.apply(new Object[] {"long_term_monthly_expense", 1L, "coverage_ratio", null}));
+            assertRejected("ck_snapshot_v4_pair", "monthly_pattern_snapshots",
+                    row.apply(new Object[] {"long_term_monthly_expense", null, "coverage_ratio", new BigDecimal("0.50")}));
+            assertNumericOverflow("monthly_pattern_snapshots",
+                    row.apply(new Object[] {"long_term_monthly_expense", 1L, "coverage_ratio", new BigDecimal("1000.00")}));
         }
     }
 

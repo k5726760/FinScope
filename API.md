@@ -491,7 +491,7 @@
   - Core는 Analytics의 `400`을 **Core 쪽 버그**(계약과 다른 요청을 보냄)로 보고 오류 로그를 남긴 뒤 클라이언트에는 `500 INTERNAL_ERROR`로 응답한다. 폴백하지 않는다.
 - `4xx`는 업무 응답이므로 Core의 서킷브레이커가 실패로 세지 않는다. `5xx`·타임아웃만 실패다(SPEC §1.4).
 ### 7.2 `POST /internal/v1/classifications` — 고정비/변동비 분류
-- Core가 보내는 거래: 분류 대상 거래 + 반복 판정에 필요한 **대상 거래 달 기준 직전 2개월**의 같은 사용자 지출(SPEC §3.A).
+- Core가 보내는 거래: 분류 대상 거래(`targets`, 사용자 확정 제외) + 반복 판정에 필요한 같은 정규화 가맹점의 **대상 거래 달과 직전 2개월**(직전 2개월 1일 ~ 대상 달 말일, 같은 달의 다른 거래 포함) 분류 적격 거래(`history`, 사용자 확정 포함, `targets`와 같은 id는 넣지 않음)(SPEC §3.A, 2026-11-26 P5 D10). 요청을 나눠 보낼 때 다른 요청의 대상이 이 요청의 이력으로 들어갈 수 있다. Analytics는 targets와 history를 합친 pool에서 판정한다.
 ```json
 {
   "request_id": "c0a8012e-7f3d-4b8e-9b1a-2f6d1e0c9a11",
@@ -508,6 +508,10 @@
 ### 7.3 `POST /internal/v1/forecasts` — 월 지출 예측
 - 관측 일수는 Core가 계산해 보낸다(SPEC §3.B). Core는 30일 미만이면 호출하지 않는다.
   - 수집 기간 합집합과 관측 일수 계산은 Core의 책임이다. Analytics는 `observed_days`·`basis_calendar_days`를 그대로 쓰고, 수집 기간 목록 필드는 받지 않는다(SPEC §3.B의 "수집 기간 목록을 함께 보낸다"는 이 두 필드로 대신한다) (2026-11-26 사용자 승인, P4 C3).
+  - 대상 월(`target_month`)은 `as_of_date`(= 프로필 `balance_as_of`)가 속한 달이고(다음 달이 아님), `basis_end` = 그 달 1일 − 1일, `basis_start` = 3개월 전 달 1일, `basis_calendar_days` = 기간 길이다(Python이 이 관계를 검증한다).
+  - 요청에 넣는 거래: 지출·일반 거래·집계 포함·`FIXED`/`VARIABLE`/`UNCLASSIFIED`·기준 기간 안(이상 지출 포함). 예측은 기준 기간 전체를 모아 계산하므로 Core가 나눠 보내지 않는다. 단일 요청 한도(`app.analysis.forecast.*`, 거래 수·요청 바이트, 실측으로 정함, PLAN P5 5-6)를 넘으면 자르지 않고 `INPUT_TOO_LARGE`로 처리한다. 관측 일수 30일 이상이면 거래가 0건이어도 보낸다(정상 0원 예측).
+  - 응답 금액은 0 이상 2^53 − 1(넘으면 `FORECAST_OUT_OF_RANGE`), `variable_daily_average`는 저장 컬럼 `NUMERIC(17,2)` 범위, `coverage_ratio`는 0.00~1.00, `analytics_version`은 20자 이하(스냅샷 `VARCHAR(20)`)로 Core가 확인한다(2026-11-27 P5 5-6).
+  - 예측이 필요한 조회(`ForecastProvider`, 2026-11-27 P5 5-7)도 같은 요청 구성·같은 단일 요청 한도·같은 응답 검사(공통 `ForecastResponseChecks`)를 쓴다. 차이: 한도 초과는 HTTP 없이 SPEC §1.4 2·3단계 폴백(아웃박스 `FORECAST`는 `INPUT_TOO_LARGE`로 즉시 `DEAD`), 금액 범위 초과는 `422 AMOUNT_OUT_OF_RANGE`, 그 밖의 응답 계약 위반은 `500`. 같은 클라이언트(서킷 `analytics`, Retry)를 아웃박스 처리기와 함께 쓴다.
   - 이 응답은 SPEC §3.B의 응답 필드 중 `source`·`basis_months`를 담지 않는다. 두 값은 Core가 붙인다(`source`는 폴백 단계, `basis_months`는 스냅샷 컬럼). Core 외부 응답 계약(§5.1)은 바꾸지 않는다 (2026-11-26 사용자 승인, P4 C2).
 ```json
 {
@@ -544,10 +548,12 @@
 ```
 ### 7.4 `POST /internal/v1/anomaly-detections` — 이상 지출 판정
 - `baseline`: 대상 거래들의 카테고리에 속한 변동비 거래 중 **[가장 이른 대상일 − 12개월, 가장 늦은 대상일 − 1일]** 범위(SPEC §3.C). 각 대상의 기준 분포는 Analytics가 이 안에서 날짜로 다시 자른다.
+- **targets와 baseline의 합집합** (Python `detect`): Analytics는 `targets ∪ baseline`(transaction_id 기준)을 하나의 pool로 보고 대상마다 같은 카테고리·[minus12(대상일), 대상일 − 1일]로 다시 거른다. 그래서 같은 요청의 다른 대상도 기준 분포가 되고, Core는 같은 요청의 대상을 `baseline` 배열에 다시 넣지 않는다(같은 id가 두 목록에 있으면 내용이 같아야 한다). `baseline` 배열 건수(요청 한도 5,000)와 대상별 실제 표본 수 `sample_size`(= n(t))는 다르다. Core는 같은 스냅샷에서 n(t)를 세고 응답 `sample_size`와 다르면 계약 위반으로 처리한다(2026-11-26 P5 K7). 분할 요청의 `baseline`은 그 요청 대상들의 창 합집합(떨어진 구간 사이의 행은 넣지 않음)에서 같은 요청의 대상을 뺀 것이다.
+- **Core 작업량 상한** (P5 K5, `app.analysis.anomaly.max-work-per-request`): 요청 하나의 Σn(t)(대상별 기준 분포 건수 합). Analytics가 대상마다 기준 분포 전체로 정확한 분산을 계산하므로 계산 시간이 Σn(t)에 비례한다. targets·baseline 계약 한도와 별개인 Core 설정이며, n(t) ≤ 5,000인 대상은 언제나 단독 요청으로 보낼 수 있게 둔다. 값은 측정으로 정했다(PLAN P5 5-5).
 - 전송량 제한: 요청당 `targets` 200건, `baseline` 5,000건 이하.
   - Analytics는 한도를 넘는 요청을 `400 INVALID_REQUEST`로 거부하고 자르거나 표본을 뽑지 않는다. 이 요청 오류는 거래의 판정 상태(`BASELINE_TOO_LARGE`, Core가 P5에서 정함)와 다르다 (2026-11-26 사용자 승인, P4 C4).
   - 넘으면 Core가 대상 거래를 날짜 순으로 나눠 여러 번 호출한다. 각 요청의 `baseline`은 그 요청 대상들에 필요한 범위만 담는다.
-  - **대상 거래 하나의 기준 분포만으로 5,000건을 넘으면** 나눠도 줄지 않는다. 이때 Core는 그 거래를 Analytics에 보내지 않고 `is_anomaly = false`, `anomaly_reason = "BASELINE_TOO_LARGE"`로 저장하고 경고 로그를 남긴다(SPEC §3.C).
+  - **대상 거래 하나의 기준 분포만으로 5,000건을 넘으면** 나눠도 줄지 않는다. 이때 Core는 그 거래를 Analytics에 보내지 않고 `is_anomaly = false`, `anomaly_reason = "BASELINE_TOO_LARGE"`로 저장하고 경고 로그를 남긴다(SPEC §3.C). 이것은 이벤트 실패가 아니라 그 거래의 **Core 업무 결과**다(점수 NULL, 같은 이벤트의 다른 대상은 정상 판정, 이 거래도 다른 대상의 기준 분포에는 그대로 들어간다, 경계: n(t) = 5,000은 판정, 5,001은 `BASELINE_TOO_LARGE`).
   - **기준 분포를 자르거나 표본을 뽑아 보내지 않는다.** Analytics도 받은 기준 분포를 줄이지 않는다.
   - D1 기준 변동비는 월 약 20건이라 12개월 기준 분포는 수백 건이다.
 ```json

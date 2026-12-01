@@ -11,6 +11,8 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.soloproject.backend.analysis.forecast.AnomalyAlertBackfill;
+import com.soloproject.backend.analysis.forecast.PendingAnalysis;
 import com.soloproject.backend.global.config.TimeConfig;
 import com.soloproject.backend.global.error.ApiException;
 import com.soloproject.backend.global.error.ErrorCode;
@@ -25,6 +27,10 @@ import com.soloproject.backend.user.UserRepository;
 /**
  * 재무 프로필 (API §3, SPEC §3.0). 트랜잭션 순서: ① users FOR SHARE → ② financial_profiles INSERT/UPDATE(@Version)
  * → ④ 값이 바뀌었으면 ForecastRequested. 모든 값이 같은 PUT은 버전·ETag·이벤트를 바꾸지 않는다.
+ * <p>
+ * 최초 등록과 기준일({@code balanceAsOf}) 변경 때는 같은 트랜잭션 ④에서 [기준일 − 6일, 기준일]의 기존 이상 지출 중 알림이
+ * 없는 것을 보강한다(P5 5-6 F8·F10). 끝나지 않은 분석 단계가 있으면 오래된 판정일 수 있어 하지 않고, 그 파이프라인의 FORECAST가
+ * 보강한다. 외부 HTTP는 부르지 않으며 프로필 저장이 실패하면 함께 롤백된다.
  */
 @Service
 public class ProfileService {
@@ -39,13 +45,17 @@ public class ProfileService {
     private final UserRepository users;
     private final OutboxEventRecorder outbox;
     private final Clock clock;
+    private final PendingAnalysis pendingAnalysis;
+    private final AnomalyAlertBackfill alertBackfill;
 
     public ProfileService(FinancialProfileRepository profiles, UserRepository users, OutboxEventRecorder outbox,
-                          Clock clock) {
+                          Clock clock, PendingAnalysis pendingAnalysis, AnomalyAlertBackfill alertBackfill) {
         this.profiles = profiles;
         this.users = users;
         this.outbox = outbox;
         this.clock = clock;
+        this.pendingAnalysis = pendingAnalysis;
+        this.alertBackfill = alertBackfill;
     }
 
     @Transactional(readOnly = true)
@@ -76,6 +86,7 @@ public class ProfileService {
                 throw new ApiException(ErrorCode.CONCURRENT_MODIFICATION); // 다른 탭이 먼저 생성
             }
             FinancialProfile created = profiles.findById(userId).orElseThrow();
+            backfillAnomalyAlerts(userId, created.getBalanceAsOf(), now);                               // ④ F8
             recordForecast(userId, created.getVersion(), "PROFILE_CREATED");                         // ④
             return new Result(toResponse(created), created.getVersion(), true);
         }
@@ -89,10 +100,21 @@ public class ProfileService {
         if (existing.sameValues(values)) {
             return new Result(toResponse(existing), existing.getVersion(), false);
         }
+        LocalDate asOfBefore = existing.getBalanceAsOf();
         existing.apply(values, now);
         profiles.saveAndFlush(existing); // UPDATE ... WHERE version = ? (0건이면 409)
+        if (!existing.getBalanceAsOf().equals(asOfBefore)) {
+            backfillAnomalyAlerts(userId, existing.getBalanceAsOf(), now);                            // ④ F10
+        }
         recordForecast(userId, existing.getVersion(), "PROFILE_UPDATED");                             // ④
         return new Result(toResponse(existing), existing.getVersion(), false);
+    }
+
+    /** 끝나지 않은 분석 단계가 없을 때만 (users FOR SHARE를 쥔 상태라 그동안 새 분석 이벤트가 생기지 않는다) */
+    private void backfillAnomalyAlerts(long userId, LocalDate asOf, Instant now) {
+        if (!pendingAnalysis.exists(userId)) {
+            alertBackfill.fill(userId, asOf, now);
+        }
     }
 
     private void recordForecast(long userId, long profileVersion, String trigger) {

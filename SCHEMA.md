@@ -18,7 +18,7 @@
 | `password_hash` | `VARCHAR(255)` | `NOT NULL` | BCrypt 해시 |
 | `role` | `VARCHAR(20)` | `NOT NULL, CHECK IN ('ROLE_USER','ROLE_ADMIN')` | 권한 |
 | `ledger_version` | `BIGINT` | `NOT NULL DEFAULT 0` | 원장 버전. 거래 등록·수정·삭제·제외, 분류 변경 시 1 증가 (SPEC §3.0 증가 규칙표) |
-| `analysis_version` | `BIGINT` | `NOT NULL DEFAULT 0` | 이상 판정 결과 버전. 판정 결과가 실제로 바뀔 때 1 증가. 원장 버전과 분리해 재분석 연쇄를 막는다 (SPEC §3.0) |
+| `analysis_version` | `BIGINT` | `NOT NULL DEFAULT 0` | 이상 판정 결과 버전. ANOMALY 저장에서 판정 필드(`is_anomaly`·`anomaly_reason`·`anomaly_score`)가 실제로 바뀐 행이 있으면 이벤트당 1 증가(2026-11-26 P5 K1). 원장 버전과 분리해 재분석 연쇄를 막는다 (SPEC §3.0) |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 가입 일시 |
 
 - **인덱스:** `uq_users_email_lower`: `UNIQUE (lower(email))` — 대소문자만 다른 이메일 중복 가입 방지
@@ -91,7 +91,7 @@
   ```
   `range_agg`와 `datemultirange`는 PostgreSQL 14 이상 기능이다.
 - **수집 기간이 넓어졌는지** (CSV 적재 시 원장 버전을 올릴지 판단, SPEC §3.0): 위 `coverage.m`을 새 import를 넣기 **전에** 계산해 두고, `NOT (coverage.m @> daterange(:period_start, :period_end, '[]'))`이면 넓어진 것이다. 기존 수집 기간에 다 들어가는 전부 중복 파일은 `false`가 된다(PostgreSQL 16에서 확인).
-- 같은 묶음에 같은 사용자의 이벤트가 여러 건 선점되면 릴레이는 `id` 순서대로 하나씩 처리한다.
+- 릴레이는 이벤트를 처리 직전에 1건씩 선점하고 `id` 순서로 처리한다(§7, 2026-11-26 P5 K1).
 - **워커 선점 쿼리** (트랜잭션 1, 바로 커밋):
   ```sql
   UPDATE import_batches
@@ -170,9 +170,9 @@
 | `exclusion_reason` | `VARCHAR(20)` | `NULL, CHECK IN ('CARD_PAYMENT','REFUND_MATCHED','REFUND_UNMATCHED','MANUAL_DELETED')` | 제외 사유 (SPEC §2.2, §2.7) |
 | `deleted_at` | `TIMESTAMPTZ` | `NULL` | 수동 거래 소프트 삭제 일시 (SPEC §2.7) |
 | `is_anomaly` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | 이상 지출 여부 |
-| `anomaly_score` | `NUMERIC(8, 3)` | `NULL` | Z-Score 등 점수 |
+| `anomaly_score` | `NUMERIC(18, 3)` | `NULL` | Z-Score 등 점수 (V3에서 `NUMERIC(8, 3)`을 확대, 2026-11-26 승인. 이상 판정 계약의 이론 범위 \|z\| ≈ 7.21 × 10^13, 양수·음수) |
 | `anomaly_reason` | `VARCHAR(30)` | `NULL, CHECK IN ('Z_SCORE','INSUFFICIENT_SAMPLES','ZERO_VARIANCE','BASELINE_TOO_LARGE')` | 판정 사유 (SPEC §3.C). `Z_SCORE`만 이상 지출이고 나머지는 판정 불가 사유 |
-| `anomaly_checked_at` | `TIMESTAMPTZ` | `NULL` | 이상 탐지 완료 일시 (NULL이면 미처리) |
+| `anomaly_checked_at` | `TIMESTAMPTZ` | `NULL` | 마지막으로 이상 판정 결과가 바뀌어 저장된 시각(앱 Clock). 같은 결과로 다시 판정하면 바꾸지 않는다(마지막 실행 시각이 아님, 2026-11-26 P5 K2). NULL이면 아직 판정 결과가 저장된 적 없음 |
 | `row_fingerprint` | `CHAR(64)` | `NOT NULL` | 행 단위 중복 판정 해시 (SPEC §2.4) |
 | `version` | `BIGINT` | `NOT NULL DEFAULT 0` | 행 버전. 분석 결과는 `WHERE version = :version`으로만 저장 (SPEC §3.0) |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 적재 일시 |
@@ -225,7 +225,7 @@
 | `analysis_version` | `BIGINT` | `NOT NULL` | 산출에 쓴 이상 판정 결과 버전 (`users.analysis_version`) |
 | `profile_version` | `BIGINT` | `NOT NULL` | 산출에 쓴 프로필 버전 (`financial_profiles.version`) |
 | `fixed_monthly_total` | `BIGINT` | `NOT NULL` | 월 고정 지출 합계 (원) |
-| `variable_daily_average` | `NUMERIC(15, 2)` | `NOT NULL` | 변동 지출 일평균 |
+| `variable_daily_average` | `NUMERIC(17, 2)` | `NOT NULL` | 변동 지출 일평균 (V3에서 `NUMERIC(15, 2)`를 확대, 2026-11-26 승인. 예측 금액이 안전 정수 안일 때 최대 약 3.22 × 10^14) |
 | `predicted_monthly_expense` | `BIGINT` | `NOT NULL` | 예상 월 지출 (원, 올림) |
 | `fixed_schedule` | `JSONB` | `NOT NULL DEFAULT '[]'` | `[{name, amount, billing_day}]` — 폴백 시에도 일자별 런웨이 계산에 필요 |
 | `anomaly_total` | `BIGINT` | `NOT NULL DEFAULT 0` | 제외한 이상 지출 합계 |
@@ -233,13 +233,17 @@
 | `observed_days` | `INT` | `NOT NULL` | 관측 일수 |
 | `low_confidence` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | 데이터 부족 경고 |
 | `analytics_version` | `VARCHAR(20)` | `NOT NULL` | 분석 로직 버전 |
-| `generated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 산출 일시 (35일 유효성 판단 기준) |
+| `generated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 산출 일시 (35일 유효성 판단 기준). 실제로 예측을 다시 실행해 정상 결과를 저장할 때마다 앱 Clock으로 갱신(결과가 같아도, SPEC §4) |
+| `long_term_monthly_expense` | `BIGINT` | `NULL, CHECK (IS NULL OR BETWEEN 0 AND 9007199254740991)` | 장기 월평균 예상 지출(고정비 + 일평균 × 30.4375, 올림). V4 추가(2026-11-27 P5 5-6 F7). V4 전 행은 NULL |
+| `coverage_ratio` | `NUMERIC(5, 2)` | `NULL, CHECK (IS NULL OR BETWEEN 0 AND 1)` | 수집 비율(관측 일수 ÷ 기준 기간 달력 일수, 소수 둘째 자리). V4 추가. V4 전 행은 NULL |
 
-- **제약조건:** `uq_snapshot_user_month`: `UNIQUE (user_id, target_month)` — 대상 월마다 1건, 갱신은 `ON CONFLICT (user_id, target_month) DO UPDATE SET ... WHERE (EXCLUDED.ledger_version, EXCLUDED.analysis_version, EXCLUDED.profile_version) >= (monthly_pattern_snapshots.ledger_version, monthly_pattern_snapshots.analysis_version, monthly_pattern_snapshots.profile_version)`. 이 조건은 2차 안전장치이고, 1차는 저장 직전 "요청 때 버전 = 지금 버전" 확인이다(SPEC §3.0, AGENTS §2)
+- **제약조건:** `uq_snapshot_user_month`: `UNIQUE (user_id, target_month)` — 대상 월마다 1건, 갱신은 `ON CONFLICT (user_id, target_month) DO UPDATE SET ... WHERE EXCLUDED.ledger_version >= s.ledger_version AND EXCLUDED.analysis_version >= s.analysis_version AND EXCLUDED.profile_version >= s.profile_version ... RETURNING id`(세 버전을 각각 비교, 사전식 튜플 비교가 아님, 2026-11-27 P5 5-6 F5). 0건이면 결과를 버리고 예산 알림을 만들지 않는다. 이 조건은 2차 안전장치이고, 1차는 저장 직전 "요청 때 버전 = 지금 버전" 확인이다(SPEC §3.0, AGENTS §2)
 - **제약조건:** `ck_snapshot_as_of_month`: `CHECK (date_trunc('month', as_of_date)::date = target_month)` — 대상 월과 기준일이 어긋나지 않게 한다
-- **인덱스:** `idx_snapshot_user_generated`: `(user_id, generated_at DESC)` — 폴백 시 스냅샷 조회
+- **제약조건 (V4):** `ck_snapshot_long_term_range`, `ck_snapshot_coverage_range`(위 범위, NULL 허용), `ck_snapshot_v4_pair`: `CHECK ((long_term_monthly_expense IS NULL) = (coverage_ratio IS NULL))` — 둘 다 NULL(V4 전 스냅샷, 완전한 예측 결과가 아님)이거나 둘 다 값이 있다. 0·0.00은 실제 계산값이고 NULL과 구분한다. 새 정상 스냅샷은 두 값을 반드시 저장한다
+- **인덱스:** `idx_snapshot_user_generated`: `(user_id, generated_at DESC)` — 사용자별 최근 생성 순 조회용. 폴백 선택은 생성 순이 아니라 대상 월로 고르므로 이 인덱스를 쓰지 않는다(아래)
 - 폴백 선택 순서는 SPEC §1.4를 따른다: 대상 월이 같은 스냅샷 → 없으면 직전 대상 월 스냅샷. 둘 다 생성 후 35일 이내여야 한다.
-- 대상 월마다 1건씩 남으므로 별도 이력 테이블 없이 월별 이력이 쌓인다. 12개월보다 오래된 행은 정리 배치로 삭제한다.
+  - 실제 조회 (2026-11-27 P5 5-7): `WHERE user_id = ? AND target_month IN (요청 월, 정확히 1개월 전)` 한 번(최대 2행), `uq_snapshot_user_month`로 찾는다. 유효성 검사(35일·미래 시각·V4 NULL·세 버전·값 범위·일정 JSON)는 애플리케이션에서 하고 행을 고치지 않는다(SPEC §4). 신규 인덱스는 필요 없다.
+- 대상 월마다 1건씩 남으므로 별도 이력 테이블 없이 월별 이력이 쌓인다. 12개월보다 오래된 행은 정리 배치로 삭제한다: 사용자의 현재 프로필 대상 월 − 12개월보다 이전인 `target_month`만, 미래 대상 월은 남긴다(SPEC §4, 2026-11-27 P5 5-8). 실제 조회는 `idx_snapshot_user_generated`가 아니라 사용자별 `target_month` 조건이다.
 ## 7. `outbox_events` (트랜잭셔널 아웃박스)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -262,33 +266,78 @@
 - **제약조건:** `ck_outbox_claim`: `CHECK ((status = 'PROCESSING') = (claim_token IS NOT NULL AND locked_until IS NOT NULL))`
 - **인덱스:** `idx_outbox_pending`: `(next_retry_at) WHERE status = 'PENDING'`, `idx_outbox_lease`: `(locked_until) WHERE status = 'PROCESSING'`
 - **왜 선점 상태가 필요한가**: `FOR UPDATE SKIP LOCKED`의 행 잠금은 트랜잭션이 끝나면 풀린다. Analytics 호출을 트랜잭션 밖에서 하므로(AGENTS.md §2), 잠금만으로는 호출 중인 이벤트를 다른 릴레이가 다시 가져갈 수 있다. 그래서 선점을 DB 상태(`PROCESSING` + 만료 시각)로 남긴다.
-- **처리는 세 트랜잭션으로 나눈다:**
-  1. **선점** (짧은 트랜잭션, 바로 커밋)
+- **처리는 세 트랜잭션으로 나눈다** (2026-11-26 P5 5-3 승인 K1·K2·K3·K9로 갱신. 구현 `OutboxRepository`·`OutboxRelay`):
+  1. **선점** (짧은 트랜잭션, 바로 커밋). **처리 직전에 1건씩** 선점하고 polling 한 번에 최대 10건을 처리한다(10건을 한꺼번에 선점하지 않는다. 기다리는 이벤트가 앞 처리 때문에 만료되어 실패 횟수를 잃지 않게 하기 위해서다).
+     - 먼저 전역 트랜잭션 advisory lock `pg_advisory_xact_lock(OutboxRepository.CLAIM_LOCK_KEY)`를 잡아 선점 트랜잭션끼리 하나씩 실행한다. 앞 작업자가 커밋한 `PROCESSING`을 다음 작업자가 반드시 보므로 **같은 사용자의 유효한 `PROCESSING`은 최대 1건**이다. 잠금은 선점 커밋과 함께 풀리고 외부 호출·저장까지 쥐지 않는다.
+     - 시각 `:now`는 앱 `Clock`(마이크로초)이며 잠금을 얻은 **뒤에** 읽는다. 유효 = `locked_until > :now`, 만료 = `locked_until <= :now`(모든 경로가 같은 경계).
      ```sql
-     UPDATE outbox_events
-        SET status = 'PROCESSING', claim_token = :token, locked_until = now() + interval '120 seconds'
-      WHERE id IN (SELECT id FROM outbox_events
-                    WHERE ((status = 'PENDING' AND next_retry_at <= now())
-                        OR (status = 'PROCESSING' AND locked_until < now()))
-                      AND NOT EXISTS (SELECT 1 FROM outbox_events p          -- 같은 사용자의 처리 중 이벤트가 있으면 건너뜀
-                                       WHERE p.user_id = outbox_events.user_id
-                                         AND p.status = 'PROCESSING' AND p.locked_until >= now())
-                    ORDER BY id
-                    LIMIT 10
-                    FOR UPDATE SKIP LOCKED)
-     RETURNING id, event_id, event_type, payload;
+     SELECT o.id, o.status, o.retry_count FROM outbox_events o
+      WHERE o.event_type IN (:처리기가 등록된 종류)
+        AND ((o.status = 'PENDING' AND o.next_retry_at <= :now)
+             OR (o.status = 'PROCESSING' AND o.locked_until <= :now))
+        AND NOT EXISTS (SELECT 1 FROM outbox_events p          -- 같은 사용자의 유효한 처리 중 이벤트가 있으면 건너뜀
+                         WHERE p.user_id = o.user_id AND p.status = 'PROCESSING' AND p.locked_until > :now)
+      ORDER BY o.id LIMIT 1
+      FOR UPDATE OF o SKIP LOCKED;
+     -- 그 행을: status = 'PROCESSING', claim_token = :새 토큰, locked_until = :now + 120초,
+     --          만료된 PROCESSING을 다시 선점하면 retry_count + 1, last_error = 'LEASE_EXPIRED'
+     -- 다시 선점하며 retry_count가 5에 닿으면 처리하지 않고 DEAD, last_error = 'LEASE_EXPIRED_LIMIT'
      ```
-     만료된 `PROCESSING`(릴레이가 죽은 경우)도 같은 쿼리로 다시 가져간다. 같은 사용자의 이벤트는 `id` 순서로 하나씩 처리되도록 처리 중인 사용자를 건너뛴다. 두 릴레이가 동시에 선점하면 드물게 겹칠 수 있으며, 그때 정확성은 버전 확인(SPEC §3.0)이 보장한다.
+     - 처리기가 없는 종류는 선점하지 않는다. 정상 `PENDING`의 첫 선점은 retry_count를 바꾸지 않는다.
      - 인덱스: `idx_outbox_user_processing`: `(user_id) WHERE status = 'PROCESSING'`
-  2. **외부 호출** (트랜잭션 없음): 선점한 이벤트를 순서대로 Analytics에 보낸다.
-     - **선점 만료 산정식**: `만료 시간 > 묶음 크기 × 이벤트당 최악 처리 시간 + 여유`.
-       이벤트당 최악 처리 시간 ≈ (connect 1초 + read 3초) × 2회(재시도 1회) + 백오프 약 1초 ≈ 9초. 묶음 10건이면 약 90초이므로 만료를 120초로 둔다.
-     - v4의 "100건, 60초"는 이 식을 만족하지 못했다. 100건을 순서대로 처리하면 최악의 경우 15분이 걸려, 처리 중인 이벤트의 선점이 만료되고 다른 릴레이가 같은 이벤트를 가져간다.
-     - 묶음 크기나 타임아웃을 바꾸면 이 식으로 만료 시간을 다시 계산한다.
+  2. **외부 호출** (트랜잭션 없음): 선점한 이벤트 하나를 Analytics에 보낸다. 입력 읽기는 그 전에 읽기 전용(`REPEATABLE READ`) 트랜잭션에서 끝낸다.
+     - **선점 연장**: `locked_until = max(현재 값, min(:now + 120초, 선점 시각 + 15분))`을 `WHERE id = :id AND claim_token = :token AND status = 'PROCESSING' AND locked_until > :now`로만 한다. 토큰이 다르면 멈추고 아무것도 바꾸지 않는다. 만료된 선점은 연장하지 않는다. 이미 상한(선점 시각 + 15분, 잠정값)까지 늘어났어도 **아직 유효하면 실패가 아니라 그대로 계속**하고(2026-11-26 P5 D1), 실제로 상한 시각에 닿아 만료됐을 때만 `LEASE_CAP_EXCEEDED`(상한 전 일반 만료는 `LEASE_EXPIRED`)로 기록한다. 다시 선점하면 새 수명(새 선점 시각)이 된다. 저장 트랜잭션 직전에 한 번 더 연장한다.
+     - **선점 만료 산정식**: 이벤트 하나 기준 `만료 시간 > 이벤트당 최악 처리 시간 + 여유`. 이벤트당 최악 ≈ (connect 1초 + read 3초) × 2회(재시도 1회) + 백오프 약 1초 ≈ 9초라 120초면 충분하다. 분할 호출처럼 긴 처리는 연장으로 늘린다(상한은 5-4·5-5 측정 후 확정).
+     - v4의 "100건, 60초"는 이 식을 만족하지 못했다. 묶음 크기나 타임아웃을 바꾸면 다시 계산한다.
   3. **결과 저장** (짧은 트랜잭션)
-     - 성공: 결과 반영 + `UPDATE ... SET status = 'PUBLISHED', published_at = now(), claim_token = NULL, locked_until = NULL WHERE id = :id AND claim_token = :token`
-     - 실패: `UPDATE ... SET retry_count = retry_count + 1, status = CASE WHEN retry_count + 1 >= 5 THEN 'DEAD' ELSE 'PENDING' END, next_retry_at = now() + 백오프, last_error = :error, claim_token = NULL, locked_until = NULL WHERE id = :id AND claim_token = :token`
-     - **0건이면 선점을 잃은 것**(만료 후 다른 릴레이가 가져감)이므로 결과 반영까지 전부 롤백한다. 같은 이벤트의 결과가 두 번 저장되지 않는다.
+     - 첫 문장: 행을 `FOR UPDATE`로 잡은 뒤 현재 시각으로 `claim_token`과 만료를 확인한다. 토큰이 다르면 아무것도 바꾸지 않고 끝낸다.
+     - 결과 반영, 다음 단계(또는 재예약) 이벤트 INSERT, 그리고 마지막에 `UPDATE ... SET status = 'PUBLISHED', published_at = :now, claim_token = NULL, locked_until = NULL WHERE id = :id AND claim_token = :token AND status = 'PROCESSING' AND locked_until > :now`(이 시점의 현재 시각으로 다시 확인).
+     - **0건이면 선점을 잃었거나 저장 중 만료된 것**이므로 결과 반영·다음 이벤트·알림까지 전부 롤백한다. 같은 이벤트의 결과가 두 번 저장되지 않는다.
+  4. **실패 기록** (저장이 롤백된 뒤 별도 짧은 트랜잭션): 행을 `FOR UPDATE`로 잡고 **같은 토큰일 때만**(만료됐어도 아무도 다시 선점하지 않았으면) 바꾼다. 다른 작업자가 다시 선점했으면 아무것도 바꾸지 않아 실패 횟수가 두 번 오르지 않는다. 이것마저 실패하면 `PROCESSING`으로 남고 선점 만료 → 재선점(+1) 경로로 복구된다.
+     - 일반 실패: `retry_count = n`(+1), n이 5면 `DEAD`, 아니면 `PENDING`, `next_retry_at = :now + min(10초 × 2^(n−1), 600초)` (10·20·40·80초 → 5번째 DEAD).
+     - 즉시 `DEAD`(retry_count +1): `INVALID_REQUEST`(400), `CONTRACT_VIOLATION`, `USAGE_TRANSACTION_ACTIVE`·`USAGE_INVALID_REQUEST_ID`·`USAGE_REQUEST_LIMIT`, `FORECAST_OUT_OF_RANGE`, `RELAY_METADATA_INVALID`, `PAYLOAD_INVALID`(손상된 업무 페이로드: 알 수 없는 trigger·필수 필드 누락·잘못된 타입, 메타데이터는 단계 이름 + 고정 규칙 문구, 예: `PAYLOAD_INVALID:ANOMALY trigger is not supported`), `INPUT_TOO_LARGE`(필요한 입력 전체를 보존하면서 처리 한도에 맞출 수 없음, 예: `INPUT_TOO_LARGE:CLASSIFY_WINDOW`·`INPUT_TOO_LARGE:ANOMALY_TARGET`) — 마지막 둘은 2026-11-26 P5 K3, 자동 복구 대상 아님. 즉시 `DEAD`(retry_count 그대로): `VERSION_MISMATCH_LIMIT`(재예약 한도는 `_relay.reschedule_count`로만 센다, 2026-11-26 P5 D2).
+     - 서킷 OPEN으로 HTTP를 한 번도 보내지 않았으면 실패가 아니다: retry_count 그대로 `PENDING`, `next_retry_at = :now + 30초 + 지터 0~5초`, `last_error = 'CIRCUIT_OPEN'`, 그 polling은 멈춘다. 실제 HTTP 실패 뒤 재시도가 차단된 경우는 그 실패로 1회 세고(`예: SERVER_ERROR:503:CIRCUIT_OPEN`), 대기는 백오프와 서킷 대기 중 긴 쪽이다.
+- **`last_error`** (`VARCHAR(500)`): 고정 코드(`OutboxErrorCode`) + 선택적 메타데이터(HTTP 상태, SQLSTATE, 사전에 정한 계약 규칙). 원본 예외 메시지·Python message·요청/응답 본문·거래 설명·토큰은 넣지 않는다. 일반 실패: `CONNECTION_FAILURE`, `TIMEOUT`, `SERVER_ERROR`, `UNAUTHORIZED`, `USAGE_NOT_CONFIGURED`, `DB_ERROR`(40P01 포함), `LEASE_EXPIRED`, `LEASE_CAP_EXCEEDED`, `UNEXPECTED_ERROR`.
+- **`payload`의 relay 메타데이터**: 업무 페이로드와 섞이지 않게 예약 키 `_relay` 아래에만 둔다(없으면 기본값, P2·P3 이벤트 호환). 잘못된 형식·범위면 `RELAY_METADATA_INVALID`로 DEAD.
+  - `reschedule_count`(0~5, 없으면 0), `rescheduled_from`(이전 event_id): 버전 불일치 재예약. 새 이벤트 INSERT와 현재 이벤트 `PUBLISHED`를 한 저장 트랜잭션에서 하며, 새 이벤트의 retry_count는 0이다. `reschedule_count = 5`인 이벤트가 또 재예약을 요구하면 `DEAD`(`VERSION_MISMATCH_LIMIT`).
+  - `parent_event_id`: 다음 단계 이벤트를 기록한 앞 단계 이벤트.
+  - `recovery`(`root_dead_event_id`, `recovery_of`, `attempt` 1~3): DEAD 복구 계보. 재예약·다음 단계로 그대로 승계한다. 생성·완료 판단·시도 한도는 복구 스윕과 §7.1 `outbox_recoveries`가 맡는다(2026-11-27 P5 5-8). 복구 이벤트가 있다는 것만으로 복구 완료로 보지 않는다.
+- **`dead_at`** (`TIMESTAMPTZ NULL`, V5): DEAD로 바뀌는 모든 SQL(실패 기록·선점 중 DEAD)이 그 트랜잭션의 앱 Clock 시각을 넣는다. V5 전 DEAD는 NULL로 남기고 소급하지 않는다. `ck_outbox_dead_at`: `dead_at IS NULL OR status = 'DEAD'`. `uq_outbox_event_user (event_id, user_id)`: 복구 행 복합 FK 대상. `idx_outbox_dead`: `(id) WHERE status = 'DEAD'`.
+- **보관** (2026-11-27 P5 5-8 M11): `PUBLISHED`만 `published_at` 기준 30일 뒤 지운다(매일 04:45 KST, 문장당 1,000건·실행당 50배치, MATERIALIZED CTE + `FOR UPDATE SKIP LOCKED`, DELETE에서 상태·시각 재확인). `PENDING`·`PROCESSING`·`DEAD`는 지우지 않는다. 남기는 것: 복구 행의 활성 이벤트(FK NO ACTION도 막는다), `_relay.recovery`가 있으면서 그 root가 COMPLETED 행으로 확인되지 않는 이벤트(진행 중·MANUAL·EXHAUSTED·계보 손상, root 문자열은 텍스트로만 비교해 잘못된 UUID에도 문장이 실패하지 않는다), DEAD가 `parent_event_id`·`rescheduled_from`으로 가리키는 이벤트. 복구는 DEAD 자신의 payload만 쓰므로 그 위 조상은 지워도 된다. 안전 배치 반복 방지 근거(28일)는 보관 기간보다 짧다.
+
+## 7.1 `outbox_recoveries` (DEAD 자동 복구 상태, V5, 2026-11-27 P5 5-8 M1)
+| 컬럼명 | 타입 | 제약조건 | 설명 |
+|---|---|---|---|
+| `root_event_id` | `UUID` | `PK`, `(root_event_id, user_id)` → `outbox_events(event_id, user_id)` `ON DELETE CASCADE` | 최초 DEAD 이벤트 (root당 1행) |
+| `user_id` | `BIGINT` | `NOT NULL, FK(users.id) ON DELETE CASCADE` | 사용자 |
+| `root_stage` | `VARCHAR(50)` | `NOT NULL`, 세 이벤트 종류 | 최초로 실패한 단계 |
+| `current_stage` | `VARCHAR(50)` | `NOT NULL`, 세 이벤트 종류 | 지금 다루는 단계(실패 단계 또는 진행 단계) |
+| `current_dead_event_id` | `UUID` | `NOT NULL, UNIQUE`, 복합 FK(같은 사용자) `ON DELETE CASCADE` | 지금 복구할(마지막으로 실패한) DEAD |
+| `active_event_id` | `UUID` | `NULL, UNIQUE`, 복합 FK(같은 사용자) NO ACTION | 계보에서 처리 중인 이벤트 (IN_PROGRESS만) |
+| `attempt` | `SMALLINT` | `0~3` | root 기준 자동 복구 시도 수 (Retry·`retry_count`·`reschedule_count`와 별개) |
+| `forecast_requests` | `SMALLINT` | `0~2` | AWAITING 확인용 후속 FORECAST 수 (root 전체 기준, attempt·재예약에서 초기화하지 않음) |
+| `status` | `VARCHAR(20)` | `WAITING`·`IN_PROGRESS`·`AWAITING_FORECAST`·`COMPLETED`·`EXHAUSTED`·`MANUAL` | 복구 상태 |
+| `failed_at`, `failed_at_source` | `TIMESTAMPTZ`, `VARCHAR(10)` | `NOT NULL`, `RECORDED`·`DISCOVERED` | 최초 DEAD 시각 또는 최초 발견 시각 |
+| `next_attempt_at` | `TIMESTAMPTZ` | 상태별 | WAITING: 다음 시도, AWAITING: 다음 확인. 스윕 항목이 국소 오류로 롤백되면 이 값만 조건부로 10분 미룬다(attempt·확인 요청 수 불변, SPEC §3.C DEAD 자동 복구, 2026-12-01) |
+| `hold_reason` | `VARCHAR(50)` | MANUAL·EXHAUSTED 필수 | 고정 사유 코드 |
+| `root_recovered_at` | `TIMESTAMPTZ` | `NULL` | 최초 실패 단계의 결과가 실제로 반영된 시각 (NOT_APPLICABLE 종료는 아님) |
+| `forecast_result` | `VARCHAR(20)` | COMPLETED만, `SAVED`·`NOT_APPLICABLE`·`SUPERSEDED` | 후속 FORECAST의 끝 |
+| `awaiting_since`, `await_*_version` | `TIMESTAMPTZ`, `BIGINT ×3` | AWAITING만, 셋 함께, 0 이상 | AWAITING 근거 기준 |
+| `completed_at`, `created_at`, `updated_at` | `TIMESTAMPTZ` | | |
+
+- **`ck_recovery_state`**: 상태별 필수·금지 NULL(WAITING은 `next_attempt_at` 필수·활성 없음, IN_PROGRESS는 활성 필수·attempt ≥ 1, AWAITING은 근거 기준·FORECAST 단계 필수, COMPLETED는 `completed_at`·결과 필수이고 SAVED·SUPERSEDED면 `root_recovered_at` 필수, EXHAUSTED는 attempt = 3, MANUAL·EXHAUSTED는 사유 필수). NULL 컬럼은 `=`로 비교하지 않는다(AGENTS §8).
+- DB가 보장하는 것: 같은 사용자의 이벤트만 연결(복합 FK), root·현재 실패·활성 이벤트의 중복 없음, 상태별 NULL 조합. 서비스가 보장하는 것: 이벤트가 실제로 DEAD인지, 계보(root·attempt·`recovery_of`·활성 이벤트·단계) 일치, attempt 진행(조건부 UPDATE).
+- 잠금 순서: ⓪ outbox 행(처리 중 이벤트 또는 DEAD 행) → ① users → ② 프로필 → ④ 이 행. 이 행을 users보다 먼저 잠그는 경로는 없다(relay 저장의 결과 기록과 복구 스윕이 같은 상대 순서).
+- 인덱스: `idx_recovery_due (next_attempt_at) WHERE status IN ('WAITING', 'AWAITING_FORECAST')`, `idx_recovery_open (user_id) WHERE status <> 'COMPLETED'`.
+- 완료 기록은 지우지 않는다(사용자 탈퇴 연쇄 삭제만). 계보 이벤트를 정리한 뒤에도 같은 DEAD를 다시 복구하지 않는다.
+- **업무 `payload`** (2026-11-26 P5 5-4 기준, 키는 추가만 한다):
+  - `ClassificationRequested`(수동 등록·수정·삭제): `trigger`(`MANUAL_CREATED`·`MANUAL_UPDATED`·`MANUAL_DELETED`), `transaction_ids`, `affected[{category, date}]`(이상 판정 영향), `classification_affected[{normalized_description, date}]`(분류 영향, 변경 전·후 중 분류 적격이었던 쪽, 중복 제거, 5-4부터). 키가 없는 P2 형식은 레거시로 읽는다(SPEC §3.A). `MANUAL_DELETED`에는 항상 있다.
+  - `ClassificationRequested`(CSV): `trigger = CSV_IMPORTED`, `import_id`, `inserted_count`, `coverage_expanded`, `period_start`, `period_end`, `transaction_ids`(환불로 제외된 원거래), `affected`. 새 행은 `import_id`로 찾는다.
+  - `AnomalyCheckRequested`(CLASSIFY가 기록): `trigger = CLASSIFIED`, `source_trigger`, `source_event_id`, `transaction_ids`(원래 값 ∪ 분류가 바뀐 거래, 그 import의 새 행 제외), `affected`(원래 값 ∪ VARIABLE 여부가 바뀌었거나 이상 판정이 해제된 거래의 (category, date)), CSV면 `import_id`·`inserted_count`·`coverage_expanded`·`period_start`·`period_end`, `classified_ledger_version`(진단용, 다음 단계는 현재 버전을 다시 읽는다). 사용자 분류 확정의 `AnomalyCheckRequested`(`trigger = USER_OVERRIDE`)는 그대로다.
+  - ANOMALY가 받는 trigger(2026-11-26 P5 5-5): `CLASSIFIED`, `USER_OVERRIDE`, `MANUAL_DELETED`(5-4 전에 기록된 레거시 삭제 이벤트, `transaction_ids`·`affected`만). 그 밖의 trigger나 형식 오류는 `PAYLOAD_INVALID`로 즉시 DEAD. CSV 새 행은 `transaction_ids`에 없으므로 `user_id + import_id`로 찾는다. `classified_ledger_version`은 진단용이며 요청·저장 비교에는 prepare 때 읽은 현재 `ledger_version`을 쓴다.
+  - `ForecastRequested`(안전 배치·복구 확인, 2026-11-27 P5 5-8 M8): `trigger = SAFETY_BATCH`, 필수 `reason`(`SNAPSHOT_MISSING`·`SNAPSHOT_INVALID`·`VERSION_MISMATCH`·`AS_OF_CHANGED`·`SNAPSHOT_AGED`·`RECOVERY_CONFIRMATION`), `target_month`(YYYY-MM), `as_of_date`(대상 월 안), 진단용 `ledger_version`·`analysis_version`·`profile_version`(0 이상). 처리는 다른 trigger처럼 prepare 때의 현재 값으로 한다. 형식 오류는 `PAYLOAD_INVALID:FORECAST …`. 기존 trigger의 검증은 그대로다.
+  - `ForecastRequested`(프로필): `trigger`(`PROFILE_CREATED`·`PROFILE_UPDATED`), `profile_version`(진단용). FORECAST가 받는 trigger는 이 둘과 `ANOMALY_CHECKED`·`SAFETY_BATCH`뿐이고, 그 밖·형식 오류는 `PAYLOAD_INVALID:FORECAST …` 즉시 DEAD. 처리 조건(세 데이터 버전)은 prepare 때 읽은 현재 값이며 payload 버전을 쓰지 않는다. 입력 한도를 넘으면 `INPUT_TOO_LARGE:FORECAST_REQUEST`, 금액이 안전 정수 밖이면 `FORECAST_OUT_OF_RANGE:AMOUNT`(예산 합계는 `:BUDGET_SPENT`), `analytics_version`이 20자를 넘으면 `CONTRACT_VIOLATION:ANALYTICS_VERSION_TOO_LONG`(모두 즉시 DEAD, 기존 스냅샷 보존). 프로필 없음·분석 대기·관측 30일 미만·Analytics 422는 HTTP 없이(422는 응답 뒤) Skipped, 버전 불일치·새 분석 대기·upsert 방어는 Discarded (2026-11-27 P5 5-6).
+  - `ForecastRequested`(ANOMALY가 기록, 결과가 같거나 대상이 없어도): `trigger = ANOMALY_CHECKED`, `source_trigger`(파이프라인을 시작한 변경), `source_event_id`(CLASSIFIED면 원래 값, 아니면 이 ANOMALY 이벤트), CSV면 `import_id`·`coverage_expanded`·`period_start`·`period_end`, 진단용 `analyzed_ledger_version`·`analysis_version_after`·`changed_count`. 다음 처리기(5-6)는 진단용 버전이 아니라 자기 스냅샷의 현재 버전을 쓴다. 재예약·실패 때는 기록하지 않는다.
 ## 8. `processed_events` (컨슈머 중복 처리 방지)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
