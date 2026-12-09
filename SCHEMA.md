@@ -7,9 +7,11 @@
 - 금액: 원 단위 `BIGINT`. 소수가 생기는 계산 결과만 `NUMERIC`.
 - 상태값: `VARCHAR` + `CHECK` 제약 (PostgreSQL `ENUM` 타입은 값 추가·삭제가 번거로워서 쓰지 않음).
 - 사용자 데이터 FK는 `ON DELETE CASCADE` (회원 탈퇴 시 함께 삭제).
+  - **예외 (PX, 2026-12-09 X0 반영, 미구현, §12):** 운영 데이터의 작성자·행위자 FK(`notices.created_by`·`updated_by`, `maintenance_windows.created_by`·`updated_by`, `service_mode.updated_by`, `admin_audit_logs.actor_user_id`)는 `ON DELETE SET NULL`이다. 관리자가 탈퇴해도 공지·점검 기록·감사 기록은 남아야 하기 때문이다. 사용자 소유 데이터(`account_tokens` 포함)는 계속 CASCADE다.
 - 마이그레이션은 Flyway로 관리한다 (`V1__init.sql`부터).
 - `WHERE`가 붙은 UNIQUE(부분 유니크)는 테이블 제약이 아니라 `CREATE UNIQUE INDEX ... WHERE ...`로 만든다. PostgreSQL 테이블 제약 문법은 `WHERE`를 지원하지 않는다.
 - **잠금 순서**: ⓪ 작업 선점·멱등성 확인(`idempotency_keys` INSERT, 아웃박스 행·`import_batches` 행의 `claim_token` 확인) → ① `users` → ② `financial_profiles` → ③ `transactions` → ④ 그 밖의 테이블. 트랜잭션별 순서는 SPEC §3.0 표가 기준이다. 순서를 거꾸로 하면 교착 상태가 생긴다. ⓪에서 이미 처리됐거나 선점을 잃었으면 ①로 가기 전에 롤백한다.
+  - (PX, 2026-12-09 X0 반영, 미구현) 역할 변경·최초 관리자 지정은 ⓪ 앞에 역할 advisory 잠금 단계를 둔다. advisory 키 목록은 AGENTS §2가 기준이다.
 ## 1. `users` (회원 및 인증)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -22,6 +24,7 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 가입 일시 |
 
 - **인덱스:** `uq_users_email_lower`: `UNIQUE (lower(email))` — 대소문자만 다른 이메일 중복 가입 방지
+- (PX, 2026-12-09 X0 반영, 미구현) V7에서 `token_version`·`email_verified_at`을 추가할 예정이다(§12.1). `role` 컬럼과 `ck_users_role`은 V1에 이미 있어 바꾸지 않는다. 회원가입은 계속 `ROLE_USER`만 넣는다.
 ## 2. `financial_profiles` (자산·급여 설정, 사용자와 1:1)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -39,6 +42,7 @@
 - **제약조건:**
   - `ck_fp_pay_cycle_fields`: `CHECK ((pay_cycle = 'MONTHLY' AND payday IS NOT NULL AND pay_anchor_date IS NULL) OR (pay_cycle = 'BIWEEKLY' AND payday IS NULL AND pay_anchor_date IS NOT NULL))` — 주기에 맞는 필드만 채운다.
 - 환산 월급(`MONTHLY`: `pay_amount`, `BIWEEKLY`: `pay_amount × 26 ÷ 12` 버림)은 계산값이라 저장하지 않는다(SPEC §3.D).
+- (PX, 2026-12-09 X0 반영, 미구현) V12·V13에서 `pay_cycle` 값과 `ck_fp_pay_cycle_fields`를 다시 쓰고 `work_days`·`expected_monthly_income`을 추가할 예정이다(§12.6·§12.7). 구현 전까지 위 정의가 유효하다.
 - `version`: 두 탭에서 동시에 급여를 수정할 때 나중 요청이 앞 요청을 모르고 덮어쓰는 문제를 막는다.
 ## 3. `import_batches` (CSV 업로드 단위)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
@@ -377,6 +381,7 @@ users 1 ─ N idempotency_keys
 users 1 ─ N monthly_pattern_snapshots
 outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 ```
+- (PX 예정, 미구현) `users 1 ─ N account_tokens`(CASCADE), `users 0..1 ─ N admin_audit_logs·notices·maintenance_windows`(작성자·행위자, SET NULL), `service_mode`(단일 행).
 ## 11. 문서 간 합의 사항
 - 급여 정보는 `users`가 아니라 `financial_profiles`에 저장한다. 저장 컬럼은 `pay_cycle`, `pay_amount`, `payday`, `pay_anchor_date`이며, **환산 월급(`monthly_income`)은 저장하지 않는 계산값**이다. (SPEC §3.D)
 - 알림 테이블 이름은 `alerts`다. (SPEC §3.C, §3.F, §5)
@@ -384,3 +389,110 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - 스냅샷은 대상 월마다 1건 upsert, 12개월 보관한다. (SPEC §4)
 - `balance_as_of`는 런웨이 시뮬레이션 시작일이자 분석 기준일이다. **`balance_as_of` 이전(당일 포함)의 거래는 `current_balance`에 이미 반영된 것으로 보고**, 시뮬레이션은 그다음 날부터 차감·가산한다. (SPEC §3.0, §3.D)
 - 이 문서는 **DB 테이블, 컬럼, 제약조건, 인덱스, 쿼리 패턴**의 기준이다. 다른 문서의 요약과 다르면 이 문서를 따르고, 정책 자체가 충돌하면 AGENTS.md §0의 절차를 따른다.
+## 12. PX 예정 스키마 V7~V13 (2026-12-09 X0 명세 반영, **SQL 미작성·미적용**)
+> 이 절은 PX 구현 때 만들 마이그레이션의 **명세**다. 실제 SQL 파일은 아직 없고 어떤 DB에도 적용하지 않았다. V1~V6은 수정하지 않는다. 모두 추가형 변경이며, 실패하면 다음 버전에서 고친다(forward fix, Flyway 커뮤니티판 undo 없음).
+> **적용 순서:** 각 버전마다 테스트 DB(`FlywayMigrationTest`) → 수동 DB(`pg_dump -Fc` 백업 후 `-PmanualMigrationApproval=soloproject_manual:<버전>`) → 개발 DB(백업 후 별도 승인). **세 DB 적용은 각각 따로 승인한다**(일괄 승인으로 보지 않는다). DB 대상 보호(`DatabaseGuardMode`)·미승인 마이그레이션 차단·`TestDatabaseGuard`·파괴적 작업 보호는 그대로 둔다(AGENTS §9.4).
+> **코드와 같은 빌드:** 각 마이그레이션은 그 컬럼·값을 처리하는 코드와 같은 커밋에 넣는다. 마이그레이션이 적용된 DB에서는 그 빌드 이상만 기동한다. 특히 V12는 X11 코드, V13은 X12 코드와 함께 나간다(SPEC §10.10).
+> CHECK는 AGENTS §8 규칙대로 NULL에 안전하게 쓰고, 새 CHECK마다 NULL로 잘못된 행을 넣는 통합 테스트를 둔다.
+### 12.1 V7 — `users` 인증 상태 (X1)
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|---|---|---|---|
+| `token_version` | `BIGINT` | `NOT NULL DEFAULT 0, CHECK (token_version >= 0)` | JWT `ver` 클레임과 비교한다. 비밀번호 변경·재설정, 모든 기기 로그아웃, 실제 역할 변경 때만 1 증가(SPEC §10.1). 분석 버전이 아니다 |
+| `email_verified_at` | `TIMESTAMPTZ` | `NULL` | 이메일 인증 완료 시각. NULL = 미인증 |
+- 기존 행: `token_version = 0`, `email_verified_at = NULL`(일괄 인증 없음, R14). `ADD COLUMN ... DEFAULT 0`은 PostgreSQL 16에서 테이블을 다시 쓰지 않는다.
+- 로그인 조회(`findByEmailIgnoringCase`)는 이 두 컬럼을 같은 SELECT로 읽는다.
+### 12.2 V8 — `account_tokens` (X2)
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|---|---|---|---|
+| `id` | `BIGINT` | `PK, IDENTITY` | |
+| `user_id` | `BIGINT` | `NOT NULL, FK(users.id) ON DELETE CASCADE` | |
+| `purpose` | `VARCHAR(30)` | `NOT NULL, CHECK IN ('EMAIL_VERIFICATION','PASSWORD_RESET')` | 토큰 목적 |
+| `token_hash` | `CHAR(64)` | `NOT NULL, UNIQUE, CHECK (token_hash ~ '^[0-9a-f]{64}$')` | 원문 토큰의 SHA-256(소문자 16진). 원문은 저장하지 않는다 |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | 발급 시각(앱 Clock) |
+| `expires_at` | `TIMESTAMPTZ` | `NOT NULL, CHECK (expires_at > created_at)` | 인증 24시간, 재설정 15분 |
+| `used_at` | `TIMESTAMPTZ` | `NULL` | 소비 시각 |
+| `revoked_at` | `TIMESTAMPTZ` | `NULL` | 폐기 시각(재발급·비밀번호 변경 등) |
+- `ck_account_tokens_single_end`: `CHECK (num_nonnulls(used_at, revoked_at) <= 1)` (NULL에 안전).
+- `uq_account_tokens_active`: `UNIQUE (user_id, purpose) WHERE used_at IS NULL AND revoked_at IS NULL` — 사용자·목적당 미소비 토큰 1개. 만료는 시각이라 인덱스로 처리하지 않고 소비 시 조건부 UPDATE로 판정한다.
+- `idx_account_tokens_user_purpose_created`: `(user_id, purpose, created_at DESC)` — 요청 제한의 DB 기준 건수(SPEC §10.3).
+- 발급·소비 쿼리 패턴은 SPEC §10.2. 만료·소비·폐기 후 7일 지난 행은 기존 유지보수 정리 작업에 추가해 지운다(기본 꺼짐 정책 유지, AGENTS §9.4).
+- 발송 결과 컬럼은 두지 않는다(SPEC §10.2, 2026-12-09 Q1 확정. 검토했던 대안 `mail_sent_at`·`mail_failed_at`).
+### 12.3 V9 — `admin_audit_logs` (X7)
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|---|---|---|---|
+| `id` | `BIGINT` | `PK, IDENTITY` | |
+| `actor_user_id` | `BIGINT` | `NULL, FK(users.id) ON DELETE SET NULL` | 행위자. 보호된 명령(최초 지정·비상 해제)은 NULL |
+| `action` | `VARCHAR(40)` | `NOT NULL, CHECK IN (...)` | 아래 목록 |
+| `target_type` | `VARCHAR(30)` | `NOT NULL, CHECK IN ('USER','NOTICE','MAINTENANCE_WINDOW','SERVICE_MODE')` | |
+| `target_id` | `BIGINT` | `NULL` | 대상 id. FK를 두지 않는다(대상이 지워져도 기록 유지) |
+| `detail` | `JSONB` | `NULL` | 바뀐 역할·상태 등 요약. 금액·비밀번호·토큰·이메일 원문·거래 설명 금지 |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | 앱 Clock |
+- `action` 값(V9에서 PX 전체 목록을 한 번에 정의해 V10·V11에서 CHECK를 다시 쓰지 않는다): `BOOTSTRAP_PROMOTE`, `ROLE_GRANT`, `ROLE_REVOKE`, `NOTICE_CREATE`, `NOTICE_UPDATE`, `NOTICE_DELETE`, `NOTICE_PUBLISH`, `NOTICE_UNPUBLISH`, `MAINTENANCE_WINDOW_CREATE`, `MAINTENANCE_WINDOW_UPDATE`, `MAINTENANCE_WINDOW_CANCEL`, `SERVICE_MODE_ON`, `SERVICE_MODE_OFF`, `SERVICE_MODE_EMERGENCY_OFF`.
+- `idx_admin_audit_logs_created`: `(created_at DESC, id DESC)` — 관리자 감사 조회 커서.
+- `users.role`은 V1 그대로다. 역할 변경은 이 테이블 INSERT와 같은 트랜잭션이다.
+### 12.4 V10 — `notices` (X8)
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|---|---|---|---|
+| `id` | `BIGINT` | `PK, IDENTITY` | |
+| `title` | `VARCHAR(100)` | `NOT NULL, CHECK (char_length(title) BETWEEN 1 AND 100)` | 일반 텍스트 |
+| `body` | `TEXT` | `NOT NULL, CHECK (char_length(body) BETWEEN 1 AND 5000)` | 일반 텍스트 |
+| `status` | `VARCHAR(20)` | `NOT NULL, CHECK IN ('DRAFT','PUBLISHED')` | |
+| `pinned` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | 상단 고정 |
+| `publish_starts_at` | `TIMESTAMPTZ` | `NULL` | 노출 시작(포함) |
+| `publish_ends_at` | `TIMESTAMPTZ` | `NULL` | 노출 종료(제외) |
+| `published_at` | `TIMESTAMPTZ` | `NULL` | 가장 최근 게시 동작 시각 |
+| `sort_at` | `TIMESTAMPTZ` | `NULL` | 목록 정렬 키(SPEC §10.6) |
+| `created_by`·`updated_by` | `BIGINT` | `NULL, FK(users.id) ON DELETE SET NULL` | |
+| `created_at`·`updated_at` | `TIMESTAMPTZ` | `NOT NULL` | |
+| `deleted_at` | `TIMESTAMPTZ` | `NULL` | 소프트 삭제 |
+| `version` | `BIGINT` | `NOT NULL DEFAULT 0` | `@Version`·`ETag` |
+- `ck_notices_period`: `CHECK (publish_starts_at IS NULL OR publish_ends_at IS NULL OR publish_ends_at > publish_starts_at)`.
+- `ck_notices_published`: `CHECK (status <> 'PUBLISHED' OR (published_at IS NOT NULL AND sort_at IS NOT NULL))` (`status`는 NOT NULL).
+- `idx_notices_visible`: `(pinned, sort_at DESC, id DESC) WHERE status = 'PUBLISHED' AND deleted_at IS NULL` — 공개 목록·고정 배열, 고정 개수 셈(`pinned = TRUE`)에도 쓴다.
+- 고정 최대 5개(SPEC §10.6 Q5)는 여러 행에 걸친 조건이라 CHECK 제약으로 보장할 수 없다. `AdvisoryLockKeys.NOTICE_PIN` 잠금 안의 애플리케이션 검사로 보장한다.
+### 12.5 V11 — `maintenance_windows`, `service_mode` (X9)
+`maintenance_windows` (점검 안내, 차단과 무관)
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|---|---|---|---|
+| `id` | `BIGINT` | `PK, IDENTITY` | |
+| `title` | `VARCHAR(100)` | `NOT NULL, CHECK (char_length(title) BETWEEN 1 AND 100)` | |
+| `body` | `TEXT` | `NOT NULL, CHECK (char_length(body) BETWEEN 1 AND 2000)` | 일반 텍스트 |
+| `scheduled_start_at`·`scheduled_end_at` | `TIMESTAMPTZ` | `NOT NULL, CHECK (scheduled_end_at > scheduled_start_at)` | 예정 시각 |
+| `status` | `VARCHAR(20)` | `NOT NULL, CHECK IN ('SCHEDULED','CANCELLED')` | |
+| `created_by`·`updated_by` | `BIGINT` | `NULL, FK(users.id) ON DELETE SET NULL` | |
+| `created_at`·`updated_at` | `TIMESTAMPTZ` | `NOT NULL` | |
+| `version` | `BIGINT` | `NOT NULL DEFAULT 0` | `If-Match` |
+- `idx_maintenance_windows_upcoming`: `(scheduled_end_at, id) WHERE status = 'SCHEDULED'` — 공개 조회(진행 중·예정).
+- 본문 길이 2,000자는 2026-12-09 Q6 확정이다. API 검증도 같은 코드 포인트 기준이다(SPEC §10.7). 최대 길이 경계·초과 거부 테스트를 둔다.
+
+`service_mode` (실제 차단, 단일 행)
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|---|---|---|---|
+| `id` | `SMALLINT` | `PK, CHECK (id = 1)` | 행은 하나 |
+| `enabled` | `BOOLEAN` | `NOT NULL` | 점검 모드 |
+| `message` | `VARCHAR(500)` | `NULL` | 점검 안내 문구 |
+| `expected_end_at` | `TIMESTAMPTZ` | `NULL` | `Retry-After` 계산 기준 |
+| `updated_by` | `BIGINT` | `NULL, FK(users.id) ON DELETE SET NULL` | |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | |
+| `version` | `BIGINT` | `NOT NULL DEFAULT 0` | `If-Match` |
+- V11은 행 하나(`id = 1, enabled = false`)를 INSERT한다. 따라서 적용 직후 점검 모드는 꺼져 있다. 행을 지우는 경로는 만들지 않는다.
+- `UNKNOWN`은 저장 값이 아니라 조회 실패 시의 판정 상태다(SPEC §10.7).
+### 12.6 V12 — `financial_profiles` 소득 유형 1차 (X11: `WEEKLY`·`DAILY`·`NONE`)
+- `work_days SMALLINT NULL`, `ck_fp_work_days`: `CHECK (work_days BETWEEN 1 AND 127)` (월 = 1, 화 = 2, 수 = 4, 목 = 8, 금 = 16, 토 = 32, 일 = 64).
+- `ck_fp_pay_cycle`을 지우고 다시 만든다: `CHECK (pay_cycle IN ('MONTHLY','BIWEEKLY','WEEKLY','DAILY','NONE'))`. `VARCHAR(10)`은 그대로(`IRREGULAR` 9자).
+- `ck_fp_pay_cycle_fields`를 지우고 다시 만든다(NULL에 안전하게, `pay_cycle`은 NOT NULL):
+  ```sql
+  CHECK (
+       (pay_cycle = 'MONTHLY'  AND payday IS NOT NULL AND pay_anchor_date IS NULL     AND work_days IS NULL)
+    OR (pay_cycle IN ('BIWEEKLY','WEEKLY') AND payday IS NULL AND pay_anchor_date IS NOT NULL AND work_days IS NULL)
+    OR (pay_cycle = 'DAILY'    AND payday IS NULL     AND pay_anchor_date IS NULL     AND work_days IS NOT NULL)
+    OR (pay_cycle = 'NONE'     AND payday IS NULL     AND pay_anchor_date IS NULL     AND work_days IS NULL AND pay_amount = 0))
+  ```
+  (명세용 식이며 마이그레이션 파일이 아니다. `pay_amount`는 NOT NULL이라 `= 0` 비교가 NULL이 되지 않는다.)
+- 기존 행: 모두 `MONTHLY`·`BIWEEKLY`이고 `work_days`는 NULL이라 새 CHECK를 만족한다. 데이터 이동·자동 변환이 없다(`MONTHLY` 0원 행 유지, S1). CHECK를 다시 만드는 동안 짧은 배타 잠금이 걸린다(소규모라 허용).
+### 12.7 V13 — `financial_profiles` 소득 유형 2차 (X12: `IRREGULAR`)
+- `expected_monthly_income BIGINT NULL`, `ck_fp_expected_monthly_income`: `CHECK (expected_monthly_income BETWEEN 0 AND 999999999999)`. NULL = 미입력, 0 = 예상 소득 0원 명시(SPEC §10.9).
+- `ck_fp_pay_cycle`: `IN (..., 'IRREGULAR')` 추가.
+- `ck_fp_pay_cycle_fields`: V12 식에 `OR (pay_cycle = 'IRREGULAR' AND payday IS NULL AND pay_anchor_date IS NULL AND work_days IS NULL AND pay_amount = 0)`을 더한다.
+- `ck_fp_expected_only_irregular`: `CHECK (pay_cycle = 'IRREGULAR' OR expected_monthly_income IS NULL)`.
+- 기존 행: `expected_monthly_income = NULL`이라 모두 만족한다.

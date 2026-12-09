@@ -18,6 +18,7 @@
 ### 1.1 주소와 형식
 - 외부 API 기본 경로: `/api/v1`. 내부 Analytics API: `/internal/v1`(§7).
 - 사용자 데이터는 **`/api/v1/me/...`** 경로로만 접근한다. 경로·쿼리·본문에 `userId`를 받지 않는다(AGENTS.md §5).
+  - **예외 (PX X7, 2026-12-09 X0 반영, 미구현):** 관리자 API(`/api/v1/admin/**`, §9.3)는 대상 리소스 id로 `userId`를 경로에 받는다(`PUT /api/v1/admin/users/{userId}/role`). 이 값은 **행위자가 아니라 대상**이며, 행위자는 항상 인증 주체(JWT)다. 관리자 API로 다른 사용자의 금융 데이터를 조회·수정하지 않는다(SPEC §10.1).
 - 요청·응답 본문: `application/json; charset=UTF-8`. 파일 업로드만 `multipart/form-data`.
 - 모든 응답에 `X-Request-Id` 헤더를 준다. 요청에 있으면 그 값을 쓰고, 없으면 서버가 만든다. 에러 응답의 `traceId`와 같은 값이다.
 ### 1.2 값 표현
@@ -54,11 +55,12 @@
 | `If-Match` | 요청 | 낙관적 락. 조회 때 받은 `ETag` 값을 큰따옴표까지 그대로 보낸다(예: `"3"`). Swagger 문서에는 고정 예시를 두지 않는다(2026-12-03, 예시 값이 입력 칸에 미리 채워져 실제 버전과 다른 값이 전송되던 문제) |
 | `ETag` | 응답 | 리소스 버전. 형식 `"<version>"` (예: `"3"`) |
 | `X-Request-Id` | 요청·응답 | 요청 추적 |
+| `Retry-After` | 응답 | (PX, 미구현) `429 TOO_MANY_REQUESTS`·`503 SERVICE_MAINTENANCE`·`503 SERVICE_STATUS_UNAVAILABLE`·`503 RESOURCE_BUSY`에서 다시 시도할 때까지의 초(정수). 계산 규칙은 SPEC §10.3·§10.7·§10.8. 기존 `503 ANALYSIS_IN_PROGRESS`에는 주지 않는다 |
 ### 1.4 CORS (Vue 프론트엔드)
 - 허용 출처: 환경 변수 `APP_CORS_ALLOWED_ORIGINS` (개발 기본값 `http://localhost:5173`). `*`은 쓰지 않는다.
 - 허용 메서드: `GET, POST, PUT, PATCH, DELETE, OPTIONS`
 - 허용 요청 헤더: `Authorization, Content-Type, Idempotency-Key, If-Match, X-Request-Id`
-- 노출 응답 헤더: `ETag, X-Request-Id, Location`
+- 노출 응답 헤더: `ETag, X-Request-Id, Location` (PX 구현 때 `Retry-After` 추가)
 - 쿠키를 쓰지 않으므로 `allowCredentials = false`.
 ### 1.5 에러 응답
 모든 에러는 AGENTS.md §7의 형식이다. 코드는 SPEC §6 표에 있는 것만 쓴다.
@@ -87,7 +89,7 @@
   | 범위 | 입력값이 허용 범위를 벗어났습니다. | 금액 최솟값 미만·최댓값 초과·Long 범위 밖 정수, 길이·바이트 한도, 미래 날짜, `limit` 1~100 밖 |
   | 필수 | 필수 입력값이 누락되었습니다. 다시 입력해 주세요. | 필수 필드 생략·null·빈 문자열·공백만 |
   | 지원하지 않는 필드 | 지원하지 않는 입력 항목입니다. | 시뮬레이션·거래 수정의 알 수 없는 필드, 회원가입·로그인·프로필·수동 거래 등록·분류 확정 본문의 알 수 없는 필드(아래 F7) |
-  | 지원하지 않는 값 | 지원하지 않는 입력값입니다. | `payCycle: "WEEKLY"`, 목록 밖 카테고리, 주기에 맞지 않는 필드 값 |
+  | 지원하지 않는 값 | 지원하지 않는 입력값입니다. | `payCycle: "YEARLY"`, 목록 밖 카테고리, 주기에 맞지 않는 필드 값 (2026-12-09 X0: 예시를 `WEEKLY`에서 바꿨다. `WEEKLY`는 PX X11에서 지원 값이 된다. 현재 코드는 `MONTHLY`·`BIWEEKLY` 외의 값을 모두 같은 유형으로 거부한다) |
   | 서로 다른 유형이 함께 | 입력값을 확인해 주세요. | |
   | 분류할 수 없음 | 입력값이 올바르지 않습니다. (기존 일반 문구) | |
   - 이미 승인된 고유 문구는 유지한다: 업로드 입력 오류(§4.1 표, 이 경우 `errors[].message`는 같은 고유 문구), `Idempotency-Key`·`If-Match` 헤더 오류(최상위 기존 문구, `errors[].message` 없음), 인증·업무 오류(`INVALID_CREDENTIALS` 등, `errors` 없음).
@@ -105,7 +107,7 @@
   | 버전(ETag) 불일치·동시 최초 생성·낙관적 락 충돌(수정) | 409 `CONCURRENT_MODIFICATION` | 최신 데이터와 일치하지 않아 수정할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요. |
   | 거래 삭제의 `If-Match` 불일치 | 409 `CONCURRENT_MODIFICATION` | 최신 데이터와 일치하지 않아 삭제할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요. |
   | CSV 거래 수정·삭제 | 409 `TRANSACTION_NOT_EDITABLE` | 파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다. |
-  | `payCycle` 지원하지 않는 값(프로필·런웨이 시뮬레이션) | 400 `INVALID_REQUEST` | `errors[].message` 급여 주기는 매월 지급 또는 2주마다 지급 중 하나를 선택해 주세요. |
+  | `payCycle` 지원하지 않는 값(프로필·런웨이 시뮬레이션) | 400 `INVALID_REQUEST` | `errors[].message` 급여 주기는 매월 지급 또는 2주마다 지급 중 하나를 선택해 주세요. (PX X11·X12에서 선택지 안내만 새 유형에 맞게 바꾼다. `code`·`field`·`reason`은 그대로, §9.5) |
   | 급여 주기 조합 | 400 `INVALID_REQUEST` | `errors[].message` 예: 급여 주기가 매월 지급이면 급여일을 입력해 주세요. / 급여를 2주마다 받는 경우 급여일을 비워 주세요. (2026-12-08 F14 문구 변경, 요청값·enum은 `MONTHLY`·`BIWEEKLY` 그대로) |
   | 금액·날짜 형식 | 400 `INVALID_REQUEST` | `errors[].message` 끝의 예시를 괄호로: "… 숫자만 입력해 주세요. (예: 3200000)", "… YYYY-MM-DD 형식의 날짜로 입력해 주세요. (예: 2026-12-03)" |
   | 소득 시뮬레이션 금액 필드 표시명 | 400 `INVALID_REQUEST` | "변경 후 월 소득" → "변경할 월 소득" |
@@ -146,7 +148,9 @@
 ### 2.1 방식
 - **JWT Access 토큰만** 쓴다. 서명 `HS256`, 비밀키는 환경 변수 `APP_JWT_SECRET`(32바이트 이상).
 - 유효 기간 **60분**. 클레임: `sub`(사용자 ID), `iat`, `exp`. 이메일 등 개인정보는 넣지 않는다.
+  - **(PX X1, 2026-12-09 X0 반영, 미구현)** 클레임 `ver`(정수, 발급 시점의 `users.token_version`)를 추가한다. 역할·이메일·인증 상태는 토큰에 넣지 않는다.
 - 서버는 토큰을 저장하지 않는다(stateless).
+  - **(PX X1, 미구현)** 토큰은 계속 저장하지 않지만, 서버는 인증할 때마다 `users` 행을 1회 읽어 사용자 존재·`ver` 일치·역할·이메일 인증 상태를 확인한다. `ver`가 없거나 다르면 `401`. 인증 조회 중 DB 오류는 `500`이며 클라이언트는 이때 토큰을 버리지 않는다(SPEC §10.1).
 - 비밀번호는 BCrypt(cost 10)로 저장한다.
 ### 2.2 Vue에서의 토큰 보관
 - 토큰은 **메모리(Pinia store)에 두고 `sessionStorage`에 복사**한다. 새로고침해도 유지되고, 탭을 닫으면 지워진다.
@@ -155,6 +159,7 @@
 - XSS로 토큰이 탈취될 수 있으므로: 사용자 데이터(거래 설명 등)를 `v-html`로 출력하지 않는다. 배포 시 `Content-Security-Policy` 헤더를 둔다.
 ### 2.3 Access 토큰만 쓸 때의 한계 (README에 명시)
 - 로그아웃은 클라이언트가 토큰을 버리는 것이다. 이미 발급된 토큰은 만료(최대 60분)까지 서버가 막을 수 없다.
+  - **(PX X1 이후, 미구현)** 개별 토큰 하나만 서버에서 막는 기능은 여전히 없다. 대신 모든 기기 로그아웃·비밀번호 변경·재설정·역할 변경 때 `token_version`이 올라 그 사용자의 기존 토큰이 **모두** 다음 요청부터 401이 된다. 이미 인증을 통과해 처리 중인 요청은 끝까지 처리된다(SPEC §10.1).
 - 60분이 지나면 작업 중이라도 다시 로그인해야 한다.
 - 확장할 때는 Refresh 토큰(재발급 시 교체)과 `refresh_tokens` 테이블을 추가한다.
 ### 2.4 엔드포인트
@@ -191,6 +196,7 @@
 ```json
 {"userId":1,"email":"demo@example.com","createdAt":"2026-11-24T15:31:00+09:00"}
 ```
+- **(PX X1, 미구현)** 응답에 `role`(`"ROLE_USER"`·`"ROLE_ADMIN"`)과 `emailVerified`(boolean)를 추가한다(추가형). 계정 관련 PX API는 §9.2.
 ## 3. 재무 프로필
 #### `GET /api/v1/me/financial-profile`
 - `200 OK`, `ETag: "3"`
@@ -209,6 +215,7 @@
 }
 ```
 - `monthlyIncome`은 저장값이 아니라 환산 월급 계산값이다(SPEC §3.D).
+- **(PX X11·X12, 미구현)** `payCycle`에 `WEEKLY`·`DAILY`·`NONE`(X11)·`IRREGULAR`(X12)을 추가하고, 필드 `workDays`(X11)·`expectedMonthlyIncome`(X12)을 요청·응답에 추가한다(응답은 값이 없어도 `null`로 항상 포함). 필드 조합·환산식은 SPEC §10.9, 상세는 §9.5.
 - `staleBalance`: `balanceAsOf`가 오늘보다 35일 넘게 지났으면 `true` (SPEC §3.0).
 - 프로필이 아직 없으면 `404 RESOURCE_NOT_FOUND`(프로필 리소스 자체가 없음). Vue는 이때 프로필 입력 화면을 보여준다.
 #### `PUT /api/v1/me/financial-profile` — 생성 또는 전체 교체
@@ -664,6 +671,7 @@
 - 예시 값은 §3 프로필(잔액 5,000,000원, 2주 급여)의 DATASET.md §7 값이다. `monthlyBalances`는 60개 중 첫 달만 적었다. 이 값은 P6 정확 누적 규칙의 실제 실행 결과가 아니며 D1 재현은 G5 전이라 미검증이다.
 - 같은 프로필에서 잔액만 300,000원이면 `status = "CASH_SHORTAGE"`, `shortageDate = "2019-10-02"`, `recoveryDate = "2019-10-11"`, `minBalance = -1592747`이 된다(DATASET.md §7, 같은 이유로 미검증).
 - 오류는 §5.0 표와 같다. 예측 이후 프로필이 바뀌었으면 `409 DATA_CHANGED`.
+- **(PX X12, 미구현)** 응답에 `incomeBasis`(항상 `"CONFIRMED"`), `expectedMonthlyIncome`, `expectedNetCashflow`를 추가한다(추가형, §9.5). 상태·날짜·잔액은 확정 소득만으로 계산한다.
 ### 5.3 `POST /api/v1/me/runway/simulations` — 가정값으로 런웨이 계산 (저장 안 함)
 - 프로필 값 중 바꿔 보고 싶은 것만 보낸다. 보내지 않은 필드는 저장된 프로필 값을 쓴다. 상태를 바꾸지 않으므로 `Idempotency-Key`가 필요 없다.
 ```json
@@ -694,6 +702,7 @@
 - 알 수 없는 필드 거부는 이 요청 DTO 범위에서만 엄격하게 한다. 전역 Jackson 설정은 바꾸지 않는다. 생략과 명시적 `null`을 구분해서 읽는다.
 - 가정값은 저장하지 않는다. 프로필·원장·분석 버전·이벤트·스냅샷·알림이 바뀌지 않는다.
 - 오류는 §5.0 표에 위 `400`을 더한 것이다.
+- **(PX X11·X12, 미구현)** 새 `payCycle` 값과 `workDays`(X11), `expectedMonthlyIncome`(X12, `IRREGULAR`만)을 받는다. 조합 규칙은 프로필과 같다(§9.5).
 ### 5.4 `POST /api/v1/me/income-simulations` — 소득 증가·유지·감소·중단 시뮬레이션 (저장 안 함)
 - **계약 변경 (2026-12-03 P6-7d 개선 WU-C, 결정 D8·D9, 사용자 승인)**: 이전 `POST /api/v1/me/salary-simulations`(급여 인상 전용, 현재 이하면 `400 INVALID_INCOME_INCREASE`)를 이 API로 **교체·제거**했다. 외부 소비자가 없고 P7 착수 전에 의도적으로 한 계약 개선이며 하위 호환 변경이 아니다. `INVALID_INCOME_INCREASE`는 오류 코드 목록에서 삭제했다. P6-7d 수동 검증 기록(`docs/manual-test/p6/README.md`)은 당시 계약의 증거로 그대로 둔다. 설계 `docs/design/P6-7D_IMPROVEMENTS.md` §4.
 ```json
@@ -746,6 +755,7 @@
 ```
 - 오류는 §5.0 표(`422 PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, `503 ANALYSIS_IN_PROGRESS`, `409 DATA_CHANGED`, `500`)에 위 `400`을 더한 것이다. 조회 1건당 예측 1회(Analytics HTTP 중복 없음), 저장·이벤트·버전 변경 없음.
 
+- **(PX X12, 미구현)** 선택 필드 `payCycle`·`payday`·`payAnchorDate`·`workDays`를 추가한다(추가형). 생략하면 지금처럼 현재 유형·일정을 쓴다. 규칙은 SPEC §10.9 "소득 유형 전환 시뮬레이션", 상세는 §9.5. 위 "그 밖의 필드는 400" 규칙은 X12부터 이 네 필드를 허용 목록에 넣는 것으로 바뀐다.
 ## 6. 알림
 #### `GET /api/v1/me/alerts`
 - 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. 쿼리 `unreadOnly`(기본 `false`, `true`/`false` 외의 값은 `400 INVALID_REQUEST`).
@@ -756,6 +766,7 @@
   - `ANOMALY_DETECTED`: `이상 지출이 감지되었습니다: {카테고리} {금액}원` (금액은 천 단위 쉼표)
   - `DAILY_BUDGET_EXCEEDED`: `일일 예산을 초과했습니다: {날짜} 지출 {spent}원, 예산 {budget}원`
   - 255자를 넘으면 잘린다(코드 포인트 기준). 클라이언트는 `message`로 분기하지 않는다(§1.5).
+- **(PX X12, 미구현)** `DAILY_BUDGET_EXCEEDED` payload에 `budgetBasis`(`"CONFIRMED"`·`"EXPECTED_INCOME"`, 저장 키 `budget_basis`)를 추가한다. 이 키가 없는 기존 알림은 `"CONFIRMED"`로 응답한다(SPEC §10.9).
 - **`payload`** (저장된 snake_case 키를 공개 이름으로 바꾼다)
   | `alertType` | 공개 `payload` | 저장 키 | 타입 |
   |---|---|---|---|
@@ -912,3 +923,67 @@
   - Python: Pydantic 모델(`extra="forbid"`)로 §7 예시 JSON을 그대로 파싱하는 pytest를 둔다.
   - Java: `AnalyticsClient` 테스트에서 WireMock이 §7 예시 응답을 돌려주게 하고, 내부 DTO로 파싱되는지 확인한다. 요청 본문이 snake_case인지 검사한다.
 - 이 문서의 JSON 예시를 바꾸면 위 테스트의 fixture도 함께 바꾼다.
+## 9. PX 추가 API (2026-12-09 X0 명세 반영, **미구현**)
+> 이 절의 엔드포인트는 아직 구현되지 않았다. 정책은 SPEC §10, DB는 SCHEMA §12가 기준이다. 모든 새 요청 DTO는 알 수 없는 필드를 거부하는 엄격 DTO(§1.5 F7 방식)로 등록한다. 오류는 SPEC §6 코드만 쓴다. 이메일·토큰·비밀번호는 로그와 오류 메시지에 남기지 않는다. 표의 "점검"은 실제 점검 모드(`ON`·`UNKNOWN`)에서 허용(○)·차단(×)이다(SPEC §10.7). "인증 메일"은 X6 이후 이메일 미인증 사용자 허용 여부다.
+### 9.1 공통
+- 인증: 기존 JWT + `ver` 클레임(§2.1). 응답 구분 401 → 점검 503 → 403 → 404는 SPEC §10.1.
+- 새 오류 응답: `403 FORBIDDEN`, `403 EMAIL_NOT_VERIFIED`, `429 TOO_MANY_REQUESTS`(`Retry-After`), `503 SERVICE_MAINTENANCE`(조건부 `Retry-After`), `503 SERVICE_STATUS_UNAVAILABLE`(`Retry-After: 30`), `503 RESOURCE_BUSY`(`Retry-After: 5`), `400 INVALID_TOKEN`, `400 CURRENT_PASSWORD_MISMATCH`, `400 TARGET_EMAIL_NOT_VERIFIED`, `409 LAST_ADMIN_REQUIRED`, `409 NOTICE_PIN_LIMIT_EXCEEDED` (2026-12-09 Q1~Q8·U1 확정, SPEC §6). 본문은 기존 공통 형식이고 `errors`는 입력 검증 실패에만 있다.
+- 목록은 §1.6 커서 방식(`limit` 1~100, 기본 50).
+- 요청 제한(U1·Q2 확정): 엔드포인트 전체 한도는 로그인 1분 120회, 재설정 요청 1시간 120회, 재설정 확인 1분 120회, 인증 확인 1분 120회, 인증 메일 재요청 1분 60회, 비밀번호 변경 1분 60회이고 IP·이메일·사용자 한도와 함께 항상 적용한다. 검사 순서·창·`Retry-After`·포화 처리는 SPEC §10.3. 문자열 길이는 유니코드 코드 포인트 수로 센다(SPEC §10.7).
+- 관리자 쓰기 요청 중 수정 대상에 `version`이 있는 것(공지·점검 일정·점검 모드)은 `If-Match` 필수(없으면 `400`, 다르면 `409 CONCURRENT_MODIFICATION`)이고 응답에 새 `ETag`를 준다.
+### 9.2 계정 (X1·X3~X5)
+| 메서드·경로 | 인증 | 요청 → 응답 | 주요 오류 | 점검 | 인증 메일 |
+|---|---|---|---|---|---|
+| `POST /api/v1/auth/signup` (기존) | 없음 | 그대로. 커밋 후 인증 메일 발송(X5) | 그대로 | × | — |
+| `POST /api/v1/auth/login` (기존) | 없음 | 그대로. 토큰에 `ver`(X1) | + `429`(전체·IP·이메일 실패) | ○ | ○ |
+| `GET /api/v1/me` (기존) | 필요 | + `role`, `emailVerified`(X1) | `401` | ○ | ○ |
+| `POST /api/v1/me/logout-all` (X1) | 필요 | 본문 없음 → `204` | `401`, `503 RESOURCE_BUSY` | ○ | ○ |
+| `PUT /api/v1/me/password` (X3) | 필요 | `{"currentPassword","newPassword"}` → `204`(현재 토큰도 무효) | `400 CURRENT_PASSWORD_MISMATCH`, `400 INVALID_REQUEST`(형식·같은 비밀번호), `409 CONCURRENT_MODIFICATION`, `429`, `503 RESOURCE_BUSY` | ○ | ○ |
+| `POST /api/v1/auth/password-reset/request` (X4) | 없음 | `{"email"}` → 항상 `202` + 같은 본문 `{"message":"입력한 이메일로 안내를 보냈습니다. 메일이 오지 않으면 잠시 후 다시 요청해 주세요."}` (계정 한도 초과도 `202`) | `400`(이메일 형식만), `429`(전체·IP) | ○ | — |
+| `POST /api/v1/auth/password-reset/confirm` (X4) | 없음 | `{"token","newPassword"}` → `204` | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`, `503 RESOURCE_BUSY` | ○ | — |
+| `POST /api/v1/auth/email-verification/request` (X5) | 필요 | 본문 없음 → 미인증이면 `202`, 이미 인증이면 `204` | `429`, `503 RESOURCE_BUSY` | ○ | ○ |
+| `POST /api/v1/auth/email-verification/confirm` (X5) | 없음 | `{"token"}` → `204` | `400 INVALID_TOKEN`, `429`, `503 RESOURCE_BUSY` | ○ | — |
+- 재설정 요청의 `202` 문구는 메일 발송을 보장하지 않는다(SPEC §10.2 Q1: 메일 실패에도 응답 유지, 자동 재발송 없음, 재요청은 이전 토큰 폐기 후 새 발급이며 요청 제한 그대로). 문구는 `message`라 바뀔 수 있다.
+- 재설정·인증 링크는 `{app.frontend.base-url}/password-reset#token=…`, `{…}/email-verification#token=…`이고 프론트엔드가 프래그먼트의 토큰을 본문으로 POST한다. 해당 화면은 `Referrer-Policy: no-referrer`를 둔다(P7).
+- `newPassword` 규칙은 회원가입 비밀번호(§2.4)와 같다.
+### 9.3 관리자 (X7, 모두 `ROLE_ADMIN` 필요, 아니면 `403 FORBIDDEN`)
+| 메서드·경로 | 요청 → 응답 | 주요 오류 |
+|---|---|---|
+| `PUT /api/v1/admin/users/{userId}/role` | `{"role":"ROLE_ADMIN"\|"ROLE_USER"}` → `200 {"userId","role","changed":true\|false}` (같은 역할이면 `changed:false`, 변화 없음) | `404`(대상 없음), `400 TARGET_EMAIL_NOT_VERIFIED`(승격 대상 미인증, Q7), `409 LAST_ADMIN_REQUIRED`, `403`(잠금 후 재확인에서 행위자 권한 없음), `503 RESOURCE_BUSY` |
+| `GET /api/v1/admin/admins` | → `200 {"items":[{"userId","email","grantedAt"}]}` (관리자만, 페이지 없음) | |
+| `GET /api/v1/admin/audit-logs` | 커서 → `{"items":[{"id","actorUserId","action","targetType","targetId","detail","createdAt"}],"nextCursor","hasNext"}`, 정렬 `(createdAt, id)` 내림차순 | `400`(커서) |
+| `GET /api/v1/admin/ops/summary` | → `200 {"userCount","outboxStatusCounts":{"PENDING":0,"PROCESSING":0,"PUBLISHED":0,"DEAD":0},"deadCount","importStatusCounts":{"PENDING":0,"PROCESSING":0,"COMPLETED":0,"FAILED":0},"serviceMode":"ON"\|"OFF"\|"UNKNOWN"}` | |
+- 관리자 API도 점검 중 허용이며, 인증·권한 확인은 건너뛰지 않는다.
+- `grantedAt`은 마지막 `ROLE_GRANT`·`BOOTSTRAP_PROMOTE` 감사 기록 시각이다(감사 기록이 없으면 `null`).
+- 관리자용 사용자 검색·목록 API, 다른 사용자의 금융 데이터 API는 없다(D15, SPEC §10.5).
+### 9.4 공지·점검 (X8·X9)
+| 메서드·경로 | 인증 | 요청 → 응답 |
+|---|---|---|
+| `GET /api/v1/notices` | 없음 | 커서 → `{"pinned":[…],"items":[…],"nextCursor","hasNext"}`. `pinned`는 첫 페이지(커서 없음)에만 있고 그 밖 페이지는 `[]` |
+| `GET /api/v1/notices/{id}` | 없음 | `{"id","title","body","pinned","publishedAt","publishStartsAt","publishEndsAt","updatedAt"}`. 노출 조건 밖이면 `404` |
+| `GET /api/v1/admin/notices` | 관리자 | 초안·게시·기간 밖 공지를 모두 포함한 커서 목록(소프트 삭제된 공지는 제외) |
+| `POST /api/v1/admin/notices` | 관리자 | `{"title","body","pinned","publishStartsAt","publishEndsAt"}` → `201`, 상태 `DRAFT`, `ETag` |
+| `GET·PUT·DELETE /api/v1/admin/notices/{id}` | 관리자 | PUT은 위 필드 전체 교체, DELETE는 소프트 삭제 `204`. PUT·DELETE `If-Match` 필수 |
+| `POST /api/v1/admin/notices/{id}/publish`·`/unpublish` | 관리자 | `If-Match` 필수 → `200` + 새 `ETag`. 고정 공지 게시로 게시 중 고정이 6개가 되면 `409 NOTICE_PIN_LIMIT_EXCEEDED` |
+| `GET /api/v1/maintenance` | 없음 | `{"current":[…],"upcoming":[…]}` (`SCHEDULED`이고 아직 끝나지 않은 점검 안내, 차단과 무관) |
+| `GET·POST /api/v1/admin/maintenance-windows`, `GET·PUT /api/v1/admin/maintenance-windows/{id}`, `POST …/{id}/cancel` | 관리자 | 등록·수정(`If-Match`)·취소. 시작·종료 예정 시각은 종료 > 시작 |
+| `GET /api/v1/service-status` | 없음 | `200 {"mode":"ON"\|"OFF"\|"UNKNOWN","message","expectedEndAt","checkedAt"}`. 조회 실패도 `200`에 `UNKNOWN`으로 구분. `checkedAt`은 마지막 정상 조회 시각(없으면 `null`). 캐시 3초, 정상값 최대 30초 사용(SPEC §10.7 Q4) |
+| `GET /api/v1/admin/service-mode` | 관리자 | `{"enabled","message","expectedEndAt","updatedAt"}` + `ETag` |
+| `PUT /api/v1/admin/service-mode` | 관리자 | `{"enabled","message","expectedEndAt"}`, `If-Match` 필수 → `200` + 새 `ETag` |
+- 공지 커서는 `(sortAt, id)` 내림차순이며 스냅샷 일관성을 보장하지 않는다(SPEC §10.6). 클라이언트는 `id`로 중복을 지운다.
+- 고정 최대 5개(Q5 확정): 셈 대상은 삭제되지 않은 `PUBLISHED` 고정 공지(게시 기간 무관, `DRAFT` 제외). `PUBLISHED` 공지를 고정으로 PUT하거나 고정 공지를 publish해 6개가 되면 `409 NOTICE_PIN_LIMIT_EXCEEDED`(변경 없음). 기존 고정은 자동 해제하지 않는다.
+- 점검 안내 제목 1~100자·본문 1~2,000자(Q6 확정), 넘으면 `400 INVALID_REQUEST`.
+- 점검 중(`ON`·`UNKNOWN`)에도 `GET /api/v1/categories`(§4.5, 인증 불필요, 표준 카테고리 읽기 전용)는 허용한다(Q8 확정).
+- 공지·점검 문구는 일반 텍스트이고 프론트엔드에서 `v-html`로 출력하지 않는다.
+### 9.5 소득 유형 필드 (X11·X12)
+| 필드 (외부) | 저장 컬럼 | 타입 | 규칙 |
+|---|---|---|---|
+| `payCycle` | `pay_cycle` | enum | `MONTHLY`·`BIWEEKLY`·`WEEKLY`·`DAILY`·`NONE`(X11)·`IRREGULAR`(X12) |
+| `workDays` | `work_days` | 문자열 배열 | `DAILY`만 필수. `"MON"`~`"SUN"`, 1~7개, 중복·빈 배열 `400`. 응답은 월→일 순서. 다른 유형에서 null이 아닌 값 `400` |
+| `expectedMonthlyIncome` | `expected_monthly_income` | 정수(원) 또는 null | `IRREGULAR`만 선택 입력, 0 ~ 999,999,999,999. null = 미입력, 0 = 0원 명시. 다른 유형에서 null이 아닌 값 `400` |
+| `budgetBasis` (알림 payload) | `budget_basis` | enum | `CONFIRMED`·`EXPECTED_INCOME`, 없으면 `CONFIRMED` |
+| `incomeBasis` (§5.2) | — | enum | 항상 `CONFIRMED` |
+| `expectedNetCashflow` (§5.2) | — | 정수(원) 또는 null | 예상 월평균 − 장기 월 지출, 예상값이 null이면 null |
+- 유형별 필수·NULL 필드, `payAmount = 0` 조건, 환산식·역산식은 SPEC §10.9 표가 기준이다. `MONTHLY`·`BIWEEKLY` 요청·응답·오류는 바뀌지 않는다.
+- 소득 시뮬레이션(§5.4) 추가 필드의 오류: 현재 유형이 `NONE`·`IRREGULAR`인데 `requestedMonthlyIncome > 0`이고 `payCycle`이 없으면 `400`(`field = payCycle`), 대상 `NONE`인데 `requestedMonthlyIncome > 0`이면 `400`(`field = requestedMonthlyIncome`).
+- 새 이름 매핑(§8.1에 구현 때 추가): `work_days` ↔ `workDays`, `expected_monthly_income` ↔ `expectedMonthlyIncome`, `budget_basis` ↔ `budgetBasis`, `email_verified_at` → `emailVerified`(boolean으로 변환), `token_version` → JWT `ver`.
