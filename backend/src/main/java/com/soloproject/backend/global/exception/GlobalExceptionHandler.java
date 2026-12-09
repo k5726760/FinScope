@@ -4,12 +4,15 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -23,8 +26,11 @@ import com.soloproject.backend.global.error.ApiException;
 import com.soloproject.backend.global.error.ErrorCode;
 import com.soloproject.backend.global.error.ErrorResponse;
 import com.soloproject.backend.global.error.ErrorResponseFactory;
+import com.soloproject.backend.global.error.InputErrorKind;
+import com.soloproject.backend.global.error.InputErrorMessages;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
 
 /**
  * 모든 예외를 공통 오류 형식으로 바꾼다 (AGENTS §7).
@@ -53,25 +59,45 @@ public class GlobalExceptionHandler {
         return respond(HttpStatus.CONFLICT, factory.create(ErrorCode.CONCURRENT_MODIFICATION, request));
     }
 
-    /** @Valid 요청 본문 검증 실패 → 400, 필드별 오류 포함 */
+    /**
+     * @Valid 요청 본문 검증 실패 → 400, 필드별 오류 포함. reason은 기존 어노테이션 문구 그대로이고, 유형·사용자용 설명은 실제 제약
+     * 종류와 속성으로 정한다(2026-12-03 P6-7d 개선 WU-A).
+     */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e, HttpServletRequest request) {
+        Class<?> owner = e.getBindingResult().getTarget() == null ? null : e.getBindingResult().getTarget().getClass();
         List<ErrorResponse.FieldErrorDetail> errors = e.getBindingResult().getFieldErrors().stream()
-                .map(err -> new ErrorResponse.FieldErrorDetail(err.getField(), err.getDefaultMessage()))
+                .map(err -> InputErrorClassifier.fromViolation(owner, err.getField(), violation(err), err.getDefaultMessage()))
                 .toList();
         return invalid(request, errors);
     }
 
-    /** 경로·쿼리 파라미터 제약 검증 실패 → 400 */
+    /** 경로·쿼리 파라미터 제약 검증 실패 → 400 (제약 종류·속성으로 분류) */
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<ErrorResponse> handleMethodValidation(HandlerMethodValidationException e,
                                                                 HttpServletRequest request) {
         List<ErrorResponse.FieldErrorDetail> errors = e.getParameterValidationResults().stream()
                 .flatMap(r -> r.getResolvableErrors().stream()
-                        .map(err -> new ErrorResponse.FieldErrorDetail(
-                                r.getMethodParameter().getParameterName(), err.getDefaultMessage())))
+                        .map(err -> InputErrorClassifier.fromViolation(r.getMethodParameter().getContainingClass(),
+                                r.getMethodParameter().getParameterName(), violation(r, err), err.getDefaultMessage())))
                 .toList();
         return invalid(request, errors);
+    }
+
+    private static ConstraintViolation<?> violation(FieldError err) {
+        try {
+            return err.unwrap(ConstraintViolation.class);
+        } catch (IllegalArgumentException e) {
+            return null;   // Bean Validation이 아닌 오류: 분류하지 않는다
+        }
+    }
+
+    private static ConstraintViolation<?> violation(ParameterValidationResult r, MessageSourceResolvable err) {
+        try {
+            return r.unwrap(err, ConstraintViolation.class);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)
@@ -82,20 +108,28 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ErrorResponse> handleMissingParam(MissingServletRequestParameterException e,
                                                             HttpServletRequest request) {
-        return invalid(request, List.of(new ErrorResponse.FieldErrorDetail(e.getParameterName(), "required parameter is missing")));
+        return invalid(request, List.of(InputErrorClassifier.missingParameter(e.getParameterName())));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e,
                                                             HttpServletRequest request) {
-        return invalid(request, List.of(new ErrorResponse.FieldErrorDetail(e.getName(), "invalid value")));
+        return invalid(request, List.of(InputErrorClassifier.typeMismatch(e.getName(), e.getRequiredType())));
     }
 
-    /** JSON 형식 오류 → 400 (본문 내용은 응답에 넣지 않는다) */
+    /**
+     * 본문을 읽지 못함 → 400 (본문 내용은 응답에 넣지 않는다).
+     * 금액 토큰 거부·속성 경로가 있는 타입 불일치는 필드 오류(형식·범위·지원하지 않는 필드)로, 실제 JSON 문법 오류와 경로를 알 수 없는 오류는
+     * 기존처럼 "요청 본문을 읽을 수 없습니다."·errors 없음으로 응답한다(2026-12-03 P6-7d 개선 WU-A).
+     */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException e, HttpServletRequest request) {
-        return respond(HttpStatus.BAD_REQUEST,
-                factory.create(ErrorCode.INVALID_REQUEST, "요청 본문을 읽을 수 없습니다.", request, null));
+        ErrorResponse.FieldErrorDetail field = InputErrorClassifier.fromUnreadable(e.getCause());
+        if (field == null) {
+            return respond(HttpStatus.BAD_REQUEST,
+                    factory.create(ErrorCode.INVALID_REQUEST, InputErrorKind.SYNTAX_MESSAGE, request, null));
+        }
+        return invalid(request, List.of(field));
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
@@ -136,9 +170,10 @@ public class GlobalExceptionHandler {
         return respond(HttpStatus.INTERNAL_SERVER_ERROR, body);
     }
 
+    /** 최상위 문구는 오류 유형으로 정한다. 유형이 없는 오류(헤더 누락 등)가 있으면 기존 일반 문구 그대로다 */
     private ResponseEntity<ErrorResponse> invalid(HttpServletRequest request, List<ErrorResponse.FieldErrorDetail> errors) {
         return respond(HttpStatus.BAD_REQUEST,
-                factory.create(ErrorCode.INVALID_REQUEST, ErrorCode.INVALID_REQUEST.defaultMessage(), request, errors));
+                factory.create(ErrorCode.INVALID_REQUEST, InputErrorMessages.topMessage(errors), request, errors));
     }
 
     private static ResponseEntity<ErrorResponse> respond(HttpStatusCode status, ErrorResponse body) {

@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.soloproject.backend.support.GuardedDatabaseReset;
 import com.soloproject.backend.ingestion.DomesticCardCsvAdapter;
 import com.soloproject.backend.ingestion.IngestionNormalizer;
 import com.soloproject.backend.ingestion.NormalizedImport;
@@ -71,7 +72,13 @@ class ImportPerformanceMeasurement extends PostgresIntegrationTest {
     }
 
     private void resetLedger() {
-        jdbcTemplate.execute("TRUNCATE transactions, import_batches, outbox_events RESTART IDENTITY CASCADE");
+        // 2026-12-08: 검사한 연결로 TRUNCATE (soloproject_test 한정·보존 표식·unitTest 금지)
+        try {
+            GuardedDatabaseReset.executeDestructive(dataSource,
+                    "TRUNCATE transactions, import_batches, outbox_events RESTART IDENTITY CASCADE");
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("guarded reset failed", e);
+        }
     }
 
     private long importRow() {

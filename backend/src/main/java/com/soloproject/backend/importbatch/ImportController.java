@@ -70,8 +70,7 @@ public class ImportController {
             @Parameter(description = "CSV 파일 (10MB 이하, .csv)") @RequestPart(value = "file", required = false) MultipartFile file,
             @Parameter(description = "KAGGLE_SAMPLE | DOMESTIC_CARD(가상 테스트 형식 SOLO-CARD-V1)", required = true)
             @RequestParam(value = "sourceType", required = false) String sourceType,
-            @Parameter(description = "KAGGLE_SAMPLE이면 필수인 10진수 문자열 환율(데모·테스트 값 1345). DOMESTIC_CARD면 보내지 않는다",
-                    example = "1345")
+            @Parameter(description = "KAGGLE_SAMPLE이면 필수인 10진수 문자열 환율 (예: 1345, 데모·테스트 값). DOMESTIC_CARD면 보내지 않는다")
             @RequestParam(value = "exchangeRate", required = false) String exchangeRate) {
         long userId = CurrentUser.id(jwt);
         String idemKey = IdempotencyStore.requireKey(key, ImportErrorMessages.KEY_MISSING, ImportErrorMessages.KEY_INVALID);

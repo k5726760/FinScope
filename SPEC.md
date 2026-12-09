@@ -4,7 +4,7 @@
 ## 1. 시스템 아키텍처 & 역할 분리
 ### 1.1 구성
 - **Core Backend (Java / Spring Boot, PostgreSQL)**
-  인증/인가, 원장(`transactions`) 적재 및 정합성(멱등성·트랜잭션·동시성), 런웨이·소진 시점 계산, 급여 인상 시뮬레이션, 이벤트 발행(아웃박스), 예산 초과·이상 지출 알림.
+  인증/인가, 원장(`transactions`) 적재 및 정합성(멱등성·트랜잭션·동시성), 런웨이·소진 시점 계산, 소득 변화 시뮬레이션(2026-12-03 급여 인상 시뮬레이션에서 확장), 이벤트 발행(아웃박스), 예산 초과·이상 지출 알림.
 - **Analytics Engine (Python / FastAPI)**
   소비 유형 분류(고정비/변동비), 월 지출 예측, 이상 지출 탐지. **Stateless**로 동작하며 DB에 직접 쓰지 않고, 결과는 Core가 받아서 저장한다.
 ### 1.2 분리 근거
@@ -38,15 +38,30 @@
 - **동기 예측 조회 내부 계약** (2026-11-27 P5 5-7 D1~D11 사용자 승인, 구현 `ForecastProvider`. 외부 응답 필드·null·문구는 P6에서 정한다)
   - 입력·기준 기간·관측 일수·적격 거래·30일 기준·0원 예측은 `FORECAST` 단계(§3.B)와 같다. 조회는 쓰기를 하지 않는다: 스냅샷 저장·`generated_at` 갱신·알림·아웃박스 이벤트·버전 변경이 없다(스냅샷 갱신은 §4의 `FORECAST` 단계만).
   - **입력 용량 제한 폴백 (D7)**: 기준 기간 입력이 단일 요청 한도(거래 50,000건 또는 실제 요청 25,000,000바이트, API §7.3)를 넘으면 HTTP 없이 2·3단계로 간다. Analytics 장애가 아니라 Core 용량 제한이며 내부적으로 구분한다. 입력을 자르거나 나누지 않는다. `FORECAST` 단계의 `INPUT_TOO_LARGE`(즉시 `DEAD`)는 그대로다.
-  - **분석 대기 (D9)**: 같은 사용자의 `ClassificationRequested`·`AnomalyCheckRequested`가 `PENDING`(`next_retry_at`이 미래여도)·`PROCESSING`이면 HTTP 없이 **일시적 제공 불가**로 끝낸다. 장애가 아니므로 폴백하지 않는다. 폴백 입력을 읽을 때도 다시 확인한다. `ForecastRequested`·`DEAD`는 조건이 아니다(§3.0 보강안과 같은 이유). 공개 오류 코드는 P6에서 정한다(기존 `503 ANALYTICS_UNAVAILABLE`의 문구는 분석 대기와 뜻이 맞지 않는다).
+  - **분석 대기 (D9)**: 같은 사용자의 `ClassificationRequested`·`AnomalyCheckRequested`가 `PENDING`(`next_retry_at`이 미래여도)·`PROCESSING`이면 HTTP 없이 **일시적 제공 불가**로 끝낸다. 장애가 아니므로 폴백하지 않는다. 폴백 입력을 읽을 때도 다시 확인한다. `ForecastRequested`·`DEAD`는 조건이 아니다(§3.0 보강안과 같은 이유). 공개 오류 코드는 P6에서 정한다(기존 `503 ANALYTICS_UNAVAILABLE`의 문구는 분석 대기와 뜻이 맞지 않는다). → 2026-12-01 P6-0: `503 ANALYSIS_IN_PROGRESS`(아래 "공개 오류 매핑").
   - **호출 중 데이터 변경 (D10)**: 응답을 받은 뒤 짧은 읽기 트랜잭션에서 세 버전(각각)·프로필 기준일·분석 대기를 다시 읽는다. 바뀌었으면 응답을 버리고 입력을 다시 읽어 **최대 1회** 재계산한다(HTTP Retry와 별개). 두 번째도 바뀌면 일시적 제공 불가. 재계산 때도 프로필 없음·관측 부족·분석 대기·입력 한도·장애 규칙을 그대로 적용한다. 장애로 폴백에 들어간 뒤에는 Python을 다시 부르지 않는다.
   - **폴백하지 않는 오류 (D8)**: `400`·`401`·그 밖의 `4xx`, 응답 계약 위반(형식·필드·버전·소수 자릿수·일평균 저장 범위·수집 비율 범위·`analytics_version` 20자 초과), 내부 설정 오류, 트랜잭션 안 호출은 `500 INTERNAL_ERROR`. 금액이 안전 정수 범위를 넘으면 `422 AMOUNT_OUT_OF_RANGE`(§2.3). 데이터 버전 변경·분석 대기·DB 조회 실패도 폴백 사유가 아니다.
   - **3단계 단순 평균 계산 (D1·D2)**: T = 기준 기간 적격 지출(`FIXED`·`VARIABLE`·`UNCLASSIFIED` 구분 없음) 중 이상 지출을 뺀 합, A = 적격 이상 지출 합, O = 관측 일수, D = 대상 월 실제 일수, C = 기준 기간 달력 일수. `predicted = ⌈T × D ÷ O⌉`, `long_term = ⌈T × 30.4375 ÷ O⌉`, 일평균 = T ÷ O(소수 2자리 HALF_UP), `coverage_ratio` = O ÷ C(소수 2자리 HALF_UP), `anomaly_total` = A. 중간값을 반올림하지 않고 SQL 집계 한 번으로 구한다. 일평균은 **고정비를 포함한 전체 지출 평균**이고 고정비 내역은 계산할 수 없다(고정비 합 없음, 빈 일정은 "고정비 없음"이 아님). 분석 버전·스냅샷 생성 시각은 만들지 않는다.
   - 최종 `503`(1~3단계 모두 불가)은 현재 구조에서 도달하지 않는다: 폴백 진입 뒤 프로필이 있고 관측 30일 이상이면 단순 평균은 항상 계산된다(0원 포함). 그 밖은 `422`·일시적 제공 불가·`500`으로 끝난다.
+- **공개 오류 매핑 (2026-12-01 P6-0 결정 ① 사용자 승인)**: 예측이 필요한 공개 조회(예측·런웨이·런웨이 시뮬레이션·소득 시뮬레이션, API §5)는 내부 결과를 다음과 같이 바꾼다. 분석 대기와 데이터 변경은 서로 다른 상태로 표시한다.
+  | 내부 결과 | 공개 응답 | 뜻 |
+  |---|---|---|
+  | `Unavailable(ANALYSIS_PENDING)` (D9) | `503 ANALYSIS_IN_PROGRESS` | 같은 사용자의 분류·이상 판정이 아직 끝나지 않음. 장애가 아니다 |
+  | `Unavailable(DATA_CHANGED)` (D10), 런웨이 계열의 프로필 버전·기준일 불일치(아래 "공개 조회 정합성") | `409 DATA_CHANGED` | 계산 중 데이터가 바뀜. 다시 조회하면 된다 |
+  | 1~3단계 모두 불가 (4단계) | 기존 `503 ANALYTICS_UNAVAILABLE` 유지 | 방어적 경로. 위 항목대로 현재 구조에서는 도달하지 않으며, 도달 경로가 구현·검증되었다고 보지 않는다 |
+  - `Retry-After` 헤더는 보내지 않는다. 분석 완료 시각을 보장할 수 없기 때문이다. 클라이언트(P7) 재조회는 무한 반복하지 않고 횟수 상한과 지연을 둔다(API §5.0).
+  - relay(`app.outbox.relay`)가 꺼진 환경(base·local·test 기본값)에서는 `PENDING` 분류·이상 판정 이벤트가 처리되지 않으므로 `503 ANALYSIS_IN_PROGRESS`가 계속될 수 있다. 개발·수동 검증 때 이 점을 확인한다(API §5.0).
+- **공개 조회 정합성과 재시도 (2026-12-01 P6-0 승인)**
+  - 예측 결과의 기준 시점은 `ForecastProvider`의 **마지막 정합성 확인 시점 T1**이다(ANALYTICS는 HTTP 뒤 재확인 읽기, 폴백은 폴백 읽기 트랜잭션). 결과는 T1 시점의 데이터와 일관되며, 응답 시점까지의 최신성은 보장하지 않는다.
+  - 런웨이·런웨이 시뮬레이션·소득 시뮬레이션의 흐름: ① 활성 DB 트랜잭션 없이 `ForecastProvider` 호출 → ② 짧은 읽기 전용 트랜잭션에서 프로필 조회 → ③ 프로필 `version`과 결과의 현재 버전(`currentVersions.profile`) 비교 → ④ 프로필 `balance_as_of`와 결과의 요청 기준일 비교 → ⑤ 둘 다 같으면 계산 → 다르면 `409 DATA_CHANGED`. 서비스에 `@Transactional`을 두지 않는다.
+  - 프로필 `version`은 프로필의 어떤 값이든 실제로 바뀔 때만 오르므로(§4, 같은 값 `PUT`은 버전 불변) 버전이 같으면 잔액·기준일·급여·목표 저축이 모두 같다.
+  - `ForecastProvider` 반환 뒤에 생긴 원장·분류·이상 판정 변경, 새 이벤트, 정합성 상태 변경은 오류로 처리하지 않는다. T1 기준의 일관된 결과이며 이후 상태는 "더 새로운 데이터"다.
+  - SNAPSHOT 폴백에서 스냅샷이 만들어진 버전(`dataVersions`)이 현재 버전보다 낮은 것은 허용된 `degraded` 상태다. 정합성 비교는 결과의 현재 버전(`currentVersions`)으로 하고 `dataVersions`로 하지 않는다.
+  - 상위 서비스에서 `ForecastProvider`를 다시 부르는 추가 재시도는 두지 않는다. Provider 내부 재계산 최대 1회(D10)와 HTTP 재시도(§1.3)는 그대로이므로 공개 조회 1건당 HTTP는 **최대 4회**다. 기존 타임아웃·재시도 설정으로 계산한 최악 시간은 약 18초이며 **실측값이나 엄격한 상한이 아닌 추정치**다(DB·기타 처리 시간 별도). `AnalyticsClient`와 서킷 설정은 바꾸지 않는다.
 ## 2. 데이터 수집 및 전처리 (`TransactionIngestionAdapter`)
 ### 2.1 입력 소스
 - `TransactionIngestionAdapter` 인터페이스 아래에 소스별 구현체를 둔다.
-  - `KaggleSampleCsvAdapter`: `personal_transactions.csv`(DATASET.md의 D1) 전용 (`Date`, `Description`, `Amount`, `Transaction Type`, `Category`, `Account Name`). 금액은 USD로 보고 환율을 적용한다.
+  - `KaggleSampleCsvAdapter`: `personal_transactions.csv`(DATASET.md의 D1) 전용 (`Date`, `Description`, `Amount`, `Transaction Type`, `Category`, `Account Name`). 금액은 USD로 보고 환율을 적용한다(USD는 원본에 통화 표기가 없어 미확인인 상태의 프로젝트 학습·평가 가정, DATASET §1·§2.8).
   - `DomesticCardCsvAdapter`: 국내 카드사 이용내역 CSV 1종 이상 (컬럼 매핑과 카테고리 매핑 테이블 포함)
     - **MVP 구현 형식 (2026-11-25 승인, D2)**: 실제 카드사의 공식 규격이 아니라 **이 프로젝트가 정의한 가상의 테스트용 표준 형식** `SOLO-CARD-V1`이다. 실제 카드사 형식은 구현체를 추가해 지원한다.
       - 헤더(순서·이름 고정): `이용일자,카드명,가맹점명,이용금액,업종,취소여부`
@@ -54,7 +69,7 @@
       - `이용일자`: `yyyy-MM-dd` 또는 `yyyy.MM.dd`. `카드명` → `account_name`, `가맹점명` → `description`, 금액은 원화 정수(천 단위 쉼표 허용, 앞에 `-` 허용, 0 불가).
       - `업종` → 표준 카테고리는 버전 관리하는 명시적 매핑표(`DomesticCategoryMapping` v1)로만 변환한다. 매핑표에 없는 업종은 추정하지 않고 행 실패(`UNKNOWN_CATEGORY`).
       - `취소여부`(`Y`/`N`, 대소문자 무시)와 금액 부호: `N` + 양수 → 일반 결제, `Y` + 음수 또는 양수 → 취소 행(금액은 절댓값), `N` + 음수 → 행 실패(`CANCEL_FLAG_CONFLICT`), 그 밖의 값 → 행 실패(`INVALID_CANCEL_FLAG`). 카드 이용내역이므로 모든 행은 `EXPENSE`다.
-- DATASET.md의 D2·D3·D4는 서비스에 적재하지 않는다. Python 오프라인 분석에서만 사용한다(D2는 합성 데이터, D3는 통화 미확인·개인정보 포함, D4는 D1 중복).
+- DATASET.md의 D2·D3·D4는 서비스에 적재하지 않는다. Python 오프라인 분석에서만 사용한다(D2는 생성·수집 방식 미확인(데이터 특성상 합성 데이터일 가능성이 높다는 추정, DATASET §1·§2.2), D3는 통화 미확인·개인정보 포함, D4는 D1 중복).
 - 단건 수동 등록 API (`POST /me/transactions`). 수동 등록한 거래일은 그날 하루가 수집된 것으로 본다(§3.B 관측 일수). 수동 등록 거래만 수정·삭제할 수 있다(§2.7).
 - 모든 어댑터는 공통 내부 모델 `RawTransaction`으로 변환하고, 이후 정규화·검증·적재 로직은 공통으로 사용한다.
 ### 2.2 매핑 및 필터링 규칙
@@ -90,6 +105,14 @@
 - **안전 정수 범위**: 입력 금액의 상한(약 1조 원, API.md §1.2)만으로는 합계·누적값이 JavaScript 안전 정수(`2^53 − 1`, 약 9,007조 원)를 넘지 않는다고 보장할 수 없다(1조 원 거래 9,008건의 합).
   - Core는 응답에 담는 모든 계산값(월 합계, 예측 지출, 시뮬레이션 잔액과 `monthlyBalances`, 순현금흐름)이 `±(2^53 − 1)` 안인지 확인한다. 런웨이 시뮬레이션은 잔액이 이 범위를 벗어나는 날 계산을 멈춘다.
   - 벗어나면 `422 AMOUNT_OUT_OF_RANGE`로 응답한다. 계산 자체는 `long`·`BigDecimal`이라 넘치지 않지만, 화면에 정확한 값을 줄 수 없기 때문이다.
+- **시뮬레이션 잔액** (2026-12-01 P6-0 결정 ⑤ 사용자 승인, §3.D):
+  | 대상 | 규칙 | 이유 |
+  |---|---|---|
+  | 런웨이 시뮬레이션 내부 잔액 | 반올림 없이 `BigDecimal`로 정확히 누적 (정수 금액 + 소수 2자리 일평균이라 항상 소수 2자리 이하) | 매일 원 단위로 올리면 60개월 동안 편향이 쌓인다(일평균 30,000.01원이면 약 1,808원) |
+  | 응답의 원 단위 잔액(`minBalance`, `monthlyBalances[].endBalance`) | `DOWN` (0 방향 버림, `MoneyRounding.SIMULATED_BALANCE_DISPLAY`, AGENTS §3) | 표시 전용. 판정에 쓰지 않는다 |
+  - 부족·소진·회복 판정과 최저 잔액 비교는 **반올림 전 내부 값**으로 한다. 내부 잔액이 −0.40원이면 부족이지만 표시값은 `0`이 될 수 있다(0원도 부족이므로 뜻은 맞다).
+  - `long_term_monthly_expense`(올림)와 `runway_months`(소수 첫째 자리 버림) 규칙은 바뀌지 않는다.
+  - **범위 검사**(G4): 입력 금액(필드별 하한·상한, API §1.2), 예측에서 받은 금액, 시뮬레이션의 **각 금액 반영 직후**(변동비 차감, 고정비 항목별 차감, 급여 가산)의 정확한 내부 잔액, 순현금흐름·환산 월급 등 계산 결과, 응답 값이 모두 `±(2^53 − 1)` 안이어야 한다. 표시 반올림 뒤의 값이 아니라 **정확한 값**으로 검사하므로 표시 반올림으로 범위 초과를 숨기지 않는다. 벗어나면 그 시점에서 계산을 멈추고 `422 AMOUNT_OUT_OF_RANGE`.
 ### 2.4 중복 차단 (2단계)
 
 **(1) 파일·요청 단위 멱등성**
@@ -201,6 +224,8 @@
   3. `normalized_description`을 다시 계산한다. `row_fingerprint`는 멱등성 키 기반(§2.4)이라 바뀌지 않는다.
   4. 아웃박스에 파이프라인 시작 이벤트를 기록한다: 수정·삭제 모두 `ClassificationRequested`(§3.0. 삭제는 2026-11-26 P5 N1·D5로 변경: 삭제된 거래가 이웃 거래의 반복 결제 근거였을 수 있다). 페이로드에 바뀐 (카테고리, 날짜)(`affected`)와 분류 영향 키 (정규화 가맹점, 날짜)(`classification_affected`)를 수정 전·후(삭제는 삭제 전) 중 분류 대상이었던 쪽 모두 넣어 재분류(§3.A)·이상 판정(§3.C) 영향 범위를 계산하게 한다.
 - 이미 만든 알림은 지우지 않는다. 알림이 가리키는 거래가 삭제됐으면 알림 조회 응답에 `transactionDeleted = true`를 준다.
+  - 거래 현재 상태 (2026-12-03 P6-7d 개선 WU-D, 결정 D7): 알림 조회 응답의 `transactionState`는 연결 거래의 조회 시점 상태다 — 삭제(`deleted_at`) → `DELETED`, 아니면 취소 매칭(`exclusion_reason = REFUND_MATCHED`) → `REFUNDED`, 아니면 `ACTIVE`(우선순위 DELETED > REFUNDED > ACTIVE). 거래가 연결되지 않은 알림은 `null`. 알림 행·문구·payload는 생성 당시 기록이며 상태 변화로 수정·재생성하지 않는다(상태 열 없음). 이상 지출 알림의 공개 payload `category`는 저장 payload 값(생성 당시 카테고리, 없으면 `null`)이고 현재 거래 카테고리로 덮지 않는다(API §6).
+  - 저장 데이터 정합성 오류 (2026-12-02 P6-5 사용자 승인): 이상 지출 알림인데 연결 거래가 없거나 다른 사용자의 거래에 연결된 행, 예산 초과 알림인데 거래가 연결된 행은 정상 생성 경로에서 생기지 않는 데이터 오류로 보고 알림 조회를 `500 INTERNAL_ERROR`로 끝낸다. 예산 초과 알림의 정상 `transactionDeleted = null`과 구분하고, 다른 사용자 거래의 정보·삭제 상태를 공개하지 않는다(API §6).
 - 관측 일수(§3.B)는 삭제되지 않은 수동 거래의 거래일만 센다.
 - 삭제는 멱등이다. 이미 삭제한 거래를 다시 삭제해도 `204`를 준다. 삭제된 거래의 수정·조회는 `404 RESOURCE_NOT_FOUND`.
 ## 3. 핵심 도메인 기능 명세
@@ -314,7 +339,7 @@
 |---|---|
 | CSV 업로드, 수동 등록·수정·삭제, 거래 목록 조회 | 허용 |
 | 분류, 이상 판정 (거래 단위 분석) | 그대로 실행 (기준일과 무관) |
-| 예측, 런웨이, 급여 인상 시뮬레이션 조회 | `422 PROFILE_REQUIRED` — Vue는 프로필 입력 화면으로 안내 |
+| 예측, 런웨이, 소득 시뮬레이션 조회 | `422 PROFILE_REQUIRED` — Vue는 프로필 입력 화면으로 안내 |
 | `FORECAST` 단계 (스냅샷, 일일 예산 알림), 이상 지출 알림 생성 | 하지 않는다 (기준일이 없음). `ForecastRequested`는 할 일 없이 `PUBLISHED`로 처리 |
 | 프로필 최초 등록 | 프로필 저장 트랜잭션에서 [`as_of_date` − 6일, `as_of_date`]의 기존 이상 지출 중 알림이 없는 것을 보강(끝나지 않은 분석 단계가 없을 때만, HTTP 없음) → `ForecastRequested` → 스냅샷 생성·예산 초과 알림 확인. 기준일(`balance_as_of`)을 바꿀 때도 같은 보강을 한다(과거·미래 모두, 기존 알림은 지우거나 바꾸지 않음). FORECAST 저장 단계도 현재 상태로 같은 보강을 한다(예측 결과와 무관) (2026-11-27 P5 5-6 F8·F10) |
 - 원장 저장과 분석을 분리한 설계(§1.4) 덕분에, 프로필이 없어도 데이터는 먼저 쌓을 수 있다.
@@ -434,7 +459,9 @@
 - 급여: `pay_cycle`, `pay_amount`(회당 세후 급여, ≥ 0)
   - `MONTHLY`: 매월 `payday`(1~28)에 지급
   - `BIWEEKLY`: `pay_anchor_date`(실제 지급일 하나)부터 14일 간격으로 지급
+    - (2026-12-01 P6-0 N8 사용자 승인) `pay_anchor_date`는 14일 주기의 **기준점**이다. 지급일은 `pay_anchor_date + 14 × n`일이며 `n`은 음수를 포함한 정수다. 즉 기준 지급일 이전 날짜에도 같은 간격을 적용한다(기준일보다 미래의 anchor도 같다). 이 날짜가 "그날부터 지급이 시작되는 계약 시작일"이라는 뜻은 아니다. 판정은 `floorMod(날짜 − pay_anchor_date, 14) = 0`처럼 음수 차이에서도 정확한 방식으로 한다. 실제로 반영하는 지급일은 시뮬레이션 기간 안의 날짜뿐이다.
 - §3.B의 예측 결과(`fixed_schedule`, `variable_daily_average`)
+  - (2026-12-01 P6-0 결정 ②·③) 단순 평균(`dailyAverageScope = TOTAL_EXPENSE`)이면 전체 지출 일평균만 매일 차감하고 고정비 일정은 차감하지 않는다(§1.4). 유효한 직전 달 스냅샷(§4)이면 그 스냅샷의 `long_term_monthly_expense`·`fixed_schedule`·일평균을 **참고값**으로 쓴다. 시작 잔액과 기준일은 항상 현재 프로필(또는 시뮬레이션 가정값)이다. 이전 스냅샷의 고정비가 현재 고정비를 정확히 반영한다고 보장하지 않으며, 같은 달 스냅샷도 결과 기준일(`dataAsOfDate`)이 현재 프로필 기준일과 다를 수 있다. 이 상태는 응답의 품질 객체(`degraded`·`snapshotMonth`·`dataAsOfDate`, API §5.0)로 표시한다.
 
 **환산 월급** (`monthly_income`, 계산값이며 저장하지 않는다):
 - `MONTHLY`: `pay_amount`
@@ -445,11 +472,26 @@
 
 - 시작 잔액: `current_balance`. `balance_as_of` 이전(당일 포함)의 거래는 잔액에 이미 반영된 것으로 보고, **`balance_as_of` 다음 날부터** 하루씩 시뮬레이션한다.
 - 시뮬레이션 기간: 최대 60개월.
-- 하루 처리 순서 (보수적으로 지출을 먼저 반영):
-  1. 변동비 차감: `variable_daily_average`
+  - (2026-12-01 P6-0 N6 사용자 승인) **`balance_as_of`가 속한 달을 포함한 60개 달력 월**이다. 계산 시작일 = `balance_as_of + 1일`, 계산 종료일 = (`balance_as_of`가 속한 달 + 59개월)의 말일(종료일 포함). `monthly_balances`는 정확히 60개다. 첫 달은 부분 월일 수 있고, 기준일이 말일이라 첫 달에 계산할 날이 없으면 그 달의 종료 잔액은 시작 잔액이다. "정확히 60개월이 지난 날짜(`balance_as_of + 60개월`)까지"와 다른 정의다(그 방식은 월별 행이 61개가 된다). 마지막 날의 부족·소진·회복도 판정한다.
+- 하루 처리 순서 (보수적으로 지출을 먼저 반영. 2026-12-01 P6-0 N5 최종 확정으로 판정 단계를 급여 전·후로 나눠 다시 적음):
+  1. 변동비 차감: `variable_daily_average`(`TOTAL_EXPENSE`이면 전체 지출 일평균)
   2. 고정비 차감: 그날이 `billing_day`인 `FIXED` 항목. `billing_day`가 그 달의 마지막 날보다 크면 마지막 날에 차감한다(예: 31일 결제 → 2월 28/29일).
-  3. 급여 가산: 그날이 지급일이면 `pay_amount` (`MONTHLY`는 `payday`, `BIWEEKLY`는 `pay_anchor_date + 14 × n`일)
-  4. 잔액이 처음으로 `0 이하`가 된 날을 `first_non_positive_date`로 기록하고, 시뮬레이션은 기간 끝까지 계속한다(`CASH_SHORTAGE`의 회복일 계산).
+  3. 급여 지급 전 판정: 1·2를 반영한 잔액이 `0 이하`이면 부족·소진. 처음 그런 날을 `first_non_positive_date`로 기록한다. 이 잔액으로 최저 잔액을 비교한다.
+  4. 급여 가산: 그날이 지급일이면 `pay_amount` (`MONTHLY`는 `payday`, `BIWEEKLY`는 `pay_anchor_date + 14 × n`일)
+  5. 하루 종료 판정: 4까지 반영한 잔액으로 회복(`0 초과`) 여부와 종료 잔액(말일이면 `monthly_balances[].end_balance`)을 정한다.
+  - 부족이 생겨도 시뮬레이션은 기간 끝까지 계속한다(`CASH_SHORTAGE`의 회복일 계산).
+  - 금액 반영(1의 차감, 2의 항목별 차감, 4의 가산)마다 정확한 내부 잔액으로 안전 정수 범위를 검사한다(§2.3).
+- **판정 시점** (2026-12-01 P6-0 N5 사용자 승인. 위 3·5와 같은 규칙이다)
+  | 시점 | 쓰는 잔액 | 판정 |
+  |---|---|---|
+  | 급여 지급 전 (위 3단계: 1·2 뒤, 4 전) | 그날 지출을 모두 뺀 잔액 | `0 이하`이면 부족·소진. 첫 날짜가 `first_non_positive_date`(= `shortage_date`·`depletion_date`). 최저 잔액 비교 |
+  | 하루 종료 (위 5단계: 4 뒤) | 급여까지 반영한 잔액 | `0 초과`이면 회복 가능(`recovery_date`). 그 달의 말일이면 `monthly_balances[].end_balance` |
+  - 같은 날 지출로 부족해진 뒤 급여로 회복할 수 있다. 그래서 첫 부족일과 첫 회복일은 같은 날짜일 수 있다.
+  - 부족이 여러 번 생겨도 `shortage_date`는 최초 부족일, `recovery_date`는 최초 부족일 이후(같은 날 포함) 하루 끝 잔액이 처음 `0 초과`가 된 날이다.
+  - `min_balance`는 전체 계산 기간의 최저 잔액이다. **시작 잔액도 비교에 포함**한다. 지출 직후 잔액만 비교하면 충분하다(하루 끝 잔액은 같은 날 지출 직후 잔액 이상).
+  - 시작 잔액은 음수일 수 없다(입력 제약). 시작 잔액 0원도 부족 판정은 다음 날(계산 시작일) 계산부터 한다. 지출은 0 이상이므로 시작 잔액 0원이면 첫날 지출 직후 잔액이 `0 이하`가 되어 첫날 부족이다(급여·지출이 모두 0원이어도 같다).
+  - 정확히 0원은 부족·소진이다(`0 이하`).
+  - 금액은 §2.3 "시뮬레이션 잔액" 규칙대로 반올림 없이 누적하고, 판정은 내부 값으로 한다.
 
 **한계** (응답 문서와 README에 명시):
 - 카드 지출은 사용일에 차감하므로 실제 현금 흐름(카드대금 결제일 출금)보다 지출이 앞당겨 반영된다. 결과적으로 보수적인 추정이 된다.
@@ -474,17 +516,39 @@
 - `runway_days` = 소진일 − `balance_as_of`
 - `runway_months` = `runway_days ÷ 30.4375`(평균 월 일수), 소수점 첫째 자리에서 버림
 - 공통 반환: `monthly_balances[{month: YYYY-MM, end_balance}]`(월말 잔액 추이), `depletion_month`(`YYYY-MM`), `source`, `degraded`, `low_confidence`.
-### E. 급여 인상 시 추가 가용 예산 (Core)
-- 입력: `new_monthly_income`(인상 후 환산 월급), `target_savings`(기본값은 `financial_profiles.target_savings`, ≥ 0).
-- 검증: `new_monthly_income <= monthly_income(환산 월급)`이면 `400 INVALID_INCOME_INCREASE`.
-- `BIWEEKLY`인 경우 재시뮬레이션에 쓰는 회당 급여는 `new_monthly_income × 12 ÷ 26`, 원 단위 버림이다.
-- 계산:
-  - `income_delta` = `new_monthly_income - monthly_income`
-  - `deficit_offset` = `net_cashflow < 0 ? |net_cashflow| : 0`
-  - `extra_monthly_budget` = `max(0, income_delta - deficit_offset - target_savings)`
-  - `extra_daily_budget` = `extra_monthly_budget ÷ 대상 월 실제 일수`, 원 단위 버림 (§3.B와 일수 기준 통일)
-  - `remaining_deficit` = `max(0, deficit_offset - income_delta)` (인상분으로 적자를 다 메우지 못한 금액)
-- 인상 후 급여로 §3.D 시뮬레이션을 다시 실행해 `new_status`, `new_depletion_date`를 함께 반환한다. 시뮬레이션 로직은 D와 같은 도메인 서비스를 재사용한다.
+- **상태별 반환 값** (2026-12-01 P6-0 N7 사용자 승인. 위 상태표를 필드별로 풀어 쓴 것이며 새 상태값을 만들지 않는다)
+  | 필드 | `SUSTAINABLE` | `CASH_SHORTAGE` | `DEPLETING` (기간 안 소진) | `DEPLETING` + `depletes_beyond_horizon` |
+  |---|---|---|---|---|
+  | `shortage_date` | null | 최초 0 이하일 | null | null |
+  | `recovery_date` | null | 최초 회복일, 60개 달력 월 안에 회복하지 않으면 null | null | null |
+  | `depletion_date`·`depletion_month` | null | null | 최초 0 이하일과 그 달 | null |
+  | `runway_days`·`runway_months` | null | null | 값 있음 | null |
+  | `depletes_beyond_horizon` | false | false | false | true |
+  | `min_balance`·`monthly_balances` | 항상 반환 | 항상 반환 | 항상 반환 | 항상 반환 |
+  - `net_cashflow ≥ 0`인데 60개 달력 월 안에 회복하지 않아도 상태는 상태표대로 `CASH_SHORTAGE`이고 `recovery_date = null`이다.
+  - 계산 기간 밖의 실제 소진일을 추정하거나 확정값으로 주지 않는다(`depletes_beyond_horizon = true`만 표시).
+  - **한계**: 상태는 장기 방향(`net_cashflow`)으로 정하고 날짜는 일자별 계산으로 정하므로 둘이 다른 인상을 줄 수 있다. 예: 장기 흑자지만 기간 안에 회복하지 않는 `CASH_SHORTAGE`, 장기 적자지만 시작 잔액이 커서 기간 안에 소진하지 않는 `DEPLETING`. 응답 문서에 이 차이를 적는다.
+- **가정값 시뮬레이션 입력** (`POST /runway/simulations`, 2026-12-01 P6-0 결정 ⑥·N9 사용자 승인, 필드 목록은 API §5.3)
+  - 바꿀 수 있는 값: `current_balance`, `pay_cycle`, `pay_amount`, `payday`, `pay_anchor_date`. `target_savings`는 이 계산(§3.D)에 쓰이지 않으므로 받지 않는다(소득 시뮬레이션 §3.E에서만 받는다). `balance_as_of`·사용자 식별자·버전 값도 받지 않는다.
+  - 생략한 값은 저장된 프로필 값을 쓴다. 범위·주기 조합 검증은 프로필과 같다(§2.3, API §3).
+  - `pay_cycle`을 바꾸면 새 주기에 필요한 값(`MONTHLY` → `payday`, `BIWEEKLY` → `pay_anchor_date`)이 필수이고 반대 주기의 저장값은 버린다. 반대 주기 필드에 null이 아닌 값을 보내면 `400`. 주기를 유지해도 같은 조합 규칙을 적용한다.
+  - 가정값은 저장하지 않는다. 프로필·원장·분석 버전·이벤트·스냅샷·알림을 바꾸지 않는다.
+### E. 소득 변화 시뮬레이션 (Core)
+- **계약 변경 (2026-12-03 P6-7d 개선 WU-C, 결정 D8·D9 + 보완 7-A~7-E, 사용자 승인)**: 이전 "급여 인상 시 추가 가용 예산"(인상만 허용, `new_monthly_income ≤ 현재 환산 월급`이면 `400 INVALID_INCOME_INCREASE`, 증가량·추가 예산은 요청 월급 기준)을 소득 증가·유지·감소·중단을 모두 다루는 계산으로 바꾸고 공개 API를 `POST /api/v1/me/income-simulations`로 교체했다(API §5.4). `INVALID_INCOME_INCREASE`는 §6에서 삭제했다. 외부 소비자가 없는 P7 착수 전의 의도적 계약 개선이다. 이전 계약의 증거(P6-7d 수동 검증 기록)는 그대로 둔다. 설계 `docs/design/P6-7D_IMPROVEMENTS.md` §4.
+- 입력: `requested_monthly_income` N(월 환산 금액, 0 ~ 999,999,999,999, 필수), `target_savings` S(생략 = `financial_profiles.target_savings`, 명시적 null = 0, 0 ~ 999,999,999,999). 0원은 소득 중단, 현재 이하는 유지·감소로 정상 입력이다.
+- 회당 지급액 P: `MONTHLY`는 N, `BIWEEKLY`는 N = C이면 현재 회당 지급액 그대로, 그 밖은 ⌊N × 12 ÷ 26⌋(원 단위 버림) (2026-12-03 WU-C 보완, 사용자 승인). 유효 환산 월 소득 E = P에 기존 환산 규칙(§3.D 환산 월급, `BIWEEKLY` × 26 ÷ 12 버림)을 적용한 값. `MONTHLY`는 E = N, `BIWEEKLY`는 N − E가 0~2원. 현재 환산 월 소득 C도 현재 회당 급여에 같은 규칙을 적용한 값이다.
+- **현금흐름·예산 판단은 모두 E 기준**이다(실제로 지급되는 금액과 런웨이가 같은 기준이 되게 하려고). 요청 N과 E를 모두 응답에 준다. L = `long_term_monthly_expense`.
+  - `change_type`: E = C → UNCHANGED, E = 0 → STOPPED, E > C → INCREASE, 그 밖 DECREASE (이 순서. C = E = 0이면 UNCHANGED, N > 0이어도 역산·버림으로 E = 0이고 C > 0이면 STOPPED).
+  - `income_change` = E − C, `current_net_cashflow` = C − L, `new_net_cashflow` = E − L
+  - `existing_deficit` = max(0, L − C), `new_monthly_deficit` = max(0, L − E) (증가 구간에서는 이전 `remaining_deficit`와 같은 값. 이전 식 max(0, deficit_offset − income_delta)는 감소에 쓰면 틀리므로 쓰지 않는다)
+  - `monthly_surplus_after_savings` = E − L − S (변경 후 전체 소득 기준 잉여·부족, 부호 있음)
+  - `savings_shortfall` = max(0, S − max(0, E − L)), `savings_status`: S = 0 → NO_TARGET, E − L ≥ S → ACHIEVABLE, 그 밖 NOT_ACHIEVABLE. NO_TARGET은 재정 상태가 양호하다는 뜻이 아니며 월 적자·런웨이 위험은 따로 판단한다.
+  - `extra_monthly_budget` = max(0, (E − C) − existing_deficit − S): 기존 소득 대비 증가분에서의 추가 소비 가능 금액(이전 식의 의미를 유지하고 N 대신 E). 유지·감소·중단이면 0. `extra_daily_budget` = ⌊extra_monthly_budget ÷ 대상 월 실제 일수⌋ (§3.B와 일수 기준 통일, 대상 월 = `balance_as_of`의 달).
+  - `required_expense_reduction`: `to_break_even` = max(0, L − E), `to_meet_savings` = max(0, L + S − E). 목표 충족에 필요한 금액이며 실제 절감 가능액을 보장하지 않는다. `to_meet_savings` > L이면 지출 감소만으로는 충족할 수 없다.
+- 변경 후 지급액으로 §3.D 시뮬레이션을 다시 실행해 `new_runway`(상태·부족·회복·소진 날짜·최저 잔액·60개 월별 잔액)를 반환한다. 같은 도메인 계산기(`RunwayCalculator`)와 지급 일정(`PaySchedule`, 기존 지급 주기·지급일·기준 지급일)을 재사용한다. 새 소득은 `balance_as_of` 다음 날부터 계산 기간 끝까지 계속 적용된다(중단 기간·재취업 시점 설정 없음). 목표 저축은 예산 필드에서만 쓰고 런웨이 잔액에서 빼지 않는다.
+- **같은 소득 요청 (2026-12-03 WU-C 제한적 계약 보완, 사용자 승인)**: `BIWEEKLY`에서 N = C이면 역산하지 않고 현재 회당 지급액을 그대로 쓴다. 그래서 E = C → `UNCHANGED`, `incomeChange` 0, 새 런웨이는 현재 런웨이와 같다(예: 회당 1,000,000 → C 2,166,666 → 요청 2,166,666 → 회당 1,000,000·E 2,166,666). `UNCHANGED`를 강제하거나 허용 오차를 두지 않으며, N ≠ C이면 기존 역산 그대로다(요청 2,166,665 → 회당 999,999·E 2,166,664·`DECREASE`). `MONTHLY`·`change_type` 순서는 바뀌지 않는다. 보완 전에는 같은 금액 요청이 `DECREASE`가 될 수 있었다(설계 문서 §4.6).
+- 금액 범위: 입력 범위를 벗어나면 `400 INVALID_REQUEST`(입력 검증), 계산 결과가 안전 정수 범위를 벗어나면 `422 AMOUNT_OUT_OF_RANGE`(§2.3).
+- 저장하지 않는다. 프로필·원장·분석 버전·이벤트·스냅샷·알림을 바꾸지 않는다. 예측 품질 객체와 `stale_balance`는 응답 최상위에 한 번만 준다.
 ### F. 일일 예산 초과 알림 (Core)
 - **일일 변동비 예산**: `daily_variable_budget` = `max(0, monthly_income(환산 월급) − fixed_monthly_total − target_savings) ÷ 대상 월 실제 일수`, 원 단위 버림.
 - **발생 조건** (모두 만족):
@@ -510,13 +574,13 @@
   - 유효 조건: `generated_at` ≤ 지금(앱 Clock, 마이크로초)이고 지금 − `generated_at` ≤ 35일(정확히 35일 유효, 넘으면 제외, 미래 시각은 허용 오차 없이 제외). V4 두 값이 있음(NULL인 V4 이전 행은 제외하고 고치거나 추정하지 않음). 세 버전이 **각각** 지금 버전 이하(하나라도 크면 비정상으로 제외). 공개 필드가 계약 범위 안(금액·소수 자릿수·관측 일수·기준 개월 수·분석 버전 길이·고정비 일정 JSON). 어긋난 행은 보정하지 않고 그 행만 제외한다.
   - 지금보다 오래된 버전의 스냅샷은 장애·입력 한도 폴백에서 `degraded`로 제공할 수 있다. 세 버전 일치 여부·결과 대상 월 일치·결과 기준일 일치는 따로 표시하고, 35일 이내이거나 버전이 같다는 이유로 미해결 `DEAD` 분석까지 반영됐다고 보지 않는다. `low_confidence`는 저장값을 그대로 쓴다.
   - 직전 달 스냅샷의 `predicted_monthly_expense`는 그 달 일수 기준의 참고값이다. 요청 달 일수로 다시 계산하지 않고 요청 달의 예상 지출로 다루지 않는다(런웨이·일일 예산·대시보드에서 쓰는 범위는 P6에서 정한다).
+  - (2026-12-01 P6-0 결정 ③ 사용자 승인) 공개 예측 응답에서 직전 달 스냅샷이면 요청 월 예상 지출(`predictedMonthlyExpense`)은 `null`이고, 그 스냅샷의 값은 결과 대상 월의 참고값(`resultPredictedMonthlyExpense`)으로만 준다(API §5.1). 런웨이·두 시뮬레이션은 유효한 직전 달 스냅샷의 장기 예상 지출·고정비 일정·일평균을 참고값으로 쓰고 `degraded`·`snapshotMonth`·`dataAsOfDate`를 함께 표시한다(§3.D). 선택 순서·35일 유효 기간·버전 검증은 바꾸지 않는다.
 ## 5. 주요 테이블
 테이블 목록·역할·컬럼·제약·인덱스는 SCHEMA.md §1~10을 따른다.
 - 모든 사용자 데이터 조회는 인증된 `user_id`로 범위를 제한한다. 다른 사용자의 리소스 ID로 접근하면 `404`를 반환한다(존재 여부 노출 방지).
 ## 6. 에러 코드
 | HTTP | 코드 | 상황 |
 |---|---|---|
-| 400 | `INVALID_INCOME_INCREASE` | 인상 후 급여가 현재 급여 이하 |
 | 400 | `INVALID_FILE_FORMAT` | 지원하지 않는 CSV 형식 |
 | 401 | `INVALID_CREDENTIALS` | 로그인 실패 (이메일이 없거나 비밀번호가 틀림, 둘을 구분하지 않음) |
 | 409 | `EMAIL_ALREADY_EXISTS` | 회원가입 시 이미 있는 이메일 (대소문자 무시) |
@@ -528,11 +592,13 @@
 | 409 | `CONCURRENT_MODIFICATION` | 낙관적 락 충돌 (`financial_profiles.version` 또는 `transactions.version` 불일치, 예: 두 탭에서 동시에 급여 수정). 클라이언트는 다시 조회한 뒤 재시도한다 |
 | 409 | `TRANSACTION_NOT_EDITABLE` | CSV로 올린 거래를 수정·삭제하려 함 (§2.7) |
 | 409 | `IMPORT_IN_PROGRESS` | 사용자의 다른 import가 처리 중 |
+| 409 | `DATA_CHANGED` | 예측·런웨이·시뮬레이션 계산 중 데이터(세 버전·프로필 기준일)가 바뀌어 일관된 결과를 만들지 못함 (§1.4 공개 오류 매핑, 2026-12-01 추가). 클라이언트는 다시 조회한다 |
 | 422 | `INSUFFICIENT_TRANSACTION_DATA` | 관측 일수 30일 미만 |
-| 422 | `PROFILE_REQUIRED` | 재무 프로필 등록 전에 예측·런웨이·급여 시뮬레이션을 요청함 (§3.0) |
+| 422 | `PROFILE_REQUIRED` | 재무 프로필 등록 전에 예측·런웨이·소득 시뮬레이션을 요청함 (§3.0) |
 | 422 | `AMOUNT_OUT_OF_RANGE` | 합계·시뮬레이션 결과가 JavaScript 안전 정수 범위를 넘음 (§2.3) |
 | 500 | `INTERNAL_ERROR` | 예상하지 못한 서버 오류. 메시지에 내부 정보를 담지 않고 `traceId`만 준다 |
-| 503 | `ANALYTICS_UNAVAILABLE` | 폴백 단계까지 모두 실패 (데이터 부족은 `422`) |
+| 503 | `ANALYTICS_UNAVAILABLE` | 폴백 단계까지 모두 실패 (데이터 부족은 `422`). 현재 구조에서는 도달하지 않는 방어적 경로다(§1.4) |
+| 503 | `ANALYSIS_IN_PROGRESS` | 같은 사용자의 분류·이상 판정이 아직 끝나지 않아(`PENDING`·`PROCESSING`) 예측을 만들 수 없음. 장애가 아니다 (§1.4 공개 오류 매핑, 2026-12-01 추가). `Retry-After` 없음. 메시지 "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요."(2026-12-03 P6-7d 개선 D4: `PENDING`은 아직 시작 전일 수 있어 "진행 중" 대신 "아직 완료되지 않음". 코드·상태·판정은 그대로) |
 ## 7. 테스트 및 검증 기준
 - **통합 테스트**: 로컬 PostgreSQL 16의 테스트 전용 DB(AGENTS.md §9.4)로 실제 DB 제약(유니크, 부분 인덱스, ON CONFLICT)을 검증한다.
 - **멱등성**: 같은 파일 재업로드, 기간이 겹치는 파일 업로드, 같은 날 같은 금액 2건이 있는 파일, 같은 달러 거래를 다른 환율로 올린 두 파일(중복 저장 0건), 같은 키 동시 요청 2건(두 번째가 기다린 뒤 같은 응답)을 각각 테스트한다.
@@ -545,9 +611,10 @@
 - **장애 대응**: WireMock으로 Analytics의 지연(5초)과 500 응답을 재현해 폴백 단계별 응답과 서킷 OPEN 동작을 확인한다.
 - **시뮬레이션 경계값**: 2월(28/29일), `billing_day = 31`, `payday = 28`, 급여일 당일에 잔액이 0이 되는 경우, `CASH_SHORTAGE` 케이스를 테스트한다.
 - **급여 주기**: `BIWEEKLY`에서 한 달에 3회 지급되는 달, 환산 월급(`× 26 ÷ 12`) 버림, 인상 시 회당 급여 역산.
+- **P6 런웨이 계약** (2026-12-01 P6-0): 지출 직후·하루 끝 판정 시점(같은 날 부족·회복), 60개 달력 월(월별 잔액 60개, 기준일이 말일·윤년·월말), `BIWEEKLY` 기준 지급일 전후(과거·미래 anchor, 음수 차이), 정확한 누적과 표시 `DOWN`(−0.40원 → 0, 판정은 내부 값), 각 금액 반영 직후 안전 정수 검사, 회복 없음 `recovery_date = null`, 상태별 null 표, 유효 환산 월급이 현재와 같아지는 경계, 시뮬레이션의 DB 불변(버전·이벤트·스냅샷·알림).
 - **fingerprint**: 같은 날 같은 카드·가맹점·금액의 결제와 환불이 둘 다 저장되는지, 취소 행이 원거래와 매칭되는지 테스트한다.
 - **분류 오탐**: 식당에서 한 달에 한 번 비슷한 금액을 쓴 3개월 데이터가 `FIXED`가 되지 않는지 테스트한다.
-- **오프라인 회귀 검증** (Kaggle D1, CI 제외): `analytics/training/eval_baseline.py`로 **v4 규칙**의 기준값을 다시 확인한다. 기준값(2026-11-24 실행): 이상 판정 17건(변동비 판정 326건 중 5.2%), $8,000·$9,200 공사비 탐지, 반복 감지 오탐 0건, 예측 MAPE 9.6%(18개월, 최대 오차 29.8%). 규칙을 바꾼 뒤 이 값보다 나빠지면 변경을 채택하지 않는다(DATASET.md §5).
+- **오프라인 회귀 검증** (Kaggle D1, CI 제외): `analytics/training/eval_baseline.py`로 **v4 규칙**의 기준값을 다시 확인한다. 기준값(2026-11-24 과거 실행 기록): 이상 판정 17건(변동비 판정 326건 중 5.2%), $8,000·$9,200 공사비 탐지, 반복 감지 오탐 0건, 예측 MAPE 9.6%(18개월, 최대 오차 29.8%). 규칙을 바꾼 뒤 이 값보다 나빠지면 변경을 채택하지 않는다(DATASET.md §5). **현재 상태(2026-12-08):** 과거 도구와 결과 파일(`baseline_v4.json`)은 미확보다. 도구를 재구현해 인공 fixture로 검증했고 과거 도구와 같다고 검증되지 않았다. 평가 지표는 바꾸지 않았다(DATASET.md §2.9). 2026-12-08 실제 D1 회귀 평가 결과(재구현 도구 `reimpl-1`)는 DATASET.md §2.10이다. MAPE 판정은 반올림 전 정확한 값에서 소수 1자리로 **한 번만** 반올림한 값으로 하고, 4자리 표시값을 다시 반올림하지 않는다(이중 반올림 수정, 도구 `eval-baseline-reimpl-2`, 변경 전 엄격 기준 결과는 보고용으로 따로 출력, DATASET.md §2.11). 수정된 도구의 실제 재평가(1회, 계산값 동일)는 DATASET.md §2.12, 신규 회귀 비교 기준선(`analytics/data/processed/eval/baseline_rules-v4.1.json`, Git 제외, 과거 `baseline_v4.json` 복원 아님)과 비교 계약은 DATASET.md §2.14이다(2026-12-08). MAPE 통과 조건 (2026-12-08 사용자 승인 사후 조건 변경: 변경 전 "반올림 전 MAPE ≤ 9.6%", 변경 후 "MAPE를 소수 첫째 자리까지 ROUND_HALF_UP으로 반올림한 값 ≤ 9.6%". 사유: 과거 기록 정밀도가 소수 첫째 자리이고 과거 반올림 전 값이 없음. D1 기존 기록 재현 목적에만 적용하며 일반 예측 성능 기준이 아니다. DATASET §2.10). 2026-12-08 실제 D1 평가 결과는 DATASET.md §2.10.
 - **분석 결과 덮어쓰기**: 분석 요청 후 사용자가 분류를 수정하면 늦게 도착한 결과가 반영되지 않는지, 더 오래된 `ledger_version`의 스냅샷이 최신 스냅샷을 덮어쓰지 않는지 테스트한다.
 - **Analytics 422**: Analytics가 `422`를 반환해도 서킷 실패율이 오르지 않고 폴백 결과가 나가지 않는지 테스트한다.
 - **성능**: 5만 행 CSV 적재 시간을 단건 insert와 batch insert로 비교하고 결과 수치를 README에 기록한다.

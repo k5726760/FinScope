@@ -41,8 +41,8 @@
     | `payAmount` | 0원 | 급여가 없는 사용자(무직, 퇴사 시나리오) |
     | `targetSavings` | 0원 | 저축 목표가 없는 사용자 |
     | 런웨이 시뮬레이션의 `currentBalance`·`payAmount` | 0원 | 프로필과 같다 |
-    | 급여 시뮬레이션의 `newMonthlyIncome` | 현재 환산 월급 + 1원 | 인상분이 0 이하면 `400 INVALID_INCOME_INCREASE` |
-    | 급여 시뮬레이션의 `targetSavings` | 0원 | 프로필과 같다 |
+    | 소득 시뮬레이션의 `requestedMonthlyIncome` | 0원 | 0원은 소득 중단, 현재 이하도 허용 (2026-12-03 WU-C, 이전 급여 시뮬레이션의 "현재 + 1원"·`INVALID_INCOME_INCREASE` 제거) |
+    | 소득 시뮬레이션의 `targetSavings` | 0원 | 프로필과 같다 |
   - 시뮬레이션 잔액은 음수가 될 수 있다(`minBalance`). 계산값이 `±(2^53 − 1)`을 벗어나면 응답하지 않고 `422 AMOUNT_OUT_OF_RANGE`를 준다.
   - ID: `BIGINT IDENTITY`는 1부터 하나씩 늘어 실제로 2^53에 닿지 않는다. 그래도 서버는 응답 직렬화 시 2^53 − 1을 넘는 정수가 있으면 오류로 기록한다.
 - 소수 값을 문자열로 주는 이유: JSON 숫자는 받는 쪽에서 float로 읽혀 오차가 생긴다. Vue는 화면 표시만 하고 계산하지 않는다.
@@ -51,7 +51,7 @@
 |---|---|---|
 | `Authorization: Bearer <token>` | 요청 | 인증 (§2) |
 | `Idempotency-Key` | 요청 | 업로드·수동 등록에 필수. UUID 권장, 최대 100자. 유효기간 24시간: 그 안의 같은 요청은 저장된 응답, 다른 요청은 `409 IDEMPOTENCY_KEY_REUSED`. 24시간이 지난 키는 신규 키로 처리된다 (SPEC §2.4) |
-| `If-Match` | 요청 | 낙관적 락. 조회 때 받은 `ETag` 값을 그대로 보낸다 |
+| `If-Match` | 요청 | 낙관적 락. 조회 때 받은 `ETag` 값을 큰따옴표까지 그대로 보낸다(예: `"3"`). Swagger 문서에는 고정 예시를 두지 않는다(2026-12-03, 예시 값이 입력 칸에 미리 채워져 실제 버전과 다른 값이 전송되던 문제) |
 | `ETag` | 응답 | 리소스 버전. 형식 `"<version>"` (예: `"3"`) |
 | `X-Request-Id` | 요청·응답 | 요청 추적 |
 ### 1.4 CORS (Vue 프론트엔드)
@@ -74,6 +74,41 @@
 - `errors[].field`는 요청 필드 이름(camelCase)이다. 입력 검증 실패일 때만 포함한다.
 - **역할 구분 (2026-11-25 명시):** `code`와 `errors[].field`·`reason`은 **기계 판독용 계약**이고 값이 바뀌지 않는다. `message`는 사용자에게 보여 줄 수 있는 **설명 문구**이며 개선을 위해 바뀔 수 있다. 클라이언트(Vue, P7)는 `message` 문자열로 오류를 판별하지 않고 `code`(+ `field`·`reason`)로 분기한다. `traceId`는 개발자·문의용 식별자로 화면에는 보조 정보로만 표시한다.
 - `500` 응답의 `message`는 항상 고정 문구다. 내부 예외 메시지·SQL·스택 트레이스·파일 저장 경로는 어떤 응답에도 담지 않는다.
+- **`errors[].message` 추가 (2026-12-03 P6-7d 개선 WU-A, 결정 D1 R2, 설계 `docs/design/P6-7D_IMPROVEMENTS.md` §3)**: 오류 항목은 `{field, reason, message}`다. `message`는 **사용자용 한국어 설명(선택 필드)**이며 분류된 입력 오류에는 항상 있고, 분류할 수 없는 오류(예: 헤더 오류 등 기존 형태)는 생략한다. `field`·`reason`의 기존 값과 `code`·HTTP 상태·`traceId`는 바뀌지 않는다. 화면 표시에만 쓰고 분기에 쓰지 않는다.
+  ```json
+  {"code":"INVALID_REQUEST","message":"입력값이 허용 범위를 벗어났습니다.","timestamp":"2026-12-03T15:31:00+09:00","traceId":"…",
+   "errors":[{"field":"payAmount","reason":"must be less than or equal to 999999999999","message":"회당 급여 금액은 0원 이상 999,999,999,999원 이하로 입력해 주세요."}]}
+  ```
+- **입력 검증 실패의 최상위 `message`** (오류 유형별, 유형은 실제 검증 종류로 정하며 `reason`을 해석하지 않는다)
+  | 유형 | 최상위 `message` | 예 |
+  |---|---|---|
+  | 실제 JSON 문법 오류·경로를 알 수 없는 본문 오류 | 요청 본문을 읽을 수 없습니다. (`errors` 없음, 기존과 같음) | `{"a":` |
+  | 형식 | 입력 형식이 올바르지 않습니다. | 금액 `1.5`·`1.0`·`1e2`·`"100"`·`true`·`[]`·`{}`, 날짜 `2019-13-40`, 본문이 객체가 아님 |
+  | 범위 | 입력값이 허용 범위를 벗어났습니다. | 금액 최솟값 미만·최댓값 초과·Long 범위 밖 정수, 길이·바이트 한도, 미래 날짜, `limit` 1~100 밖 |
+  | 필수 | 필수 입력값이 누락되었습니다. 다시 입력해 주세요. | 필수 필드 생략·null·빈 문자열·공백만 |
+  | 지원하지 않는 필드 | 지원하지 않는 입력 항목입니다. | 시뮬레이션·거래 수정의 알 수 없는 필드, 회원가입·로그인·프로필·수동 거래 등록·분류 확정 본문의 알 수 없는 필드(아래 F7) |
+  | 지원하지 않는 값 | 지원하지 않는 입력값입니다. | `payCycle: "WEEKLY"`, 목록 밖 카테고리, 주기에 맞지 않는 필드 값 |
+  | 서로 다른 유형이 함께 | 입력값을 확인해 주세요. | |
+  | 분류할 수 없음 | 입력값이 올바르지 않습니다. (기존 일반 문구) | |
+  - 이미 승인된 고유 문구는 유지한다: 업로드 입력 오류(§4.1 표, 이 경우 `errors[].message`는 같은 고유 문구), `Idempotency-Key`·`If-Match` 헤더 오류(최상위 기존 문구, `errors[].message` 없음), 인증·업무 오류(`INVALID_CREDENTIALS` 등, `errors` 없음).
+  - 금액 형식·범위 오류가 본문 역직렬화 단계에서 나면(프로필·거래 등록) 그 1건만 보고한다(기존처럼 첫 오류에서 멈춤). 이때 `reason`은 기존 JSON 파서와 같은 `must be an integer between {최솟값} and 999999999999`다. 이전에는 `errors` 없이 "요청 본문을 읽을 수 없습니다."였다(추가 변경, 허용·거부 집합은 같음).
+  - 회원가입 비밀번호 오류는 실제 허용 조건(8~20자, 영문·숫자·특수문자, §2.4)을 안내하고 내부 바이트 한도 같은 구현 정보는 안내하지 않는다. 로그인은 필수 누락만 안내하며 비밀번호 허용 조건을 안내하지 않는다.
+- **알 수 없는 필드 거부 확대 (2026-12-04 P6-7d 개선 F7, 사용자 승인 선택지 C, 설계 §17.16)**: `POST /api/v1/auth/signup`·`POST /api/v1/auth/login`·`PUT /api/v1/me/financial-profile`·`POST /api/v1/me/transactions`·`PATCH /api/v1/me/transactions/{id}/expense-type` 본문에 정의되지 않은 필드가 있으면 값이 `null`이어도 `400 INVALID_REQUEST`, 최상위 `message` "지원하지 않는 입력 항목입니다.", `errors[] = {field: 보낸 필드 이름, reason: "unknown or not allowed field", message: "이 요청에서 지원하지 않는 입력 항목입니다."}`. 이전에는 무시하고 처리했다(계약 변경). 응답 전용·읽기 전용 필드(`monthlyIncome`, `source` 등)와 오타(`emial`)도 같다. 거부된 요청은 아무것도 저장하지 않고 멱등성 키도 남기지 않는다.
+  - 본문 역직렬화 단계 오류라서 **오류는 1건만** 보고한다(승인된 한계). 알려진 필드의 형식 오류(금액·날짜)와 알 수 없는 필드가 함께 있으면 JSON 순서와 관계없이 알려진 필드의 형식 오류가 먼저 보고될 수 있다(Jackson record 처리 순서). 필수 누락·범위 같은 Bean Validation 오류는 역직렬화가 끝난 뒤에 검사하므로, 알 수 없는 필드가 있으면 알 수 없는 필드 오류만 나온다.
+  - 전역 Jackson 설정은 바꾸지 않았다. 위 5개 본문 타입에만 엄격한 매퍼를 등록한다. 다른 본문(소득·런웨이 시뮬레이션, 거래 PATCH)은 기존 JsonNode 검사를 그대로 쓴다.
+- **사용자 문구 개선 (2026-12-04 P6-7d 개선 F1·F4·F6·F10~F13, 사용자 승인)**: 상태·`code`·`field`·`reason`은 그대로이고 `message`만 바뀌었다.
+  | 상황 | `code` | 새 `message` |
+  |---|---|---|
+  | 모든 미인증(토큰 없음·만료·위조·탈퇴 사용자) | 401 `UNAUTHORIZED` | 로그인이 필요합니다. (`INVALID_CREDENTIALS`는 그대로) |
+  | 본인 재무 프로필 없음(`GET /api/v1/me/financial-profile`) | 404 `RESOURCE_NOT_FOUND` | 등록된 재무 프로필이 없습니다. (그 밖의 404는 공통 "리소스를 찾을 수 없습니다.") |
+  | 같은 `Idempotency-Key`·다른 요청(수동 등록·CSV 업로드 공통) | 409 `IDEMPOTENCY_KEY_REUSED` | 이전 요청과 내용이 달라 처리할 수 없습니다. 입력 내용을 확인한 후 다시 시도해 주세요. |
+  | 버전(ETag) 불일치·동시 최초 생성·낙관적 락 충돌(수정) | 409 `CONCURRENT_MODIFICATION` | 최신 데이터와 일치하지 않아 수정할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요. |
+  | 거래 삭제의 `If-Match` 불일치 | 409 `CONCURRENT_MODIFICATION` | 최신 데이터와 일치하지 않아 삭제할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요. |
+  | CSV 거래 수정·삭제 | 409 `TRANSACTION_NOT_EDITABLE` | 파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다. |
+  | `payCycle` 지원하지 않는 값(프로필·런웨이 시뮬레이션) | 400 `INVALID_REQUEST` | `errors[].message` 급여 주기는 매월 지급 또는 2주마다 지급 중 하나를 선택해 주세요. |
+  | 급여 주기 조합 | 400 `INVALID_REQUEST` | `errors[].message` 예: 급여 주기가 매월 지급이면 급여일을 입력해 주세요. / 급여를 2주마다 받는 경우 급여일을 비워 주세요. (2026-12-08 F14 문구 변경, 요청값·enum은 `MONTHLY`·`BIWEEKLY` 그대로) |
+  | 금액·날짜 형식 | 400 `INVALID_REQUEST` | `errors[].message` 끝의 예시를 괄호로: "… 숫자만 입력해 주세요. (예: 3200000)", "… YYYY-MM-DD 형식의 날짜로 입력해 주세요. (예: 2026-12-03)" |
+  | 소득 시뮬레이션 금액 필드 표시명 | 400 `INVALID_REQUEST` | "변경 후 월 소득" → "변경할 월 소득" |
 ### 1.6 커서 페이지네이션
 목록 API는 모두 같은 방식이다.
 
@@ -127,8 +162,17 @@
 ```json
 {"email":"demo@example.com","password":"Passw0rd!demo"}
 ```
-- 검증: `email` 형식·최대 100자, `password`는 8자 이상이고 **UTF-8로 72바이트 이하**.
-  - BCrypt는 72바이트를 넘는 부분을 조용히 버린다. 한글은 한 글자가 3바이트라 "64자 이하"만 검사하면 한글 25자 이후는 비밀번호에 반영되지 않는다. 그래서 글자 수가 아니라 바이트 수로 막는다.
+- 검증: `email` 형식·최대 100자. `password`는 **8자 이상 20자 이하**, **영문 대소문자·숫자·특수문자(공백을 뺀 출력 가능한 ASCII, `!`(0x21)~`~`(0x7E))만**(2026-12-03 P6-7d 개선 WU-A 보완, 사용자 승인 계약 변경).
+  - 문자 조합은 강제하지 않는다: 영문만·숫자만·특수문자만도 길이와 허용 문자를 지키면 통과한다. 대문자·소문자 혼합, 영문+숫자, 특수문자 포함을 요구하지 않는다.
+  - 영문 대소문자를 구분한다(`Password123` ≠ `password123`). 서버는 값을 바꾸지 않는다(trim·대소문자 변환·정규화 없음). BCrypt `encode`·`matches` 그대로.
+  - 한글·이모지·공백·탭·줄바꿈·제어 문자·그 밖의 유니코드는 허용하지 않는다.
+  - 내부 안전장치: **UTF-8 72바이트 이하** 검사(`@Utf8MaxBytes(72)`)를 유지한다. BCrypt는 72바이트를 넘는 부분을 조용히 버리기 때문이다. 새 정책(ASCII 20자 이하)에서는 사실상 걸리지 않으며, 사용자 안내 문구에 바이트 정보를 쓰지 않는다.
+  - 이전 정책: 8자 이상·글자 수 상한 없음·72바이트 이하·문자 제한 없음. 이전 정책으로 가입한 사용자(한글·20자 초과·공백 포함 비밀번호)의 로그인은 그대로 된다(로그인 검증은 필수 입력만, 기존 해시 변경 없음).
+  - 오류(§1.5 R2): 필수 누락 `must not be null`(REQUIRED) "비밀번호를 입력해 주세요." / 8자 미만 `must be at least 8 characters`(RANGE) "비밀번호는 8자 이상으로 입력해 주세요." / 20자 초과 `must be at most 20 characters`(RANGE, 새 reason) "비밀번호는 20자 이하로 입력해 주세요." / 허용 문자 밖(공백 포함) `must contain only ASCII letters, digits and symbols without spaces`(FORMAT, 새 reason) "비밀번호는 영문, 숫자, 특수문자만 사용할 수 있습니다." / 내부 바이트 한도 `must be at most 72 bytes in UTF-8`(RANGE, 기존 reason) "영문, 숫자, 특수문자를 사용하여 8~20자로 입력해 주세요."
+  ```json
+  {"code":"INVALID_REQUEST","message":"입력값이 허용 범위를 벗어났습니다.","timestamp":"…","traceId":"…",
+   "errors":[{"field":"password","reason":"must be at most 20 characters","message":"비밀번호는 20자 이하로 입력해 주세요."}]}
+  ```
 - `201 Created`, `Location: /api/v1/me`
 ```json
 {"userId":1,"email":"demo@example.com","createdAt":"2026-11-24T15:31:00+09:00"}
@@ -179,7 +223,7 @@
   "targetSavings": 0
 }
 ```
-- 프로필이 없을 때: `If-Match` 없이 보내면 생성, `201 Created`.
+- 프로필이 없을 때: `If-Match` 없이 보내면 생성, `201 Created`. 프로필이 없는데 `If-Match`를 보내면 `409 CONCURRENT_MODIFICATION`이므로 최초 생성 때는 비워 둔다.
 - 프로필이 있을 때: **`If-Match` 필수**. 없으면 `400 INVALID_REQUEST`, 버전이 다르면 `409 CONCURRENT_MODIFICATION`(SPEC §6). 성공하면 `200 OK`와 새 `ETag`.
 - 검증: SCHEMA §2 제약과 같다. `MONTHLY`면 `payday`(1~28) 필수·`payAnchorDate`는 `null`, `BIWEEKLY`면 반대. `balanceAsOf`는 오늘(KST)보다 미래일 수 없다.
 - 프로필을 처음 만들거나 **어떤 값이든 실제로 바뀌면** 프로필 `version`이 오르고 아웃박스에 `ForecastRequested` 이벤트를 기록한다. 이 이벤트로 스냅샷을 다시 만들고 알림을 확인한다(SPEC §3.0, §4). 모든 값이 같은 `PUT`은 버전·`ETag`·이벤트가 바뀌지 않는다.
@@ -207,7 +251,7 @@
   |---|---|---|---|
   | `Idempotency-Key` 없음·공백 | 400 `INVALID_REQUEST` | `Idempotency-Key` / `required header is missing` | 요청 식별 정보가 누락되었습니다. 다시 시도해 주세요. |
   | `Idempotency-Key` 100자 초과 | 400 `INVALID_REQUEST` | `Idempotency-Key` / `must be at most 100 characters` | 요청 식별 정보가 올바르지 않습니다. 다시 시도해 주세요. |
-  | `sourceType` 없음·지원 안 함 | 400 `INVALID_REQUEST` | `sourceType` / `must be KAGGLE_SAMPLE or DOMESTIC_CARD` | 지원하지 않는 데이터 유형입니다. KAGGLE_SAMPLE 또는 DOMESTIC_CARD 중에서 선택해 주세요. |
+  | `sourceType` 없음·지원 안 함 | 400 `INVALID_REQUEST` | `sourceType` / `must be KAGGLE_SAMPLE or DOMESTIC_CARD` | 데이터 유형은 캐글 샘플 데이터 또는 국내 카드 데이터 중 하나를 선택해 주세요. (2026-12-04 F8) |
   | `DOMESTIC_CARD`에 환율 | 400 `INVALID_REQUEST` | `exchangeRate` / `must be empty for KRW files` | 국내 카드 데이터는 원화이므로 환율을 입력할 수 없습니다. |
   | `KAGGLE_SAMPLE`에 환율 없음 | 400 `INVALID_REQUEST` | `exchangeRate` / `required for KAGGLE_SAMPLE` | 원화 환산에 필요한 환율을 입력해 주세요. |
   | 환율 형식·범위 오류(0 이하, 문자, 정수 9자리 이상, 소수 5자리 이상, 지수 표기) | 400 `INVALID_REQUEST` | `exchangeRate` / `must be a positive decimal with up to 8 integer and 4 fraction digits` | 환율은 0보다 큰 숫자로, 정수 8자리·소수 4자리 이내로 입력해 주세요. |
@@ -220,11 +264,12 @@
   | 첫 줄이 선택한 유형의 헤더와 다름 | 400 `INVALID_FILE_FORMAT` | — | 선택한 데이터 유형과 CSV 파일의 형식이 일치하지 않습니다. |
   | 빈 줄만 있어 헤더가 없음 | 400 `INVALID_FILE_FORMAT` | — | CSV 파일에 헤더(첫 줄)가 없습니다. |
   | CSV 구조 오류(닫히지 않은 따옴표 등 파서 오류) | 400 `INVALID_FILE_FORMAT` | — | CSV 파일의 구조가 올바르지 않습니다. |
-  | 같은 키·다른 요청 | 409 `IDEMPOTENCY_KEY_REUSED` | — | 이전 요청과 다른 내용입니다. 새로운 요청으로 다시 시도해 주세요. |
+  | 같은 키·다른 요청 | 409 `IDEMPOTENCY_KEY_REUSED` | — | 이전 요청과 내용이 달라 처리할 수 없습니다. 입력 내용을 확인한 후 다시 시도해 주세요. (2026-12-04 F11, 수동 등록과 같은 공통 문구) |
   | 같은 사용자의 업로드가 `PENDING`/`PROCESSING` | 409 `IMPORT_IN_PROGRESS` | — | 현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요. |
 
   - 헤더 불일치 문구는 "유형을 잘못 골랐다"와 "지원하지 않는 형식의 파일"을 구분하지 않는다. 서버가 실제로 아는 것은 헤더가 다르다는 사실뿐이기 때문이다.
-  - P2 수동 등록(`POST /api/v1/me/transactions`)의 `Idempotency-Key` 누락·재사용 문구는 이번에 바꾸지 않았다(기존 "입력값이 올바르지 않습니다." / "같은 Idempotency-Key로 다른 요청을 보냈습니다."). 통일은 P7에서 별도 승인 후 검토한다.
+  - P2 수동 등록(`POST /api/v1/me/transactions`)의 `Idempotency-Key` 누락 문구는 기존 "입력값이 올바르지 않습니다." 그대로다. 키 재사용 문구는 2026-12-04 P6-7d 개선 F11로 업로드와 같은 공통 문구가 되었다(이전: 수동 등록 "같은 Idempotency-Key로 다른 요청을 보냈습니다.", 업로드 "이전 요청과 다른 내용입니다. 새로운 요청으로 다시 시도해 주세요.").
+  - Swagger `exchangeRate` 입력 칸에는 고정 예시를 채우지 않는다(2026-12-04 F9). 예시 값(1345)은 설명에만 있다. 거래 목록 `category`도 같다(예: Groceries).
   - Swagger UI는 필수 헤더가 비어 있으면 요청을 보내지 않는다. 헤더 누락은 `curl.exe`로 직접 확인한다(`docs/manual-test/p3/README.md` §4).
 ### 4.2 `GET /api/v1/me/imports/{importId}` — 처리 상태
 - Vue는 `status`가 `PENDING`/`PROCESSING`인 동안 **2초 간격으로 폴링**한다(최대 5분).
@@ -365,39 +410,216 @@
 - 같은 트랜잭션에서 값이 실제로 바뀌었으면 `users.ledger_version`을 올리고 `AnomalyCheckRequested` 이벤트(영향 범위 재판정)를 기록한다(SPEC §3.0, §3.C).
 ### 4.5 `GET /api/v1/categories` — 표준 카테고리 (인증 불필요)
 ```json
-{"items":[{"code":"Groceries","fixedByRule":false,"recurrenceExcluded":true},{"code":"Utilities","fixedByRule":true,"recurrenceExcluded":false}]}
+{"items":[{"code":"Groceries","displayName":"장보기","fixedByRule":false,"recurrenceExcluded":true},{"code":"Utilities","displayName":"공과금","fixedByRule":true,"recurrenceExcluded":false}]}
 ```
 - `fixedByRule`: SPEC §3.A 카테고리 규칙으로 `FIXED`가 되는지. `recurrenceExcluded`: 반복 판정 제외 목록인지.
+- `displayName` (2026-12-03 P6-7d 개선 WU-D, 결정 D5): 화면 표시용 한국어 이름. **표시 전용**이다 — 요청·CSV·저장·분석 값은 계속 `code`이고, `displayName`을 요청 값으로 보내면 기존처럼 `400`. 22개: Restaurants 외식, Fast Food 패스트푸드, Coffee Shops 카페, Alcohol & Bars 주류·주점, Food & Dining 기타 식비, Groceries 장보기, Gas & Fuel 주유·연료비, Shopping 쇼핑, Electronics & Software 전자제품·소프트웨어, Entertainment 공연·여가, Movies & DVDs 영화·영상, Music 음악, Television TV·OTT, Haircut 미용, Home Improvement 인테리어·집수리, Mortgage & Rent 주거비, Utilities 공과금, Internet 인터넷, Mobile Phone 휴대폰 요금, Auto Insurance 자동차 보험, Credit Card Payment 카드 대금, Paycheck 급여. 코드·순서·규칙·`Credit Card Payment` 제외·`Paycheck` 정책은 바뀌지 않는다.
 ### 4.6 제공하지 않는 것
 - CSV 거래의 수정·삭제, 삭제된 수동 거래 되살리기, 업로드 취소, 회원 탈퇴.
 - 데모 데이터를 다시 올리고 싶으면 새 계정으로 업로드한다.
 ## 5. 분석 결과
+### 5.0 공통 규칙 (예측이 필요한 조회, 2026-12-01 P6-0 사용자 승인)
+- 대상: §5.1 예측, §5.2 런웨이, §5.3 런웨이 시뮬레이션, §5.4 소득 시뮬레이션. 모두 내부 `ForecastProvider`의 결과를 쓰며 분석을 다시 구현하지 않는다(SPEC §1.4).
+- 기준일은 프로필의 `balanceAsOf`다(SPEC §3.0). 프로필이 없으면 `422 PROFILE_REQUIRED`.
+- **조회는 쓰기를 하지 않는다.** 프로필·원장·분석 버전·아웃박스 이벤트·스냅샷·알림이 바뀌지 않는다. 시뮬레이션 가정값도 저장하지 않는다.
+- **`200`의 뜻**: 계산 결과가 있다는 뜻이다. 분석 결과가 완전히 정상이라는 보장은 아니다. 품질은 `source`·`degraded`·`lowConfidence`·`analysisIntegrity`·`forecastRefreshFailed` 등으로 따로 표시한다(아래 품질 객체).
+- **오류** (SPEC §1.4 "공개 오류 매핑", SPEC §6)
+  | 상태 | 코드 | 상황 |
+  |---|---|---|
+  | `422` | `PROFILE_REQUIRED` | 프로필 없음 |
+  | `422` | `INSUFFICIENT_TRANSACTION_DATA` | 관측 일수 30일 미만 |
+  | `422` | `AMOUNT_OUT_OF_RANGE` | 예측·계산 결과가 안전 정수 범위 밖(SPEC §2.3) |
+  | `503` | `ANALYSIS_IN_PROGRESS` | 같은 사용자의 분류·이상 판정이 아직 끝나지 않음(`PENDING`·`PROCESSING`). 장애가 아니다. `message`: "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요."(2026-12-03 변경, 코드·상태 그대로) |
+  | `409` | `DATA_CHANGED` | 계산 중 데이터가 바뀌어 일관된 결과를 만들지 못함 |
+  | `503` | `ANALYTICS_UNAVAILABLE` | 폴백까지 모두 실패. **현재 구조에서는 도달하지 않는 방어적 경로**이며 구현·검증된 경로로 보지 않는다 |
+  | `500` | `INTERNAL_ERROR` | Analytics 계약 위반·설정 오류 등(SPEC §1.4) |
+  - `Retry-After` 헤더는 보내지 않는다.
+  - **재조회 지침 (P7)**: 무한 반복하지 않는다. `503 ANALYSIS_IN_PROGRESS`는 "분석이 아직 완료되지 않음"을 표시하고 지연을 늘리며(예: 5초 → 10초 → 30초) 정해진 횟수(예: 3회)까지만 자동 재조회한 뒤 수동 새로고침을 안내한다. `409 DATA_CHANGED`는 즉시 1회 자동 재조회하고, 다시 `409`이면 수동 새로고침을 안내한다. 구체적인 횟수·간격은 P7에서 정한다.
+  - **relay가 꺼진 환경**: relay(`app.outbox.relay`)는 base·local·test에서 기본으로 꺼져 있다. 이때는 `PENDING` 분류·이상 판정 이벤트가 처리되지 않아 `503 ANALYSIS_IN_PROGRESS`가 계속될 수 있다. 개발·수동 검증에서 이 응답이 계속되면 relay 설정과 아웃박스 상태를 먼저 확인한다.
+- **정합성 기준 시점**: 예측 결과는 `ForecastProvider`의 마지막 정합성 확인 시점(T1)의 데이터와 일관된다. 응답 시점까지의 최신성은 보장하지 않는다. 런웨이 계열은 T1 뒤 프로필 버전·기준일이 바뀌었으면 `409 DATA_CHANGED`로 응답하고, 원장·분류·이상 판정만 바뀐 것은 오류로 보지 않는다(SPEC §1.4 "공개 조회 정합성"). 상위 서비스의 추가 재호출은 없으며 조회 1건당 Analytics HTTP는 최대 4회다(최악 약 18초는 설정값으로 계산한 추정치이며 실측·상한이 아니다).
+- **값 규칙** (§1.2): 필드는 생략하지 않는다. `null`은 "계산할 수 없거나 해당 없음", `0`은 "계산 결과가 실제로 0"이다. 금액은 정수, 일평균·비율·개월 수는 10진수 문자열이다. 내부 데이터 버전 값, 버전 일치 여부, 분석 엔진 버전(`analyticsVersion`), 기준 개월 수는 공개하지 않는다.
+
+**공통 예측 품질 객체 (`forecast`)** — §5.2·§5.3·§5.4 응답에 같은 모양으로 넣는다. §5.1 응답은 같은 필드를 최상위에 가진다.
+
+| 필드 | 타입 | 뜻 | `null` |
+|---|---|---|---|
+| `source` | enum | `ANALYTICS` \| `SNAPSHOT` \| `SIMPLE_AVERAGE` (SPEC §1.4) | 없음 |
+| `fallbackReason` | enum | 폴백한 이유: `ANALYTICS_OUTAGE`(장애) \| `INPUT_LIMIT`(Core 입력 용량 제한) | `ANALYTICS`이면 null |
+| `degraded` | boolean | 실시간 분석 결과가 아님(폴백) | 없음 |
+| `lowConfidence` | boolean | 데이터 품질이 낮음(수집 비율·미분류 비율, 단순 평균). `degraded`와 다른 뜻 | 없음 |
+| `dailyAverageScope` | enum | 일평균의 범위: `VARIABLE_ONLY`(변동비만, 고정비는 일정으로 따로) \| `TOTAL_EXPENSE`(고정비 포함 전체 지출, 단순 평균) | 없음 |
+| `targetMonth` | `YYYY-MM` | **요청** 대상 월(`balanceAsOf`가 속한 달) | 없음 |
+| `resultTargetMonth` | `YYYY-MM` | 결과가 실제로 예측한 대상 월 | 없음 |
+| `snapshotMonth` | `YYYY-MM` | 직전 달 스냅샷을 썼을 때 그 대상 월(= `resultTargetMonth ≠ targetMonth`) | 같은 달이면 null |
+| `dataAsOfDate` | 날짜 | 결과를 만든 기준일. 같은 달 스냅샷이라도 현재 `balanceAsOf`와 다를 수 있다 | 없음 |
+| `generatedAt` | 일시 | 스냅샷 생성 시각 | `SNAPSHOT`이 아니면 null |
+| `computedAt` | 일시 | 이번 조회에서 결과를 만든 시각(앱 Clock). `generatedAt`과 다르다 | 없음 |
+| `analysisIntegrity` | enum | `OK` \| `UNRESOLVED`(해결되지 않은 분석 실패가 있음). `UNRESOLVED`여도 결과는 주지만 확정적인 정상 예측으로 표시하지 않는다 | 없음 |
+| `forecastRefreshFailed` | boolean | **저장된 예측(스냅샷) 갱신**이 실패한 상태. 이번 조회의 실시간 분석 성공 여부와 별개다 | 없음 |
+
+- 품질 객체의 `targetMonth`는 요청 기준이고, 응답 최상위의 `staleBalance`(잔액 기준일이 오늘보다 35일 넘게 지남, SPEC §3.0)와는 다른 값이다. 새 품질 상태값은 만들지 않는다.
 ### 5.1 `GET /api/v1/me/forecast` — 월 지출 예측
-- 기준일은 프로필의 `balanceAsOf`다(SPEC §3.0). 프로필이 없으면 `422 PROFILE_REQUIRED`. 런웨이(§5.2, §5.3)와 급여 시뮬레이션(§5.4)도 같다.
+**필드** (2026-12-01 P6-0 결정 ②·③. 내부 `ForecastView`는 바꾸지 않고 공개 DTO만 정한다)
+
+| 필드 | 기준 | 뜻 | `null` |
+|---|---|---|---|
+| `asOfDate` | 요청 | 요청 기준일(프로필 `balanceAsOf`) | 없음 |
+| `targetMonth` | 요청 | 요청 대상 월 | 없음 |
+| `resultTargetMonth`·`snapshotMonth`·`dataAsOfDate` | 결과 | §5.0 품질 객체와 같음 | §5.0 |
+| `basisStart`·`basisEnd` | 결과 | 결과를 만든 기준 기간 | 없음 |
+| `observedDays` | 결과 | 기준 기간의 관측 일수 | 없음 |
+| `coverageRatio` | 결과 | 수집 비율(소수 2자리 문자열) | 없음 |
+| `predictedMonthlyExpense` | 요청 | **요청 대상 월**의 예상 지출 | 직전 달 스냅샷이면 null |
+| `resultPredictedMonthlyExpense` | 결과 | 결과 대상 월의 예상 지출(직전 달이면 참고값). 같은 달이면 `predictedMonthlyExpense`와 같다 | 없음 |
+| `longTermMonthlyExpense` | 결과 | 평균 월(30.4375일) 기준 장기 예상 지출(SPEC §3.D) | 없음 |
+| `fixedBreakdownAvailable` | 결과 | 고정비를 따로 구분할 수 있는지 | 없음 |
+| `fixedMonthlyTotal` | 결과 | 고정비 월 합계 | `fixedBreakdownAvailable = false`이면 null |
+| `fixedSchedule` | 결과 | `[{name, amount, billingDay}]`. `fixedBreakdownAvailable = true`이면 `[]`은 "고정비 없음", `false`이면 `[]`은 "구분 불가" | 생략·null 없음(항상 배열) |
+| `dailyAverageScope` | 결과 | §5.0 | 없음 |
+| `variableDailyAverage` | 결과 | 변동비 일평균 | `VARIABLE_ONLY`가 아니면 null |
+| `totalDailyAverage` | 결과 | 고정비 포함 전체 지출 일평균 | `TOTAL_EXPENSE`가 아니면 null |
+| `anomalyTotal` | 결과 | 기준 기간 이상 지출 합계(예측에서 제외) | 없음 |
+| `lowConfidence`·`source`·`fallbackReason`·`degraded`·`analysisIntegrity`·`forecastRefreshFailed`·`generatedAt`·`computedAt` | 결과 | §5.0 | §5.0 |
+| `staleBalance` | 프로필 | `balanceAsOf`가 오늘보다 35일 넘게 지났는지 | 없음 |
+
+**예시 1 — `ANALYTICS`** (D1 데모 프로필의 기존 예시 값, DATASET.md §7. `fixedSchedule`은 9개 중 첫 항목만. D1 실제 실행 재현은 G5 전이라 미검증)
 ```json
 {
   "asOfDate": "2019-10-01",
   "targetMonth": "2019-10",
+  "resultTargetMonth": "2019-10",
+  "snapshotMonth": null,
+  "dataAsOfDate": "2019-10-01",
   "basisStart": "2019-07-01",
   "basisEnd": "2019-09-30",
   "observedDays": 92,
   "coverageRatio": "1.00",
   "predictedMonthlyExpense": 2839248,
+  "resultPredictedMonthlyExpense": 2839248,
   "longTermMonthlyExpense": 2823473,
+  "fixedBreakdownAvailable": true,
   "fixedMonthlyTotal": 1969874,
-  "variableDailyAverage": "28044.30",
   "fixedSchedule": [{"name":"Mortgage Payment","amount":1479500,"billingDay":2}],
+  "dailyAverageScope": "VARIABLE_ONLY",
+  "variableDailyAverage": "28044.30",
+  "totalDailyAverage": null,
   "anomalyTotal": 431154,
   "lowConfidence": false,
   "source": "ANALYTICS",
+  "fallbackReason": null,
   "degraded": false,
-  "snapshotMonth": null,
+  "analysisIntegrity": "OK",
+  "forecastRefreshFailed": false,
+  "generatedAt": null,
+  "computedAt": "2026-12-01T10:00:00+09:00",
   "staleBalance": true
 }
 ```
-- 예시 값은 D1 데모 프로필(`balanceAsOf = 2019-10-01`)을 SPEC의 예측 규칙으로 계산한 실제 값이다(DATASET.md §7). `fixedSchedule`은 9개 항목 중 첫 항목만 적었다.
-- `source`: `ANALYTICS` \| `SNAPSHOT` \| `SIMPLE_AVERAGE` (SPEC §1.4).
-- 관측 일수 30일 미만: `422 INSUFFICIENT_TRANSACTION_DATA`. 장애로 폴백도 불가: `503 ANALYTICS_UNAVAILABLE`.
+**예시 2 — 같은 달 `SNAPSHOT`** (Analytics 장애로 예시 1과 같은 내용의 저장된 스냅샷을 쓴 경우. 형식 설명용)
+```json
+{
+  "asOfDate": "2019-10-01",
+  "targetMonth": "2019-10",
+  "resultTargetMonth": "2019-10",
+  "snapshotMonth": null,
+  "dataAsOfDate": "2019-10-01",
+  "basisStart": "2019-07-01",
+  "basisEnd": "2019-09-30",
+  "observedDays": 92,
+  "coverageRatio": "1.00",
+  "predictedMonthlyExpense": 2839248,
+  "resultPredictedMonthlyExpense": 2839248,
+  "longTermMonthlyExpense": 2823473,
+  "fixedBreakdownAvailable": true,
+  "fixedMonthlyTotal": 1969874,
+  "fixedSchedule": [{"name":"Mortgage Payment","amount":1479500,"billingDay":2}],
+  "dailyAverageScope": "VARIABLE_ONLY",
+  "variableDailyAverage": "28044.30",
+  "totalDailyAverage": null,
+  "anomalyTotal": 431154,
+  "lowConfidence": false,
+  "source": "SNAPSHOT",
+  "fallbackReason": "ANALYTICS_OUTAGE",
+  "degraded": true,
+  "analysisIntegrity": "OK",
+  "forecastRefreshFailed": false,
+  "generatedAt": "2026-11-20T04:00:12+09:00",
+  "computedAt": "2026-12-01T10:00:00+09:00",
+  "staleBalance": true
+}
+```
+- 같은 달 스냅샷이라도 같은 달 안에서 기준일만 바뀐 뒤 아직 다시 만들어지지 않았으면 `dataAsOfDate`가 `asOfDate`와 다르다.
+
+**예시 3 — 직전 달 `SNAPSHOT`** (형식 설명용 값이며 실제 계산 결과가 아니다)
+```json
+{
+  "asOfDate": "2019-10-01",
+  "targetMonth": "2019-10",
+  "resultTargetMonth": "2019-09",
+  "snapshotMonth": "2019-09",
+  "dataAsOfDate": "2019-09-20",
+  "basisStart": "2019-06-01",
+  "basisEnd": "2019-08-31",
+  "observedDays": 92,
+  "coverageRatio": "1.00",
+  "predictedMonthlyExpense": null,
+  "resultPredictedMonthlyExpense": 2809874,
+  "longTermMonthlyExpense": 2822124,
+  "fixedBreakdownAvailable": true,
+  "fixedMonthlyTotal": 1969874,
+  "fixedSchedule": [{"name":"Mortgage Payment","amount":1479500,"billingDay":2}],
+  "dailyAverageScope": "VARIABLE_ONLY",
+  "variableDailyAverage": "28000.00",
+  "totalDailyAverage": null,
+  "anomalyTotal": 214500,
+  "lowConfidence": false,
+  "source": "SNAPSHOT",
+  "fallbackReason": "ANALYTICS_OUTAGE",
+  "degraded": true,
+  "analysisIntegrity": "OK",
+  "forecastRefreshFailed": false,
+  "generatedAt": "2026-11-20T04:00:12+09:00",
+  "computedAt": "2026-12-01T10:00:00+09:00",
+  "staleBalance": true
+}
+```
+- `resultPredictedMonthlyExpense`는 2019-09(30일) 기준 참고값이다. 요청 월(2019-10, 31일) 일수로 다시 계산하지 않는다(SPEC §4).
+
+**예시 4 — `SIMPLE_AVERAGE`** (형식 설명용 값. T = 8,580,000원, 관측 92일로 SPEC §1.4 D1·D2 식을 적용)
+```json
+{
+  "asOfDate": "2019-10-01",
+  "targetMonth": "2019-10",
+  "resultTargetMonth": "2019-10",
+  "snapshotMonth": null,
+  "dataAsOfDate": "2019-10-01",
+  "basisStart": "2019-07-01",
+  "basisEnd": "2019-09-30",
+  "observedDays": 92,
+  "coverageRatio": "1.00",
+  "predictedMonthlyExpense": 2891087,
+  "resultPredictedMonthlyExpense": 2891087,
+  "longTermMonthlyExpense": 2838628,
+  "fixedBreakdownAvailable": false,
+  "fixedMonthlyTotal": null,
+  "fixedSchedule": [],
+  "dailyAverageScope": "TOTAL_EXPENSE",
+  "variableDailyAverage": null,
+  "totalDailyAverage": "93260.87",
+  "anomalyTotal": 431154,
+  "lowConfidence": true,
+  "source": "SIMPLE_AVERAGE",
+  "fallbackReason": "ANALYTICS_OUTAGE",
+  "degraded": true,
+  "analysisIntegrity": "OK",
+  "forecastRefreshFailed": false,
+  "generatedAt": null,
+  "computedAt": "2026-12-01T10:00:00+09:00",
+  "staleBalance": true
+}
+```
+- 단순 평균의 `fixedSchedule: []`은 "구분 불가"이고 `fixedMonthlyTotal`은 0이 아니라 null이다.
+- 오류는 §5.0 표와 같다.
 ### 5.2 `GET /api/v1/me/runway` — 저장된 프로필로 런웨이 계산
 ```json
 {
@@ -415,14 +637,33 @@
   "runwayDays": null,
   "runwayMonths": null,
   "monthlyBalances": [{"month":"2019-10","endBalance":7568796}],
-  "forecast": {"source":"ANALYTICS","degraded":false,"lowConfidence":false,"targetMonth":"2019-10"},
+  "forecast": {
+    "source": "ANALYTICS",
+    "fallbackReason": null,
+    "degraded": false,
+    "lowConfidence": false,
+    "dailyAverageScope": "VARIABLE_ONLY",
+    "targetMonth": "2019-10",
+    "resultTargetMonth": "2019-10",
+    "snapshotMonth": null,
+    "dataAsOfDate": "2019-10-01",
+    "generatedAt": null,
+    "computedAt": "2026-12-01T10:00:00+09:00",
+    "analysisIntegrity": "OK",
+    "forecastRefreshFailed": false
+  },
   "staleBalance": true
 }
 ```
-- `status`와 날짜 필드의 관계는 SPEC §3.D 상태표와 같다. 해당 없는 날짜는 `null`.
-- `runwayMonths`는 문자열(`"3.5"`), `DEPLETING`일 때만 값이 있다.
-- 예시는 §3 프로필(잔액 5,000,000원, 2주 급여)의 계산 결과다. `monthlyBalances`는 60개월 중 첫 달만 적었다. `startDate`는 `balanceAsOf` 다음 날이다(SPEC §3.D).
-- 같은 프로필에서 잔액만 300,000원이면 `status = "CASH_SHORTAGE"`, `shortageDate = "2019-10-02"`, `recoveryDate = "2019-10-11"`, `minBalance = -1592747`이 된다(DATASET.md §7).
+- `status`와 날짜 필드의 관계는 SPEC §3.D 상태표와 "상태별 반환 값" 표를 따른다. 해당 없는 날짜는 `null`. `minBalance`와 `monthlyBalances`는 모든 상태에서 준다. DATASET.md §7 표는 `DEPLETING`의 최저 잔액을 "—"로 적었지만 이는 기존 데모 표 표현이며, API는 N7(2026-12-01)에 따라 값을 준다.
+- `runwayMonths`는 문자열(`"3.5"`), 기간 안에 소진하는 `DEPLETING`일 때만 값이 있다.
+- `monthlyBalances`는 `balanceAsOf`가 속한 달부터 **정확히 60개**다(SPEC §3.D 시뮬레이션 기간). `startDate`는 `balanceAsOf` 다음 날이다.
+- 하루 판정 순서는 SPEC §3.D(변동비 → 고정비 → 급여 전 부족·최저 잔액 판정 → 급여 → 하루 종료 회복·종료 잔액)를 따른다. 같은 날 부족과 회복이 함께 생길 수 있다.
+- `minBalance`·`endBalance`는 정확한 내부 잔액을 0 방향으로 버린 표시값이다(SPEC §2.3). 부족·회복 판정은 표시값이 아니라 내부 값으로 한다. 내부 잔액 −0.40원은 표시 `0`이 될 수 있다.
+- `forecast`는 §5.0 품질 객체다. 런웨이 계산에 쓴 예측의 출처·품질만 담고, 고정비 일정·일평균 같은 예측 상세는 담지 않는다(상세는 §5.1).
+- 예시 값은 §3 프로필(잔액 5,000,000원, 2주 급여)의 DATASET.md §7 값이다. `monthlyBalances`는 60개 중 첫 달만 적었다. 이 값은 P6 정확 누적 규칙의 실제 실행 결과가 아니며 D1 재현은 G5 전이라 미검증이다.
+- 같은 프로필에서 잔액만 300,000원이면 `status = "CASH_SHORTAGE"`, `shortageDate = "2019-10-02"`, `recoveryDate = "2019-10-11"`, `minBalance = -1592747`이 된다(DATASET.md §7, 같은 이유로 미검증).
+- 오류는 §5.0 표와 같다. 예측 이후 프로필이 바뀌었으면 `409 DATA_CHANGED`.
 ### 5.3 `POST /api/v1/me/runway/simulations` — 가정값으로 런웨이 계산 (저장 안 함)
 - 프로필 값 중 바꿔 보고 싶은 것만 보낸다. 보내지 않은 필드는 저장된 프로필 값을 쓴다. 상태를 바꾸지 않으므로 `Idempotency-Key`가 필요 없다.
 ```json
@@ -433,38 +674,105 @@
   "payAnchorDate": null
 }
 ```
-- `200 OK`, 본문은 §5.2와 같다. 위 예시(잔액 5,000,000원 유지 시 `currentBalance`를 빼고 보냄)는 `DEPLETING`, `depletionDate = "2020-01-24"`, `runwayDays = 115`, `runwayMonths = "3.7"`이다(DATASET.md §7 "급여 감소").
-- `payCycle`을 바꾸면 그 주기에 맞는 필드도 함께 보내야 한다(검증은 §3과 같다).
-### 5.4 `POST /api/v1/me/salary-simulations` — 급여 인상 시 추가 가용 예산 (저장 안 함)
+- `200 OK`, 본문은 §5.2와 같다(`forecast` 품질 객체 포함). 위 예시(잔액 5,000,000원 유지 시 `currentBalance`를 빼고 보냄)는 `DEPLETING`, `depletionDate = "2020-01-24"`, `runwayDays = 115`, `runwayMonths = "3.7"`이다(DATASET.md §7 "급여 감소", 미검증).
+
+**요청 규칙** (2026-12-01 P6-0 결정 ⑥·N9 사용자 승인, SPEC §3.D "가정값 시뮬레이션 입력")
+
+| 경우 | 처리 |
+|---|---|
+| 허용 필드 | `currentBalance`, `payCycle`, `payAmount`, `payday`, `payAnchorDate`만 |
+| 필드 생략 | 저장된 프로필 값 사용 |
+| `{}` | `200`, `GET /runway`와 같은 결과 |
+| 본문 없음·JSON 아님 | `400 INVALID_REQUEST` |
+| `currentBalance`·`payCycle`·`payAmount`에 명시적 `null` | `400 INVALID_REQUEST` |
+| `payCycle` 변경 | 새 주기에 필요한 필드(`MONTHLY` → `payday`, `BIWEEKLY` → `payAnchorDate`) 필수. 반대 주기 필드의 저장값은 버린다. 반대 주기 필드에 `null`이 아닌 값이 있으면 `400` |
+| `payCycle` 유지 | 같은 조합 규칙 적용: 그 주기의 필드만 바꿀 수 있고, 필요한 필드에 명시적 `null`이면 `400`, 반대 주기 필드에 `null`이 아닌 값이면 `400` |
+| 값 범위 | 프로필과 같다(§1.2·§3): 금액 0 ~ 999,999,999,999, `payday` 1~28. 벗어나면 `400 INVALID_REQUEST` |
+| 금지 필드 `targetSavings`·`balanceAsOf`·`userId`·버전 값, 그 밖의 알 수 없는 필드 | 값이 `null`이어도 필드가 있으면 `400 INVALID_REQUEST`(`errors[].field` = 그 필드). `targetSavings`는 런웨이 계산(SPEC §3.D)에 쓰이지 않아 받지 않는다(§5.4에서만 받음) |
+| 계산 결과가 안전 정수 범위 밖 | `422 AMOUNT_OUT_OF_RANGE` (입력 검증 `400`과 구분) |
+
+- 알 수 없는 필드 거부는 이 요청 DTO 범위에서만 엄격하게 한다. 전역 Jackson 설정은 바꾸지 않는다. 생략과 명시적 `null`을 구분해서 읽는다.
+- 가정값은 저장하지 않는다. 프로필·원장·분석 버전·이벤트·스냅샷·알림이 바뀌지 않는다.
+- 오류는 §5.0 표에 위 `400`을 더한 것이다.
+### 5.4 `POST /api/v1/me/income-simulations` — 소득 증가·유지·감소·중단 시뮬레이션 (저장 안 함)
+- **계약 변경 (2026-12-03 P6-7d 개선 WU-C, 결정 D8·D9, 사용자 승인)**: 이전 `POST /api/v1/me/salary-simulations`(급여 인상 전용, 현재 이하면 `400 INVALID_INCOME_INCREASE`)를 이 API로 **교체·제거**했다. 외부 소비자가 없고 P7 착수 전에 의도적으로 한 계약 개선이며 하위 호환 변경이 아니다. `INVALID_INCOME_INCREASE`는 오류 코드 목록에서 삭제했다. P6-7d 수동 검증 기록(`docs/manual-test/p6/README.md`)은 당시 계약의 증거로 그대로 둔다. 설계 `docs/design/P6-7D_IMPROVEMENTS.md` §4.
 ```json
-{"newMonthlyIncome":6500000,"targetSavings":300000}
+{"requestedMonthlyIncome":1400000,"targetSavings":300000}
 ```
-- `targetSavings`를 생략하면 프로필 값을 쓴다.
-- `200 OK`
+- 허용 필드: `requestedMonthlyIncome`(필수), `targetSavings`(선택). 그 밖의 필드(이전 이름 `newMonthlyIncome` 포함)는 값이 `null`이어도 `400 INVALID_REQUEST`(지원하지 않는 입력 항목, §1.5).
+- `requestedMonthlyIncome`: **월 환산 금액**, JSON 정수 0 ~ 999,999,999,999. 생략·`null` → 필수 오류, 음수·상한 초과·Long 범위 밖 → 범위 오류, 소수·정수처럼 보이는 소수·지수·숫자 문자열·불리언·배열·객체 → 형식 오류(모두 `400 INVALID_REQUEST`, §1.5 R2 문구). 0원(소득 중단)과 현재 이하(유지·감소)는 정상 입력이다.
+- `targetSavings`: 생략하면 프로필 값, 명시적 `null`이면 `0`, 그 밖은 0 ~ 999,999,999,999 (이전과 같음). 프로필에 저장하지 않는다.
+- **계산** (C 현재 환산 월 소득, N 요청 월 소득, P 변경 후 회당 지급액, E 유효 환산 월 소득, L `longTermMonthlyExpense`, S 적용 목표 저축액)
+  | 필드 | 식 / 뜻 |
+  |---|---|
+  | `simulatedPayAmount` | P: `MONTHLY` = N, `BIWEEKLY`는 N = `currentMonthlyIncome`이면 현재 회당 지급액 그대로(2026-12-03 보완), 그 밖은 ⌊N × 12 ÷ 26⌋. 기존 지급 주기·지급일·기준 지급일에 이 금액을 더한다 |
+  | `effectiveMonthlyIncome` | E = P를 기존 규칙(`BIWEEKLY`는 × 26 ÷ 12 버림)으로 다시 환산. **모든 현금흐름 판단의 기준.** `BIWEEKLY`는 N보다 0~2원 작을 수 있다 |
+  | `changeType` | E = C → `UNCHANGED`, E = 0 → `STOPPED`, E > C → `INCREASE`, 그 밖 `DECREASE` (이 순서). C = E = 0이면 `UNCHANGED` |
+  | `incomeChange` | E − C (부호 있음) |
+  | `currentNetCashflow` / `newNetCashflow` | C − L / E − L |
+  | `existingDeficit` / `newMonthlyDeficit` | max(0, L − C) / max(0, L − E) |
+  | `monthlySurplusAfterSavings` | E − L − S: 변경 후 **전체** 소득에서 지출·목표 저축을 반영한 잉여(+)·부족(−) |
+  | `savingsStatus` | S = 0 → `NO_TARGET`(목표 없음, 재정 상태 양호를 뜻하지 않음), E − L ≥ S → `ACHIEVABLE`, 그 밖 `NOT_ACHIEVABLE` |
+  | `savingsShortfall` | max(0, S − max(0, E − L)). `NO_TARGET`이면 0, `ACHIEVABLE` ⇔ S > 0이고 0, `NOT_ACHIEVABLE` ⇔ 0보다 큼 |
+  | `requiredExpenseReduction.toBreakEven` | max(0, L − E): 월 적자 해소에 **필요한** 지출 감소액 |
+  | `requiredExpenseReduction.toMeetSavings` | max(0, L + S − E): 적자 해소 + 목표 저축에 **필요한** 감소액. L보다 크면 지출 감소만으로는 충족할 수 없다(추가 소득 필요). 두 값 모두 실제 절감 가능액이 아니다 |
+  | `extraMonthlyBudget` | max(0, (E − C) − `existingDeficit` − S): 기존 소득 대비 **증가분**에서 기존 적자·목표 저축을 먼저 채우고 남는 추가 소비 가능 금액. 유지·감소·중단이면 0 |
+  | `extraDailyBudget` | ⌊`extraMonthlyBudget` ÷ 요청 대상 월(`forecast.targetMonth`) 실제 일수⌋ |
+  | `newRunway` | 변경 후 지급액으로 다시 계산한 런웨이(SPEC §3.D 그대로): `GET /runway`(§5.2) 응답의 계산 필드와 같은 이름·의미, 월별 잔액 정확히 60개. `forecast`·`staleBalance`는 없다 |
+  | `forecast`, `staleBalance` | §5.0 품질 객체와 런웨이와 같은 `staleBalance`. **최상위에 한 번만** 둔다(이전 급여 응답에는 `staleBalance`가 없었다) |
+  - 목표 저축은 예산 필드에서만 쓰고 런웨이 잔액에서 빼지 않는다. 새 소득은 기준일 다음 날부터 계산 기간 끝까지 계속 적용된다(중단·재취업 기간 설정 없음).
+  - **E 기준으로 바뀐 점** (이전 급여 API는 증가량·추가 예산을 요청 월급 N 기준으로 계산): `MONTHLY`는 E = N이라 같다. `BIWEEKLY`는 요청과 유효 소득이 최대 2원 다르고, 그 차이로 `changeType`·`incomeChange`·`extraMonthlyBudget` 등 파생 값이 달라질 수 있다(파생 값 차이가 항상 2원 이하라는 뜻은 아니다). 예: 회당 2,690,000원(환산 5,828,333)에서 요청 5,828,334 → 회당 그대로·E = C → `UNCHANGED`·증가량 0(이전 계약은 증가량 1). 회당 1,000,000원(환산 2,166,666)에서 요청 2,166,666(현재와 같은 금액) → 2026-12-03 보완으로 회당 1,000,000 그대로·E = C → `UNCHANGED`·0, 새 런웨이는 현재 런웨이와 같다(보완 전에는 회당 999,999·`DECREASE`·−2원이었다). 요청 2,166,665 → 회당 999,999·E 2,166,664 → `DECREASE`·−2원(기존 역산 그대로).
+- `200 OK` (예: P6-7d 수동 검증 데이터 C 3,200,000·L 1,452,138·MONTHLY 25일·잔액 1,500,000, 요청 1,400,000·저축 300,000. 값은 독립 계산이며 런웨이는 5-2c 응답과 같다)
 ```json
 {
-  "currentMonthlyIncome": 5828333,
-  "newMonthlyIncome": 6500000,
-  "incomeDelta": 671667,
-  "deficitOffset": 0,
-  "targetSavings": 300000,
-  "extraMonthlyBudget": 371667,
-  "extraDailyBudget": 11989,
-  "remainingDeficit": 0,
-  "newStatus": "SUSTAINABLE",
-  "newDepletionDate": null
+  "currentMonthlyIncome": 3200000, "requestedMonthlyIncome": 1400000, "effectiveMonthlyIncome": 1400000,
+  "simulatedPayAmount": 1400000, "changeType": "DECREASE", "incomeChange": -1800000,
+  "currentNetCashflow": 1747862, "newNetCashflow": -52138, "existingDeficit": 0, "newMonthlyDeficit": 52138,
+  "targetSavings": 300000, "savingsStatus": "NOT_ACHIEVABLE", "savingsShortfall": 300000,
+  "monthlySurplusAfterSavings": -352138,
+  "requiredExpenseReduction": {"toBreakEven": 52138, "toMeetSavings": 352138},
+  "extraMonthlyBudget": 0, "extraDailyBudget": 0,
+  "newRunway": {"status": "DEPLETING", "monthlyIncome": 1400000, "longTermMonthlyExpense": 1452138, "netCashflow": -52138,
+                "startDate": "2026-12-01", "depletionDate": "2027-04-24", "depletionMonth": "2027-04",
+                "depletesBeyondHorizon": false, "shortageDate": null, "minBalance": -2847742, "recoveryDate": null,
+                "runwayDays": 145, "runwayMonths": "4.7",
+                "monthlyBalances": [{"month": "2026-11", "endBalance": 1500000}, "… 60개 …", {"month": "2031-10", "endBalance": -1580277}]},
+  "forecast": {"source": "ANALYTICS", "fallbackReason": null, "degraded": false, "lowConfidence": false,
+               "dailyAverageScope": "VARIABLE_ONLY", "targetMonth": "2026-11", "resultTargetMonth": "2026-11", "snapshotMonth": null,
+               "dataAsOfDate": "2026-11-30", "generatedAt": null, "computedAt": "2026-12-03T14:00:00+09:00",
+               "analysisIntegrity": "OK", "forecastRefreshFailed": false},
+  "staleBalance": false
 }
 ```
-- `newMonthlyIncome <= currentMonthlyIncome`이면 `400 INVALID_INCOME_INCREASE`.
+- 오류는 §5.0 표(`422 PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, `503 ANALYSIS_IN_PROGRESS`, `409 DATA_CHANGED`, `500`)에 위 `400`을 더한 것이다. 조회 1건당 예측 1회(Analytics HTTP 중복 없음), 저장·이벤트·버전 변경 없음.
+
 ## 6. 알림
 #### `GET /api/v1/me/alerts`
-- 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. 쿼리 `unreadOnly`(기본 `false`).
+- 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. 쿼리 `unreadOnly`(기본 `false`, `true`/`false` 외의 값은 `400 INVALID_REQUEST`).
 ```json
-{"items":[{"id":31,"alertType":"ANOMALY_DETECTED","alertDate":"2019-09-22","message":"Seafood Restaurant 176,330원이 평소보다 큰 지출입니다.","transactionId":797,"payload":{"amount":176330,"anomalyScore":"5.746"},"transactionDeleted":false,"isRead":false,"createdAt":"2026-11-24T15:31:05+09:00"}],"nextCursor":null,"hasNext":false}
+{"items":[{"id":31,"alertType":"ANOMALY_DETECTED","alertDate":"2019-09-22","message":"이상 지출이 감지되었습니다: Restaurants 176,330원","transactionId":797,"payload":{"amount":176330,"anomalyScore":"5.746","category":"Restaurants"},"transactionDeleted":false,"transactionState":"ACTIVE","isRead":false,"createdAt":"2026-11-24T15:31:05+09:00"},{"id":30,"alertType":"DAILY_BUDGET_EXCEEDED","alertDate":"2019-09-30","message":"일일 예산을 초과했습니다: 2019-09-30 지출 152,000원, 예산 120,000원","transactionId":null,"payload":{"spent":152000,"budget":120000,"over":32000},"transactionDeleted":null,"transactionState":null,"isRead":true,"createdAt":"2026-11-24T15:31:04+09:00"}],"nextCursor":null,"hasNext":false}
 ```
-- `payload`는 `alertType`마다 모양이 다르다: `ANOMALY_DETECTED` → `{amount, anomalyScore}`, `DAILY_BUDGET_EXCEEDED` → `{spent, budget, over}`.
+- **메시지** (2026-12-01 P6-0 결정 ⑦, 실제 생성 코드와 같은 고정 문구. 거래 설명 원문은 넣지 않는다, SPEC §3.C·§3.F)
+  - `ANOMALY_DETECTED`: `이상 지출이 감지되었습니다: {카테고리} {금액}원` (금액은 천 단위 쉼표)
+  - `DAILY_BUDGET_EXCEEDED`: `일일 예산을 초과했습니다: {날짜} 지출 {spent}원, 예산 {budget}원`
+  - 255자를 넘으면 잘린다(코드 포인트 기준). 클라이언트는 `message`로 분기하지 않는다(§1.5).
+- **`payload`** (저장된 snake_case 키를 공개 이름으로 바꾼다)
+  | `alertType` | 공개 `payload` | 저장 키 | 타입 |
+  |---|---|---|---|
+  | `ANOMALY_DETECTED` | `{amount, anomalyScore, category}` | `amount_krw` → `amount`, `anomaly_score` → `anomalyScore`, `category` → `category` | `amount` 정수(필수), `anomalyScore` 10진수 문자열 또는 `null`(점수가 없는 판정은 정상적인 `null`), `category` 문자열 또는 `null`(선택, 2026-12-03 WU-D) |
+  | `DAILY_BUDGET_EXCEEDED` | `{spent, budget, over}` | 같은 이름 | 모두 정수(필수) |
+  - 저장 payload의 `transaction_id`·`transacted_on`은 최상위 `transactionId`·`alertDate`와 겹치므로 공개하지 않는다.
+  - **`category`** (2026-12-03 P6-7d 개선 WU-D, 결정 D5·D6): 알림 생성 당시 저장 payload의 카테고리 코드(§4.5 `code`)를 그대로 준다. 현재 거래의 카테고리로 덮지 않는다(거래가 나중에 수정돼도 알림은 당시 기록). 저장 키가 없거나 `null`인 과거 알림은 `null`(필수 키가 아니므로 500이 아님). 문자열이 아닌 값은 아래 필수 키 오류와 같은 데이터 오류(`500`, 로그 키 이름 `category`). 저장 `message`·payload는 바꾸지 않고, 클라이언트는 `message`를 파싱하지 않는다 — 표시 문장은 `category`→`displayName`과 `amount`로 만든다(설계 문서 §7).
+  - 필수 키가 없거나 타입이 틀린 저장 행은 정상적인 `null`과 다르다. 없는 값을 `0`이나 `null`로 바꿔 내보내지 않는다. 이런 행은 서버 데이터 오류로 보고 오류 로그(알림 id·`alertType`·문제 키 이름만, 값 금지)를 남기고 `500 INTERNAL_ERROR`로 응답한다(AGENTS §7). 정상 생성 경로는 두 writer뿐이고 항상 필수 키를 쓴다.
+- **`transactionState`** (2026-12-03 P6-7d 개선 WU-D, 결정 D7): 연결 거래의 **조회 시점 현재 상태**. `DELETED`(같은 사용자의 그 거래 `deleted_at IS NOT NULL`) > `REFUNDED`(`exclusion_reason = REFUND_MATCHED`, 취소 행과 매칭된 원거래) > `ACTIVE` 순으로 정한다. 거래가 연결되지 않은 알림(예산 초과)은 `null`. 알림 문장·payload는 생성 당시 기록이고, 상태가 바뀌어도 알림을 수정·재생성하지 않는다. 같은 사용자 범위 LEFT JOIN 한 문장으로 읽는다(알림별 추가 조회 없음, 새 인덱스 없음). 현재 `isAnomaly`는 공개하지 않는다. 연결 ID가 있는데 같은 사용자의 거래를 찾지 못하면 상태를 추측하지 않고 아래 정합성 오류(`500`)다.
+- **`transactionDeleted`** (기존 필드 유지, `true` ⇔ `transactionState = DELETED`): 거래가 연결된 알림은 같은 사용자의 그 거래 `deleted_at IS NOT NULL` 여부(소프트 삭제). 거래가 연결되지 않은 알림(예산 초과)은 `null`(해당 없음). 거래 행이 실제로 지워지면 알림도 FK `ON DELETE CASCADE`로 함께 지워진다.
+  - 저장 데이터 정합성 오류 (2026-12-02 P6-5 사용자 승인): `ANOMALY_DETECTED`인데 `transaction_id`가 없거나 같은 사용자의 거래로 연결되지 않는 행, `DAILY_BUDGET_EXCEEDED`인데 `transaction_id`가 있는 행은 위 payload 오류와 같이 `500 INTERNAL_ERROR`(오류 로그의 문제 키 이름 `transaction_id`, 값 금지)로 응답한다. 정상 `null`이나 임의의 `true`/`false`로 바꾸지 않고, 다른 사용자 거래의 정보·삭제 상태를 내보내지 않는다.
+- **커서** (§1.6): 정렬 키는 `(createdAt, id)` 내림차순. 커서 안의 `createdAt`은 DB 정밀도(마이크로초)를 그대로 유지하는 UTC `Instant` 문자열이다(업로드 이력 커서와 같은 방식). 응답의 `createdAt`(KST 표시용, §1.2)으로 커서를 만들지 않는다. 초 단위로 자르면 같은 초에 생긴 알림이 빠지거나 반복된다.
+- `unreadOnly`를 바꾸면 커서 없이 첫 페이지부터 조회한다. 커서에는 필터가 없으므로 서버는 다른 필터의 커서를 구분하지 못한다(§1.6). 읽음 처리 뒤 `unreadOnly = true` 목록은 처음부터 다시 불러온다.
+- 다른 사용자의 알림은 보이지 않는다(쿼리에 `user_id` 조건).
 #### `PATCH /api/v1/me/alerts/{alertId}/read`
 - 본문 없음. `204 No Content`. 이미 읽은 알림이어도 `204`(멱등).
+- `UPDATE ... WHERE id = :alertId AND user_id = :userId`로 처리한다. 0건(없는 알림 또는 다른 사용자의 알림)이면 `404 RESOURCE_NOT_FOUND`(존재 여부를 구분하지 않음, AGENTS §5).
 ## 7. 내부 Analytics API (Core → FastAPI)
 ### 7.1 공통
 - 기본 경로 `/internal/v1`. **외부에 노출하지 않는다**(Docker 내부 네트워크만, 포트 공개 안 함).
@@ -595,6 +903,8 @@
   | `is_user_overridden` | `isUserOverridden` |
   | `trace_id` | `traceId` |
   - `amount_krw` → `amount`: 외부에는 원화만 나가므로 단위를 이름에 넣지 않는다. 외화 원금은 `originalAmount`, `originalCurrency`로 따로 준다.
+  - `variable_daily_average` → `variableDailyAverage`는 변동비 일평균(`dailyAverageScope = VARIABLE_ONLY`)일 때만 값이 있다. Core 단순 평균의 전체 지출 일평균은 `totalDailyAverage`로 따로 준다(§5.1, 2026-12-01 P6-0 결정 ②).
+  - 알림 `payload`의 저장 키도 같은 규칙으로 바꾼다: `amount_krw` → `amount`, `anomaly_score` → `anomalyScore`(§6).
   - Java boolean 필드 `isAnomaly`는 Lombok `@Getter`가 `isAnomaly()`를 만들어 Jackson이 `anomaly`로 직렬화할 수 있다. DTO는 record로 만들거나 `@JsonProperty("isAnomaly")`를 붙인다.
 ### 8.2 계약 검증
 - **외부 API**: 통합 테스트에서 springdoc의 `/v3/api-docs`를 받아, 이 문서의 엔드포인트·필드 목록과 비교한다. 필드 이름이 camelCase인지 검사한다.

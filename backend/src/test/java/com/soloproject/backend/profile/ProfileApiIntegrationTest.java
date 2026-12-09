@@ -40,6 +40,7 @@ class ProfileApiIntegrationTest extends HttpApiTest {
         Res res = get(PATH, "Authorization", bearer(token));
         assertThat(res.status()).isEqualTo(404);
         assertThat(res.json().get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(res.json().get("message").asString()).isEqualTo("등록된 재무 프로필이 없습니다.");   // F4
     }
 
     @Test
@@ -105,6 +106,8 @@ class ProfileApiIntegrationTest extends HttpApiTest {
         Res stale = putJson(PATH, biweekly(1), "Authorization", bearer(token), "If-Match", "\"7\"");
         assertThat(stale.status()).isEqualTo(409);
         assertThat(stale.json().get("code").asString()).isEqualTo("CONCURRENT_MODIFICATION");
+        assertThat(stale.json().get("message").asString())   // F12 (F5①: 프로필 버전 불일치도 같은 공통 문구)
+                .isEqualTo("최신 데이터와 일치하지 않아 수정할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요.");
 
         Res malformed = putJson(PATH, biweekly(1), "Authorization", bearer(token), "If-Match", "abc");
         assertThat(malformed.status()).isEqualTo(400);
@@ -142,6 +145,48 @@ class ProfileApiIntegrationTest extends HttpApiTest {
         assertThat(forecastEvents()).isZero();
     }
 
+    /** F14 (2026-12-08): BIWEEKLY payday 문구만 바뀌고 상태·code·field·reason·다중 오류·payAnchorDate 문구는 그대로 */
+    @Test
+    void f14BiweeklyPaydayMessageChangedOnlyTheWording() {
+        Res payday = putJson(PATH, json("currentBalance", 1, "balanceAsOf", "2019-10-01", "payCycle", "BIWEEKLY",
+                "payAmount", 1, "payday", 25, "payAnchorDate", "2019-09-27"), "Authorization", bearer(token));
+        assertThat(payday.status()).isEqualTo(400);
+        assertThat(payday.json().get("code").asString()).isEqualTo("INVALID_REQUEST");
+        JsonNode e = payday.json().get("errors");
+        assertThat(e.size()).isEqualTo(1);
+        assertThat(e.get(0).get("field").asString()).isEqualTo("payday");
+        assertThat(e.get(0).get("reason").asString()).isEqualTo("must be null when payCycle is BIWEEKLY");
+        assertThat(e.get(0).get("message").asString()).isEqualTo("급여를 2주마다 받는 경우 급여일을 비워 주세요.");
+
+        Res anchor = putJson(PATH, json("currentBalance", 1, "balanceAsOf", "2019-10-01", "payCycle", "BIWEEKLY",
+                "payAmount", 1, "payday", null, "payAnchorDate", null), "Authorization", bearer(token));
+        assertThat(anchor.status()).isEqualTo(400);
+        assertThat(anchor.json().get("code").asString()).isEqualTo("INVALID_REQUEST");
+        JsonNode a = anchor.json().get("errors");
+        assertThat(a.size()).isEqualTo(1);
+        assertThat(a.get(0).get("field").asString()).isEqualTo("payAnchorDate");
+        assertThat(a.get(0).get("reason").asString()).isEqualTo("must not be null when payCycle is BIWEEKLY");
+        assertThat(a.get(0).get("message").asString()).isEqualTo("급여 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요.");
+
+        Res both = putJson(PATH, json("currentBalance", 1, "balanceAsOf", "2019-10-01", "payCycle", "BIWEEKLY",
+                "payAmount", 1, "payday", 25, "payAnchorDate", null), "Authorization", bearer(token));
+        assertThat(both.status()).isEqualTo(400);
+        assertThat(both.json().get("code").asString()).isEqualTo("INVALID_REQUEST");
+        assertThat(both.json().get("errors").findValuesAsString("field")).containsExactly("payAnchorDate", "payday");
+        assertThat(both.json().get("errors").findValuesAsString("message")).containsExactly(
+                "급여 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요.", "급여를 2주마다 받는 경우 급여일을 비워 주세요.");
+
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM financial_profiles", Integer.class)).isZero();
+        assertThat(forecastEvents()).isZero();
+        // 정상 요청은 그대로 처리된다 (MONTHLY 생성 → BIWEEKLY 수정)
+        Res monthly = putJson(PATH, json("currentBalance", 1, "balanceAsOf", "2019-10-01", "payCycle", "MONTHLY",
+                "payAmount", 1, "payday", 25, "payAnchorDate", null), "Authorization", bearer(token));
+        assertThat(monthly.status()).isEqualTo(201);
+        Res biweekly = putJson(PATH, biweekly(5_000_000), "Authorization", bearer(token), "If-Match", "\"0\"");
+        assertThat(biweekly.status()).isEqualTo(200);
+        assertThat(biweekly.json().get("payday").isNull()).isTrue();
+    }
+
     @Test
     void twoTabsUpdatingSameVersionConcurrentlyOnlyOneSucceeds() {
         putJson(PATH, biweekly(5_000_000), "Authorization", bearer(token));
@@ -166,12 +211,20 @@ class ProfileApiIntegrationTest extends HttpApiTest {
     }
 
     @Test
-    void profileBelongsOnlyToAuthenticatedUserAndBodyUserIdIsIgnored() {
+    void profileBelongsOnlyToAuthenticatedUserAndBodyUserIdIsRejected() {
         String other = signupAndLogin("other@example.com", "Passw0rd!demo");
         long otherId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = 'other@example.com'", Long.class);
 
+        // 본문의 userId는 받지 않는다(API §1.1). 2026-12-04 P6-7d 개선 F7 전에는 무시하고 201, 이제는 알 수 없는 필드로 400이고 아무 프로필도 만들지 않는다
         String body = biweekly(5_000_000).replace("{", "{\"userId\":" + otherId + ",");
-        assertThat(putJson(PATH, body, "Authorization", bearer(token)).status()).isEqualTo(201);
+        Res rejected = putJson(PATH, body, "Authorization", bearer(token));
+        assertThat(rejected.status()).isEqualTo(400);
+        assertThat(rejected.json().get("errors").get(0).get("field").asString()).isEqualTo("userId");
+        assertThat(rejected.json().get("errors").get(0).get("reason").asString()).isEqualTo("unknown or not allowed field");
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM financial_profiles", Integer.class)).isZero();
+
+        // 같은 내용을 userId 없이 보내면 인증 주체의 프로필로만 만들어진다
+        assertThat(putJson(PATH, biweekly(5_000_000), "Authorization", bearer(token)).status()).isEqualTo(201);
 
         assertThat(jdbcTemplate.queryForObject("SELECT user_id FROM financial_profiles", Long.class)).isEqualTo(userId);
         assertThat(get(PATH, "Authorization", bearer(other)).status()).isEqualTo(404);

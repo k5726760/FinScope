@@ -3,6 +3,8 @@ package com.soloproject.backend.global.config;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -30,10 +32,24 @@ public class SecurityConfig {
     /** API 문서 경로 (springdoc). 문서가 켜졌을 때(로컬 프로필)만 인증 없이 연다. */
     static final String[] API_DOC_PATHS = {"/v3/api-docs", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"};
 
+    /** H2 콘솔 경로 (application-h2.yml의 spring.h2.console.path와 같다) */
+    static final String H2_CONSOLE_PATH = "/h2-console/**";
+
+    /**
+     * H2 콘솔을 인증 없이 열지 (2026-12-04 P6-7d 개선 F3). h2 프로필이 켜져 있고 콘솔 설정도 true일 때만 연다.
+     * 다른 프로필에서 콘솔 설정만 true로 바꾸면 콘솔 경로는 일반 API처럼 인증이 필요하다(JWT가 없으면 401).
+     */
+    static boolean h2ConsoleOpen(Environment env) {
+        return env.acceptsProfiles(Profiles.of("h2"))
+                && env.getProperty("spring.h2.console.enabled", Boolean.class, false);
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JsonSecurityErrorHandler errorHandler,
-                                                   @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled)
+                                                   @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled,
+                                                   Environment env)
             throws Exception {
+        boolean h2Console = h2ConsoleOpen(env);
         http
             .csrf(csrf -> csrf.disable())
             .cors(Customizer.withDefaults()) // WebConfig의 CorsConfigurationSource 사용
@@ -45,8 +61,10 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> {
                 auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/signup", "/api/v1/auth/login").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/health", "/api/v1/categories").permitAll()
-                    .requestMatchers("/h2-console/**").permitAll()
                     .requestMatchers("/error").permitAll();
+                if (h2Console) {
+                    auth.requestMatchers(H2_CONSOLE_PATH).permitAll(); // h2 프로필 + 콘솔 설정 true일 때만 (F3)
+                }
                 if (apiDocsEnabled) {
                     // 문서 화면·JSON만 연다. 문서에서 호출하는 업무 API는 아래 규칙대로 JWT가 필요하다.
                     auth.requestMatchers(API_DOC_PATHS).permitAll();

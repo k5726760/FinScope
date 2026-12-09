@@ -2,6 +2,7 @@ package com.soloproject.backend.transaction;
 
 import java.net.URI;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -21,6 +22,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.soloproject.backend.global.error.ErrorResponse.FieldErrorDetail;
+import com.soloproject.backend.global.error.InputErrorMessages;
+import com.soloproject.backend.global.error.InputErrorKind;
 import com.soloproject.backend.global.db.DeadlockRetry;
 import com.soloproject.backend.global.error.ApiException;
 import com.soloproject.backend.global.security.CurrentUser;
@@ -55,6 +59,15 @@ public class TransactionController {
 
     private static final Set<String> TX_TYPES = Set.of("INCOME", "EXPENSE");
     private static final Set<String> EXPENSE_TYPES = Set.of("FIXED", "VARIABLE", "UNCLASSIFIED");
+
+    /*
+     * If-Match 헤더 안내 (2026-12-03 P6-7d 개선 후보 6 승인). 고정 example을 두지 않는다: Swagger UI가 Try it out 입력 칸에 example을
+     * 미리 채워 실제 버전과 다른 값이 그대로 전송되는 혼란이 있었다. 동작(필수 여부·400·409)은 바뀌지 않는다.
+     */
+    static final String IF_MATCH_REQUIRED = "필수. 이 거래를 조회한 응답의 ETag 값을 큰따옴표까지 그대로 넣으세요"
+            + "(예: 응답 ETag가 \"3\"이면 \"3\"). 없으면 400, 버전이 다르면 409";
+    static final String IF_MATCH_OPTIONAL_DELETE = "선택. 비워 두면 버전을 확인하지 않고 삭제합니다. 보낼 때는 이 거래를 조회한 응답의 ETag 값을 "
+            + "큰따옴표까지 그대로 넣으세요(예: \"3\"). 버전이 다르면 409";
 
     private final TransactionService service;
     private final TransactionQueryService queries;
@@ -106,15 +119,18 @@ public class TransactionController {
             @Parameter(description = "거래일 끝(포함) YYYY-MM-DD") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @Parameter(schema = @Schema(allowableValues = {"INCOME", "EXPENSE"})) @RequestParam(required = false) String txType,
             @Parameter(schema = @Schema(allowableValues = {"FIXED", "VARIABLE", "UNCLASSIFIED"})) @RequestParam(required = false) String expenseType,
-            @Parameter(description = "표준 카테고리 코드", example = "Groceries") @RequestParam(required = false) String category,
+            @Parameter(description = "표준 카테고리 코드 (예: Groceries). 비워 두면 모든 카테고리") @RequestParam(required = false) String category,
             @RequestParam(required = false) Boolean isAnomaly,
             @Parameter(description = "true면 카드대금 등 집계 제외 거래도 포함") @RequestParam(defaultValue = "false") boolean includeExcluded,
             @Parameter(description = "가맹점 검색 (정규화 값 앞부분 일치)") @RequestParam(required = false) String q) {
         if (txType != null && !TX_TYPES.contains(txType)) {
-            throw ApiException.invalid("txType", "must be INCOME or EXPENSE");
+            throw ApiException.invalid(FieldErrorDetail.of("txType", "must be INCOME or EXPENSE", InputErrorKind.UNSUPPORTED_VALUE,
+                    InputErrorMessages.allowedValues(InputErrorMessages.label("txType"), List.of("INCOME", "EXPENSE"))));
         }
         if (expenseType != null && !EXPENSE_TYPES.contains(expenseType)) {
-            throw ApiException.invalid("expenseType", "must be FIXED, VARIABLE or UNCLASSIFIED");
+            throw ApiException.invalid(FieldErrorDetail.of("expenseType", "must be FIXED, VARIABLE or UNCLASSIFIED",
+                    InputErrorKind.UNSUPPORTED_VALUE, InputErrorMessages.allowedValues(InputErrorMessages.label("expenseType"),
+                            List.of("FIXED", "VARIABLE", "UNCLASSIFIED"))));
         }
         return queries.list(CurrentUser.id(jwt),
                 new TransactionQueryService.Filter(from, to, txType, expenseType, category, isAnomaly, includeExcluded, q),
@@ -142,7 +158,7 @@ public class TransactionController {
     @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 버전 불일치 / TRANSACTION_NOT_EDITABLE: CSV 거래")
     @PatchMapping("/api/v1/me/transactions/{transactionId}")
     public ResponseEntity<TransactionView> update(@AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId,
-                                                  @Parameter(in = ParameterIn.HEADER, name = "If-Match", required = true, description = "조회 때 받은 ETag 값 (예: \"0\"). 없으면 400, 다르면 409", example = "\"0\"")
+                                                  @Parameter(in = ParameterIn.HEADER, name = "If-Match", required = true, description = IF_MATCH_REQUIRED)
                                                   @RequestHeader(value = EntityTags.IF_MATCH, required = false) String ifMatch,
                                                   @RequestBody JsonNode body) {
         long version = EntityTags.required(ifMatch);
@@ -160,7 +176,7 @@ public class TransactionController {
     @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 보낸 If-Match와 버전 불일치 / TRANSACTION_NOT_EDITABLE: CSV 거래")
     @DeleteMapping("/api/v1/me/transactions/{transactionId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId,
-                                       @Parameter(in = ParameterIn.HEADER, name = "If-Match", description = "선택. 보내면 버전을 확인한다", example = "\"0\"")
+                                       @Parameter(in = ParameterIn.HEADER, name = "If-Match", description = IF_MATCH_OPTIONAL_DELETE)
                                        @RequestHeader(value = EntityTags.IF_MATCH, required = false) String ifMatch) {
         Long version = ifMatch == null || ifMatch.isBlank() ? null : EntityTags.parse(ifMatch);
         long userId = CurrentUser.id(jwt);
@@ -179,7 +195,7 @@ public class TransactionController {
     @PatchMapping("/api/v1/me/transactions/{transactionId}/expense-type")
     public ResponseEntity<Map<String, Object>> confirmExpenseType(
             @AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId,
-            @Parameter(in = ParameterIn.HEADER, name = "If-Match", required = true, description = "조회 때 받은 ETag 값 (예: \"0\"). 없으면 400, 다르면 409", example = "\"0\"")
+            @Parameter(in = ParameterIn.HEADER, name = "If-Match", required = true, description = IF_MATCH_REQUIRED)
             @RequestHeader(value = EntityTags.IF_MATCH, required = false) String ifMatch,
             @Valid @RequestBody ExpenseTypeRequest request) {
         long version = EntityTags.required(ifMatch);

@@ -14,6 +14,7 @@ import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import com.soloproject.backend.support.GuardedDatabaseReset;
 import com.soloproject.backend.support.PostgresIntegrationTest;
 import com.soloproject.backend.support.TestDatabaseGuard;
 
@@ -37,7 +38,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
             TestDatabaseGuard.verifyConnection(connection);
         }
 
-        flyway.clean();
+        GuardedDatabaseReset.clean(flyway);   // 2026-12-08: 같은 DataSource 연결로 파괴적 작업 검사 후에만 clean
         flyway.migrate();
         flyway.validate();
 
@@ -62,7 +63,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
             TestDatabaseGuard.verifyConnection(connection);
         }
         Flyway v1 = Flyway.configure().configuration(flyway.getConfiguration()).target("1").load();
-        flyway.clean();
+        GuardedDatabaseReset.clean(flyway);   // 2026-12-08: 같은 DataSource 연결로 파괴적 작업 검사 후에만 clean
         v1.migrate();
         jdbcTemplate.update("INSERT INTO users (email, password_hash, role) VALUES ('v1@example.com', 'x', 'ROLE_USER')");
         jdbcTemplate.update("INSERT INTO import_batches (user_id, source_type, original_filename, file_sha256, file_path, "
@@ -88,7 +89,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
             TestDatabaseGuard.verifyConnection(connection);
         }
         Flyway v2 = Flyway.configure().configuration(flyway.getConfiguration()).target("2").load();
-        flyway.clean();
+        GuardedDatabaseReset.clean(flyway);   // 2026-12-08: 같은 DataSource 연결로 파괴적 작업 검사 후에만 clean
         v2.migrate();
         assertThat(numericType("transactions", "anomaly_score")).isEqualTo("8,3");
         assertThat(numericType("monthly_pattern_snapshots", "variable_daily_average")).isEqualTo("15,2");
@@ -144,7 +145,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
             TestDatabaseGuard.verifyConnection(connection);
         }
         Flyway v3 = Flyway.configure().configuration(flyway.getConfiguration()).target("3").load();
-        flyway.clean();
+        GuardedDatabaseReset.clean(flyway);   // 2026-12-08: 같은 DataSource 연결로 파괴적 작업 검사 후에만 clean
         v3.migrate();
         Map<String, Integer> checksumsBefore = appliedChecksums(v3);
         List<String> constraintsBefore = constraints();

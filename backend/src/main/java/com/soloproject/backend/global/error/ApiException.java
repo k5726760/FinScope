@@ -24,9 +24,26 @@ public final class ApiException extends RuntimeException {
         this.errors = errors == null ? null : List.copyOf(errors);
     }
 
-    /** 입력 검증 실패(400 INVALID_REQUEST)와 필드별 사유 */
+    /**
+     * 입력 검증 실패(400 INVALID_REQUEST)와 필드별 사유. 최상위 문구는 오류 유형으로 정한다(2026-12-03 P6-7d 개선 D1,
+     * {@link InputErrorMessages#topMessage}). 유형이 없는 오류가 섞이면 기존 일반 문구 그대로다.
+     */
     public static ApiException invalid(List<ErrorResponse.FieldErrorDetail> errors) {
-        return new ApiException(ErrorCode.INVALID_REQUEST, ErrorCode.INVALID_REQUEST.defaultMessage(), errors);
+        return new ApiException(ErrorCode.INVALID_REQUEST, InputErrorMessages.topMessage(errors), errors);
+    }
+
+    /** 분류된 입력 오류 하나 */
+    public static ApiException invalid(ErrorResponse.FieldErrorDetail error) {
+        return invalid(List.of(error));
+    }
+
+    /**
+     * 이미 승인된 고유 최상위 문구를 유지하는 입력 오류(업로드 등, D1-b). 필드 오류의 사용자용 설명({@code errors[].message})은
+     * 그 고유 문구와 같은 문장을 쓴다. code·field·reason은 기존과 같다.
+     */
+    public static ApiException invalidWithFieldMessage(String message, String field, String reason) {
+        return new ApiException(ErrorCode.INVALID_REQUEST, message,
+                List.of(new ErrorResponse.FieldErrorDetail(field, reason, message, null)));
     }
 
     public static ApiException invalid(String field, String reason) {

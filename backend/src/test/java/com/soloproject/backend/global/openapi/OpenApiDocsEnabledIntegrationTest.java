@@ -146,6 +146,20 @@ class OpenApiDocsEnabledIntegrationTest extends HttpApiTest {
         assertThat(param(op(docs, "/api/v1/me/transactions/{transactionId}", "delete"), "header", "If-Match")
                 .path("required").asBoolean(false)).isFalse();
 
+        // 2026-12-03 P6-7d 개선 후보 6: If-Match 요청 헤더에는 고정 예시가 없고(Swagger 입력 칸 자동 채움 방지), 설명이 따옴표 사용법을 안내한다
+        String[][] ifMatchOps = {{"/api/v1/me/financial-profile", "put"}, {"/api/v1/me/transactions/{transactionId}", "patch"},
+                {"/api/v1/me/transactions/{transactionId}", "delete"},
+                {"/api/v1/me/transactions/{transactionId}/expense-type", "patch"}};
+        for (String[] pm : ifMatchOps) {
+            JsonNode p = param(op(docs, pm[0], pm[1]), "header", "If-Match");
+            assertThat(p.has("example")).as(pm[1] + " " + pm[0]).isFalse();
+            assertThat(p.has("examples")).as(pm[1] + " " + pm[0]).isFalse();
+            assertThat(p.path("schema").has("example")).as(pm[1] + " " + pm[0]).isFalse();
+            assertThat(p.path("description").asString()).as(pm[1] + " " + pm[0]).contains("큰따옴표까지 그대로");
+        }
+        assertThat(param(op(docs, "/api/v1/me/financial-profile", "put"), "header", "If-Match")
+                .path("description").asString()).contains("최초 생성: 비워 두세요");
+
         assertThat(op(docs, "/api/v1/me/transactions/{transactionId}", "get")
                 .get("responses").get("200").get("headers").has("ETag")).isTrue();
         assertThat(op(docs, "/api/v1/me/financial-profile", "get")
@@ -208,5 +222,15 @@ class OpenApiDocsEnabledIntegrationTest extends HttpApiTest {
     void docsContainNoRealSecretsOrTokens() {
         String body = get("/v3/api-docs").body();
         assertThat(body).doesNotContain(TEST_JWT_SECRET, TEST_DB.password(), TEST_DB.username(), "eyJ");
+    }
+
+    /** 2026-12-03 P6-7d 개선 WU-A(D1 R2): 오류 항목에 선택 필드 message가 있고, 내부 유형(kind)은 문서에 없다 */
+    @Test
+    void fieldErrorSchemaHasTheOptionalKoreanMessageButNotTheInternalKind() {
+        JsonNode props = docs().get("components").get("schemas").get("FieldErrorDetail").get("properties");
+        assertThat(props.has("field")).isTrue();
+        assertThat(props.has("reason")).isTrue();
+        assertThat(props.has("message")).isTrue();
+        assertThat(props.has("kind")).isFalse();
     }
 }

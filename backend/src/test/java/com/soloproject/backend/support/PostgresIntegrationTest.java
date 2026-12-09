@@ -1,12 +1,11 @@
 package com.soloproject.backend.support;
 
-import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.List;
 
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,12 +28,20 @@ import com.soloproject.backend.support.TestDatabaseGuard.TestDbSettings;
  */
 @SpringBootTest
 @ActiveProfiles("test")
+@Tag(PostgresIntegrationTest.DB_TAG)
 public abstract class PostgresIntegrationTest {
+
+    /**
+     * DB 통합 테스트 태그 (2026-12-08). JUnit {@code @Tag}는 {@code @Inherited}라 이 클래스를 상속한 모든 클래스(HttpApiTest·
+     * *TestSupport·다른 파일 안의 {@code @Nested} 클래스 포함)에 붙는다. Gradle {@code unitTest}는 제외, {@code integrationTest}는 포함.
+     */
+    public static final String DB_TAG = "db";
 
     /** JVM당 한 번만 검사한다. 실패하면 모든 통합 테스트가 실패한다. */
     protected static final TestDbSettings TEST_DB = verifyOnce();
 
     private static TestDbSettings verifyOnce() {
+        TestDatabaseGuard.requireDatabaseAccessAllowed();   // unitTest(DB 금지)면 접속 정보를 읽기 전에 실패
         TestDbSettings settings = TestDatabaseGuard.settingsFrom(System.getenv());
         TestDatabaseGuard.verifyByConnecting(settings);
         return settings;
@@ -67,17 +74,15 @@ public abstract class PostgresIntegrationTest {
     @Autowired
     protected JdbcTemplate jdbcTemplate;
 
+    /**
+     * 각 테스트 전 초기화. 2026-12-08부터 {@link GuardedDatabaseReset}이 연결 하나로 세션 검사·파괴적 작업 검사
+     * ({@link TestDatabaseGuard#assertDestructiveAllowed}: soloproject_test 한정·보존 표식·수동 DB·unitTest 금지)를 한 뒤
+     * <b>같은 연결</b>로 기존과 같은 TRUNCATE를 실행한다. 검사가 실패하면 TRUNCATE하지 않고 테스트가 실패한다.
+     * <p>
+     * 실행 순서: JUnit은 이 메서드(상위 클래스)를 하위 클래스의 {@code @BeforeEach}보다 먼저 실행한다.
+     */
     @BeforeEach
     void guardAndCleanDatabase() throws SQLException {
-        try (Connection connection = dataSource.getConnection()) {
-            TestDatabaseGuard.verifyConnection(connection);
-        }
-        List<String> tables = jdbcTemplate.queryForList(
-                "SELECT quote_ident(tablename) FROM pg_tables "
-                        + "WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history'",
-                String.class);
-        if (!tables.isEmpty()) {
-            jdbcTemplate.execute("TRUNCATE " + String.join(", ", tables) + " RESTART IDENTITY CASCADE");
-        }
+        GuardedDatabaseReset.truncateAllExceptFlywayHistory(dataSource);
     }
 }

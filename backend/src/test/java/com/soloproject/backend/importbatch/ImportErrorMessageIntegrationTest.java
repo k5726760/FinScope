@@ -18,6 +18,10 @@ import tools.jackson.databind.JsonNode;
  */
 class ImportErrorMessageIntegrationTest extends ImportTestSupport {
 
+    /** 업로드·수동 등록 공통 키 재사용 문구 (2026-12-04 P6-7d 개선 F11) */
+    private static final String KEY_REUSED_MESSAGE =
+            "이전 요청과 내용이 달라 처리할 수 없습니다. 입력 내용을 확인한 후 다시 시도해 주세요.";
+
     private static final byte[] FILE = kaggle("1/1/2018,Amazon,11.11,debit,Shopping,Platinum Card");
     private static final String GENERIC_INVALID = "입력값이 올바르지 않습니다.";
 
@@ -69,6 +73,8 @@ class ImportErrorMessageIntegrationTest extends ImportTestSupport {
                 ImportErrorMessages.RATE_NOT_ALLOWED, "exchangeRate", "must be empty for KRW files");
         assertFieldError(upload(token, key(), "a.csv", FILE, "BANK", null),
                 ImportErrorMessages.SOURCE_TYPE, "sourceType", "must be KAGGLE_SAMPLE or DOMESTIC_CARD");
+        assertThat(ImportErrorMessages.SOURCE_TYPE)   // F8: 사용자에게 보이는 이름
+                .isEqualTo("데이터 유형은 캐글 샘플 데이터 또는 국내 카드 데이터 중 하나를 선택해 주세요.");
         assertFieldError(upload(token, key(), "a.csv", null, "KAGGLE_SAMPLE", "1345"),
                 ImportErrorMessages.FILE_REQUIRED, "file", "required part is missing");
         assertFieldError(uploadKaggle(token, key(), "a".repeat(252) + ".csv", FILE, "1345"),
@@ -113,14 +119,17 @@ class ImportErrorMessageIntegrationTest extends ImportTestSupport {
         String k = key();
         assertThat(uploadKaggle(token, k, "a.csv", FILE, "1345").status()).isEqualTo(202);
         assertErrorShape(uploadKaggle(token, k, "a.csv", FILE, "1300"), 409, "IDEMPOTENCY_KEY_REUSED",
-                ImportErrorMessages.KEY_REUSED);
+                KEY_REUSED_MESSAGE);   // F11: 수동 등록과 같은 공통 문구
         assertErrorShape(uploadKaggle(token, key(), "b.csv", kaggle("1/5/2018,Other,1,debit,Shopping,X"), "1345"),
                 409, "IMPORT_IN_PROGRESS", "현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요.");
     }
 
-    /** P2 수동 등록은 이번 변경 범위가 아니다: 같은 검사·같은 reason, 문구도 기존 그대로 */
+    /**
+     * 수동 등록의 키 누락 검사·reason은 그대로이고, 키 재사용 문구는 업로드와 같은 공통 문구다
+     * (2026-12-04 P6-7d 개선 F11, 이전 이름 manualTransactionErrorsAreUnchanged).
+     */
     @Test
-    void manualTransactionErrorsAreUnchanged() {
+    void manualTransactionKeyErrorsShareTheCommonReuseMessage() {
         String token = login("a@example.com");
         String body = json("transactedOn", "2026-11-03", "description", "김밥천국", "amount", 8000, "txType", "EXPENSE",
                 "category", "Restaurants", "accountName", "Cash");
@@ -131,6 +140,6 @@ class ImportErrorMessageIntegrationTest extends ImportTestSupport {
                 .status()).isEqualTo(201);
         String other = body.replace("8000", "9000");
         Res reused = postJson("/api/v1/me/transactions", other, "Authorization", bearer(token), "Idempotency-Key", "p2-key");
-        assertErrorShape(reused, 409, "IDEMPOTENCY_KEY_REUSED", "같은 Idempotency-Key로 다른 요청을 보냈습니다.");
+        assertErrorShape(reused, 409, "IDEMPOTENCY_KEY_REUSED", KEY_REUSED_MESSAGE);
     }
 }

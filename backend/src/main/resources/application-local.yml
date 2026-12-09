@@ -18,3 +18,8 @@ app:
   # 유지보수 작업(복구 스윕·안전 배치·정리)도 local에서 꺼 둔다 (P5 5-8, 개발 DB를 승인 없이 바꾸지 않음)
   maintenance:
     enabled: false
+  # DB 연결 대상 보호 (2026-12-08 승인, AGENTS §9.4): local = 개발 DB soloproject / soloproject_app만 허용.
+  # 대기 중인 마이그레이션이 있으면 명령줄 승인값(--app.db-guard.migration-approval=soloproject:<버전>) 없이 migrate하지 않는다.
+  # bootRunManual은 명령줄 인수 --app.db-guard.mode=MANUAL로 이 값을 덮어쓴다(명령줄이 우선).
+  db-guard:
+    mode: DEVELOPMENT

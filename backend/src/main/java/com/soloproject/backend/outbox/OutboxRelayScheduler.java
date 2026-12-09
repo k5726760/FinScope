@@ -34,7 +34,13 @@ public class OutboxRelayScheduler implements AutoCloseable {
         }
     }
 
-    @Scheduled(fixedDelayString = "${app.outbox.relay.poll-interval:5s}")
+    /**
+     * 자동 polling. 첫 실행 지연 {@code app.outbox.relay.initial-delay}의 기본값 0s는 이 속성을 두기 전과 같다(컨텍스트 시작 직후 첫 실행).
+     * 운영·local 설정에는 이 키가 없다. 테스트 컨텍스트만 1h로 두어 시작 직후 자동 tick이 테스트의 DB 초기화(TRUNCATE)와
+     * 겹치지 않게 한다(2026-12-08 P6-7d 40P01 개선 A안, 설계 §17.18).
+     */
+    @Scheduled(fixedDelayString = "${app.outbox.relay.poll-interval:5s}",
+            initialDelayString = "${app.outbox.relay.initial-delay:0s}")
     public void tick() {
         submitIdleWorkers();
     }

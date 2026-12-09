@@ -13,6 +13,9 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.soloproject.backend.global.error.ErrorResponse.FieldErrorDetail;
+import com.soloproject.backend.global.error.InputErrorMessages;
+import com.soloproject.backend.global.error.InputErrorKind;
 import com.soloproject.backend.global.config.TimeConfig;
 import com.soloproject.backend.global.error.ApiException;
 import com.soloproject.backend.global.error.ErrorCode;
@@ -112,7 +115,8 @@ public class ImportQueryService {
             }
             return new CursorKey(Instant.parse(k.get(0).asString()), k.get(1).asLong());
         } catch (RuntimeException e) {
-            throw ApiException.invalid("cursor", "invalid cursor");
+            throw ApiException.invalid(FieldErrorDetail.of("cursor", "invalid cursor", InputErrorKind.FORMAT,
+                    InputErrorMessages.cursor()));
         }
     }
 }

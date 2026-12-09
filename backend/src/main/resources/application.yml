@@ -34,11 +34,33 @@ spring:
     locations: classpath:db/migration
     clean-disabled: true
     baseline-on-migrate: false   # 기존 스키마가 있는 DB에 실수로 붙으면 적용하지 않고 실패한다
+  # migrate 전 연결 대상 보호 (2026-12-08 승인, global/db/DatabaseGuardConfig): app.db-guard.mode가 필수다.
+  # 기본 설정에는 일부러 두지 않는다. 프로필 없이 실행하면 Flyway 단계에서 기동이 중단된다(fail-closed).
+  # local=DEVELOPMENT, test=TEST, bootRunManual=MANUAL(명령줄). DB·계정 기대값은 코드 상수(DatabaseGuardMode)다.
 
   # 외부 API 응답의 일시는 KST 오프셋으로 준다 (API §1.2).
   # property-naming-strategy는 전역으로 설정하지 않는다 (AGENTS §1.3).
   jackson:
     time-zone: Asia/Seoul
+
+  # 보안 기본값 (2026-12-04 P6-7d 개선 F2·F3, 사용자 승인). 모든 프로필에 적용한다.
+  # bootRun에만 들어가는 DevTools는 개발 기본값을 가장 낮은 우선순위로 더한다(log-resolved-exception=true,
+  # error include-*=always, h2.console.enabled=true). 여기서 명시하면 그 기본값보다 우선한다. DevTools의 재시작 등 다른 기능은 그대로다.
+  # - 처리된 예외를 Spring이 WARN으로 남기지 않는다: 입력 검증 실패의 거부값(비밀번호·거래 설명 등)이 평문으로 남던 원인.
+  #   오류 추적은 응답 traceId(= X-Request-Id)와 GlobalExceptionHandler의 500 로그로 한다.
+  # - 기본 오류 응답(/error)에 스택 트레이스·예외 메시지·검증 정보·예외 클래스를 넣지 않는다(Spring Boot 기본값과 같음).
+  # - H2 콘솔은 끈다. h2 프로필(application-h2.yml)에서만 켜고, SecurityConfig도 그 프로필에서만 연다.
+  mvc:
+    log-resolved-exception: false
+  web:
+    error:
+      include-stacktrace: never
+      include-message: never
+      include-binding-errors: never
+      include-exception: false
+  h2:
+    console:
+      enabled: false
 
   # @Scheduled 스레드 (P5 N8·K6): CSV 워커·relay polling·정리 작업이 한 스레드를 나눠 쓰지 않게 4개.
   # relay 처리 자체는 전용 실행기에서 하고 스케줄러 스레드는 작업을 넘기기만 한다.

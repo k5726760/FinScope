@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import com.soloproject.backend.support.GuardedDatabaseReset;
 import com.soloproject.backend.support.PostgresIntegrationTest;
 import com.soloproject.backend.support.TestDatabaseGuard;
 
@@ -61,7 +62,7 @@ class V5RecoveryMigrationTest extends PostgresIntegrationTest {
             TestDatabaseGuard.verifyConnection(connection);
         }
         Flyway v4 = Flyway.configure().configuration(flyway.getConfiguration()).target("4").load();
-        flyway.clean();
+        GuardedDatabaseReset.clean(flyway);   // 2026-12-08: 같은 DataSource 연결로 파괴적 작업 검사 후에만 clean
         v4.migrate();
         Map<String, Integer> before = checksums(v4);
         long u = jdbcTemplate.queryForObject(

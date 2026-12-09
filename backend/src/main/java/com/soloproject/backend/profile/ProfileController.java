@@ -64,7 +64,9 @@ public class ProfileController {
     @PutMapping("/api/v1/me/financial-profile")
     public ResponseEntity<ProfileResponse> put(@AuthenticationPrincipal Jwt jwt,
                                                @Parameter(in = ParameterIn.HEADER, name = "If-Match",
-                                                       description = "프로필이 있으면 필수: 조회 때 받은 ETag (예: \"0\")", example = "\"0\"")
+                                                       description = "최초 생성: 비워 두세요(프로필이 없을 때 보내면 409). "
+                                                               + "기존 프로필 수정: 필수. 직전 조회(GET) 응답의 ETag 값을 큰따옴표까지 그대로 넣으세요"
+                                                               + "(예: 응답 ETag가 \"3\"이면 \"3\"). 없으면 400, 버전이 다르면 409")
                                                @RequestHeader(value = EntityTags.IF_MATCH, required = false) String ifMatch,
                                                @Valid @RequestBody ProfileRequest request) {
         Long version = ifMatch == null || ifMatch.isBlank() ? null : EntityTags.parse(ifMatch);

@@ -17,6 +17,8 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.soloproject.backend.global.error.InputErrorMessages;
+import com.soloproject.backend.global.error.InputErrorKind;
 import com.soloproject.backend.global.config.TimeConfig;
 import com.soloproject.backend.global.error.ApiException;
 import com.soloproject.backend.global.error.ErrorCode;
@@ -43,6 +45,13 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Service
 public class TransactionService {
+
+    /**
+     * 거래 삭제에서 보낸 If-Match가 현재 버전과 다를 때 (409 CONCURRENT_MODIFICATION, 2026-12-04 P6-7d 개선 F12).
+     * 수정·분류 확정은 코드 기본 문구("…수정할 수 없습니다…")를 쓰고, 삭제는 "수정"이 아니므로 이 문구를 쓴다. 코드는 같다.
+     */
+    public static final String CONCURRENT_DELETE_MESSAGE =
+            "최신 데이터와 일치하지 않아 삭제할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요.";
 
     public record Stored(int status, String body, long transactionId) {
     }
@@ -178,7 +187,7 @@ public class TransactionService {
             return;
         }
         if (ifMatchVersion != null && tx.getVersion() != ifMatchVersion) {
-            throw new ApiException(ErrorCode.CONCURRENT_MODIFICATION);
+            throw new ApiException(ErrorCode.CONCURRENT_MODIFICATION, CONCURRENT_DELETE_MESSAGE);
         }
         // 삭제 전 분류 영향: 삭제된 거래가 이웃 거래의 반복 결제 근거였을 수 있다 (P5 N1·D5)
         List<Map<String, String>> classification = classificationAffected(null, tx);
@@ -287,13 +296,16 @@ public class TransactionService {
     private void validateLedgerFields(ManualFields f) {
         List<FieldErrorDetail> errors = new ArrayList<>();
         if (f.transactedOn().isAfter(LocalDate.now(clock.withZone(TimeConfig.BUSINESS_ZONE)))) {
-            errors.add(new FieldErrorDetail("transactedOn", "must not be in the future"));
+            errors.add(FieldErrorDetail.of("transactedOn", "must not be in the future", InputErrorKind.RANGE,
+                    InputErrorMessages.notFuture(InputErrorMessages.label("transactedOn"))));
         }
         if (!StandardCategories.contains(f.category())) {
-            errors.add(new FieldErrorDetail("category", "must be one of GET /api/v1/categories"));
+            errors.add(FieldErrorDetail.of("category", "must be one of GET /api/v1/categories", InputErrorKind.UNSUPPORTED_VALUE,
+                    InputErrorMessages.categoryList()));
         }
         if (DescriptionNormalizer.normalize(f.description()).isEmpty()) {
-            errors.add(new FieldErrorDetail("description", "must contain a letter or digit"));
+            errors.add(FieldErrorDetail.of("description", "must contain a letter or digit", InputErrorKind.FORMAT,
+                    InputErrorMessages.descriptionLetterOrDigit()));
         }
         if (!errors.isEmpty()) {
             throw ApiException.invalid(errors);

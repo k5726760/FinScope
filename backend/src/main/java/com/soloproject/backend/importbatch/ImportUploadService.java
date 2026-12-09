@@ -51,10 +51,10 @@ public class ImportUploadService {
     public ImportAcceptance.Result upload(long userId, String idempotencyKey, MultipartFile file, String sourceType,
                                           String exchangeRate) {
         TransactionIngestionAdapter adapter = adapters.find(sourceType)
-                .orElseThrow(() -> ApiException.invalid(ImportErrorMessages.SOURCE_TYPE, "sourceType", "must be KAGGLE_SAMPLE or DOMESTIC_CARD"));
+                .orElseThrow(() -> ApiException.invalidWithFieldMessage(ImportErrorMessages.SOURCE_TYPE, "sourceType", "must be KAGGLE_SAMPLE or DOMESTIC_CARD"));
         BigDecimal rate = parseRate(adapter.sourceType(), exchangeRate);
         if (file == null) {
-            throw ApiException.invalid(ImportErrorMessages.FILE_REQUIRED, "file", "required part is missing");
+            throw ApiException.invalidWithFieldMessage(ImportErrorMessages.FILE_REQUIRED, "file", "required part is missing");
         }
         if (file.getSize() > MAX_FILE_BYTES) {
             throw new ApiException(ErrorCode.FILE_TOO_LARGE);
@@ -66,7 +66,7 @@ public class ImportUploadService {
                     csvExtension ? ImportErrorMessages.EMPTY_FILE : ImportErrorMessages.EXTENSION);
         }
         if (CsvText.length(filename) > FILENAME_MAX) {
-            throw ApiException.invalid(ImportErrorMessages.FILENAME_TOO_LONG, "file", "file name must be at most 255 characters");
+            throw ApiException.invalidWithFieldMessage(ImportErrorMessages.FILENAME_TOO_LONG, "file", "file name must be at most 255 characters");
         }
         byte[] content;
         try {
@@ -113,16 +113,16 @@ public class ImportUploadService {
         boolean given = exchangeRate != null && !exchangeRate.isBlank();
         if (!KaggleSampleCsvAdapter.SOURCE_TYPE.equals(sourceType)) {
             if (given) {
-                throw ApiException.invalid(ImportErrorMessages.RATE_NOT_ALLOWED, "exchangeRate", "must be empty for KRW files");
+                throw ApiException.invalidWithFieldMessage(ImportErrorMessages.RATE_NOT_ALLOWED, "exchangeRate", "must be empty for KRW files");
             }
             return null;
         }
         if (!given) {
-            throw ApiException.invalid(ImportErrorMessages.RATE_REQUIRED, "exchangeRate", "required for KAGGLE_SAMPLE");
+            throw ApiException.invalidWithFieldMessage(ImportErrorMessages.RATE_REQUIRED, "exchangeRate", "required for KAGGLE_SAMPLE");
         }
         String v = exchangeRate.strip();
         if (!RATE.matcher(v).matches() || new BigDecimal(v).signum() <= 0) {
-            throw ApiException.invalid(ImportErrorMessages.RATE_INVALID, "exchangeRate",
+            throw ApiException.invalidWithFieldMessage(ImportErrorMessages.RATE_INVALID, "exchangeRate",
                     "must be a positive decimal with up to 8 integer and 4 fraction digits");
         }
         return new BigDecimal(v);

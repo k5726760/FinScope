@@ -28,3 +28,7 @@ app:
   # 유지보수 자동 실행 끔. 테스트가 작업을 직접 호출한다 (P5 5-8)
   maintenance:
     enabled: false
+  # DB 연결 대상 보호 (2026-12-08 승인): 자동 테스트 DB soloproject_test / soloproject_test만 허용.
+  # 대기 마이그레이션은 허용한다(마이그레이션 테스트가 clean 후 다시 적용). TestDatabaseGuard·파괴적 작업 보호는 그대로다.
+  db-guard:
+    mode: TEST

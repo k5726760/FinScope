@@ -50,7 +50,7 @@ public class ImportAcceptance {
             IdempotencyStore.StoredKey stored = idempotency.find(userId, idempotencyKey)
                     .orElseThrow(() -> new IllegalStateException("idempotency key vanished"));
             if (!stored.requestHash().equals(requestHash)) {
-                throw new ApiException(ErrorCode.IDEMPOTENCY_KEY_REUSED, ImportErrorMessages.KEY_REUSED);
+                throw new ApiException(ErrorCode.IDEMPOTENCY_KEY_REUSED); // 수동 등록과 같은 공통 문구 (F11)
             }
             long storedId = jsonMapper.readTree(stored.responseBody()).get("importId").asLong();
             return new Result(stored.responseStatus(), stored.responseBody(), storedId, false);

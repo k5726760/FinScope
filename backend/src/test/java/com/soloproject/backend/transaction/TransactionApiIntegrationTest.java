@@ -223,9 +223,18 @@ class TransactionApiIntegrationTest extends HttpApiTest {
         }
 
         @Test
-        void bodyUserIdIsIgnoredAndWorksWithoutProfile() {
+        void bodyUserIdIsRejectedAndWorksWithoutProfile() {
+            // 본문의 userId는 받지 않는다(API §1.1). F7(2026-12-04) 전에는 무시하고 201, 이제는 400이고 거래·키·이벤트를 남기지 않는다
             String body = cash("2019-09-28", 23_000, "Groceries").replace("{", "{\"userId\":" + otherId + ",");
-            assertThat(create(token, "k", body).status()).isEqualTo(201);
+            Res rejected = create(token, "k", body);
+            assertThat(rejected.status()).isEqualTo(400);
+            assertThat(rejected.json().get("errors").get(0).get("field").asString()).isEqualTo("userId");
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM transactions", Integer.class)).isZero();
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM idempotency_keys", Integer.class)).isZero();
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM outbox_events", Integer.class)).isZero();
+
+            // 같은 키로 userId 없이 보내면 새 요청으로 처리되고 인증 주체의 거래가 된다
+            assertThat(create(token, "k", cash("2019-09-28", 23_000, "Groceries")).status()).isEqualTo(201);
             assertThat(jdbcTemplate.queryForObject("SELECT user_id FROM transactions", Long.class)).isEqualTo(userId);
             assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM financial_profiles", Integer.class)).isZero();
         }
@@ -248,6 +257,7 @@ class TransactionApiIntegrationTest extends HttpApiTest {
                             "Authorization", bearer(otherToken), "If-Match", v)}) {
                 assertThat(res.status()).isEqualTo(404);
                 assertThat(res.json().get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
+                assertThat(res.json().get("message").asString()).isEqualTo("리소스를 찾을 수 없습니다.");   // F4: 공통 문구 유지
             }
             // 존재하지 않는 거래도 같은 응답 (존재 여부를 드러내지 않음)
             assertThat(get(PATH + "/999999", "Authorization", bearer(otherToken)).json().get("code").asString())
@@ -352,6 +362,23 @@ class TransactionApiIntegrationTest extends HttpApiTest {
             Res stale = patchJson(PATH + "/" + id, json("amount", 1), "Authorization", bearer(token), "If-Match", "\"5\"");
             assertThat(stale.status()).isEqualTo(409);
             assertThat(stale.json().get("code").asString()).isEqualTo("CONCURRENT_MODIFICATION");
+            assertThat(stale.json().get("message").asString())   // F12 수정 문구
+                    .isEqualTo("최신 데이터와 일치하지 않아 수정할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요.");
+        }
+
+        /** 삭제의 If-Match 불일치는 삭제 전용 문구 (2026-12-04 P6-7d 개선 F12). 코드·상태는 그대로, 거래는 지워지지 않는다 */
+        @Test
+        void staleDeleteUsesTheDeleteMessage() {
+            long id = newManual("2019-09-28", 23_000);
+            long before = ledgerVersion(userId);
+            Res stale = delete(PATH + "/" + id, "Authorization", bearer(token), "If-Match", "\"5\"");
+            assertThat(stale.status()).isEqualTo(409);
+            assertThat(stale.json().get("code").asString()).isEqualTo("CONCURRENT_MODIFICATION");
+            assertThat(stale.json().get("message").asString())
+                    .isEqualTo("최신 데이터와 일치하지 않아 삭제할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요.");
+            assertThat(jdbcTemplate.queryForObject("SELECT deleted_at IS NULL FROM transactions WHERE id = ?", Boolean.class, id))
+                    .isTrue();
+            assertThat(ledgerVersion(userId)).isEqualTo(before);
         }
 
         @Test
@@ -381,6 +408,8 @@ class TransactionApiIntegrationTest extends HttpApiTest {
             for (Res res : new Res[] {patch, del}) {
                 assertThat(res.status()).isEqualTo(409);
                 assertThat(res.json().get("code").asString()).isEqualTo("TRANSACTION_NOT_EDITABLE");
+                assertThat(res.json().get("message").asString())   // F13
+                        .isEqualTo("파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다.");
             }
             assertThat(ledgerVersion(userId)).isZero();
         }
@@ -571,6 +600,10 @@ class TransactionApiIntegrationTest extends HttpApiTest {
             assertThat(utilities).isNotNull();
             assertThat(utilities.get("fixedByRule").asBoolean()).isTrue();
             assertThat(utilities.get("recurrenceExcluded").asBoolean()).isFalse();
+            assertThat(utilities.get("displayName").asString()).isEqualTo("공과금");   // WU-D 표시 이름
+            for (JsonNode item : res.json().get("items")) {
+                assertThat(item.propertyNames()).containsExactly("code", "displayName", "fixedByRule", "recurrenceExcluded");
+            }
         }
     }
 }

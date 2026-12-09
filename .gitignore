@@ -3,12 +3,15 @@
 .env.*
 !.env.example
 !.env.test.example
+!.env.manual.example
 **/application-secret.yml
 
 # ===== 원본 데이터: 라이선스·개인정보 확인 전 커밋 금지 (DATASET §1, §6) =====
 kaggle_Data/
 analytics/data/raw/
 analytics/data/processed/
+# P3 수동 검증 중 만든 원본 데이터 사본(2026-12-09 사용자 승인). 이 파일만 제외하고, 같은 폴더의 다른 공개용 CSV fixture는 추적한다.
+/docs/manual-test/p3/01_kaggle_basic_copy.csv
 
 # ===== 백업·임시 파일 =====
 *.bak
@@ -31,6 +34,8 @@ MD(백업용)/
 backend/.gradle/
 backend/build/
 backend/bin/
+# 자동 테스트 실행 증거 사본 (AGENTS §9.4 증거 보관, build.gradle archive 작업이 생성. 지우지 않는다)
+test-evidence/
 **/node_modules/
 frontend/dist/
 frontend/coverage/

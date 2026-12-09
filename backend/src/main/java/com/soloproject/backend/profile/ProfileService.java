@@ -11,6 +11,8 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.soloproject.backend.global.error.InputErrorMessages;
+import com.soloproject.backend.global.error.InputErrorKind;
 import com.soloproject.backend.analysis.forecast.AnomalyAlertBackfill;
 import com.soloproject.backend.analysis.forecast.PendingAnalysis;
 import com.soloproject.backend.global.config.TimeConfig;
@@ -34,6 +36,12 @@ import com.soloproject.backend.user.UserRepository;
  */
 @Service
 public class ProfileService {
+
+    /**
+     * 본인 재무 프로필이 아직 없을 때의 404 문구 (2026-12-04 P6-7d 개선 F4). 상태·코드는 RESOURCE_NOT_FOUND 그대로이고,
+     * 다른 리소스의 404(거래·알림·업로드·권한 없음)는 공통 문구를 쓴다. 프로필은 본인 것만 조회하므로 다른 사용자 정보를 드러내지 않는다.
+     */
+    public static final String PROFILE_NOT_FOUND_MESSAGE = "등록된 재무 프로필이 없습니다.";
 
     /** balanceAsOf가 오늘(KST)보다 이 일수를 넘게 지났으면 staleBalance (SPEC §3.0) */
     static final long STALE_BALANCE_DAYS = 35;
@@ -60,7 +68,8 @@ public class ProfileService {
 
     @Transactional(readOnly = true)
     public Result get(long userId) {
-        FinancialProfile p = profiles.findById(userId).orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
+        FinancialProfile p = profiles.findById(userId)
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, PROFILE_NOT_FOUND_MESSAGE));
         return new Result(toResponse(p), p.getVersion(), false);
     }
 
@@ -127,21 +136,26 @@ public class ProfileService {
         PayCycle cycle = PayCycle.valueOf(r.payCycle());
         if (cycle == PayCycle.MONTHLY) {
             if (r.payday() == null) {
-                errors.add(new FieldErrorDetail("payday", "must not be null when payCycle is MONTHLY"));
+                errors.add(FieldErrorDetail.of("payday", "must not be null when payCycle is MONTHLY", InputErrorKind.REQUIRED,
+                        InputErrorMessages.requiredForCycle(InputErrorMessages.label("payday"), "MONTHLY")));
             }
             if (r.payAnchorDate() != null) {
-                errors.add(new FieldErrorDetail("payAnchorDate", "must be null when payCycle is MONTHLY"));
+                errors.add(FieldErrorDetail.of("payAnchorDate", "must be null when payCycle is MONTHLY", InputErrorKind.UNSUPPORTED_VALUE,
+                        InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payAnchorDate"), "MONTHLY")));
             }
         } else {
             if (r.payAnchorDate() == null) {
-                errors.add(new FieldErrorDetail("payAnchorDate", "must not be null when payCycle is BIWEEKLY"));
+                errors.add(FieldErrorDetail.of("payAnchorDate", "must not be null when payCycle is BIWEEKLY", InputErrorKind.REQUIRED,
+                        InputErrorMessages.requiredForCycle(InputErrorMessages.label("payAnchorDate"), "BIWEEKLY")));
             }
             if (r.payday() != null) {
-                errors.add(new FieldErrorDetail("payday", "must be null when payCycle is BIWEEKLY"));
+                errors.add(FieldErrorDetail.of("payday", "must be null when payCycle is BIWEEKLY", InputErrorKind.UNSUPPORTED_VALUE,
+                        InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payday"), "BIWEEKLY")));
             }
         }
         if (r.balanceAsOf().isAfter(today())) {
-            errors.add(new FieldErrorDetail("balanceAsOf", "must not be in the future"));
+            errors.add(FieldErrorDetail.of("balanceAsOf", "must not be in the future", InputErrorKind.RANGE,
+                    InputErrorMessages.notFuture(InputErrorMessages.label("balanceAsOf"))));
         }
         if (!errors.isEmpty()) {
             throw ApiException.invalid(errors);

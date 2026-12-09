@@ -7,23 +7,36 @@ import org.springframework.http.HttpStatus;
  */
 public enum ErrorCode {
 
-    INVALID_INCOME_INCREASE(HttpStatus.BAD_REQUEST, "인상 후 급여가 현재 급여 이하입니다."),
     INVALID_FILE_FORMAT(HttpStatus.BAD_REQUEST, "지원하지 않는 CSV 형식입니다."),
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "입력값이 올바르지 않습니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
-    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
+    /** 토큰 없음·만료·위조 등 모든 미인증 (원인은 드러내지 않는다). 문구는 2026-12-04 P6-7d 개선 F1 */
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "리소스를 찾을 수 없습니다."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
-    IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "같은 Idempotency-Key로 다른 요청을 보냈습니다."),
-    CONCURRENT_MODIFICATION(HttpStatus.CONFLICT, "다른 요청이 먼저 수정했습니다. 다시 조회한 뒤 시도하세요."),
-    TRANSACTION_NOT_EDITABLE(HttpStatus.CONFLICT, "CSV로 올린 거래는 수정하거나 삭제할 수 없습니다."),
+    /** 같은 사용자·같은 키·다른 요청 해시. 수동 등록과 CSV 업로드가 같은 문구를 쓴다 (2026-12-04 P6-7d 개선 F11) */
+    IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "이전 요청과 내용이 달라 처리할 수 없습니다. 입력 내용을 확인한 후 다시 시도해 주세요."),
+    /**
+     * 버전(ETag) 불일치·동시 최초 생성·JPA 낙관적 락 충돌의 공통(수정) 문구 (2026-12-04 P6-7d 개선 F12, F5①③ 통합).
+     * 거래 삭제의 If-Match 불일치는 삭제 전용 문구를 쓴다({@code TransactionService#CONCURRENT_DELETE_MESSAGE}).
+     */
+    CONCURRENT_MODIFICATION(HttpStatus.CONFLICT, "최신 데이터와 일치하지 않아 수정할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요."),
+    /** CSV(파일로 가져온) 거래의 수정·삭제. 지출 분류 확정은 허용된다 (2026-12-04 P6-7d 개선 F13) */
+    TRANSACTION_NOT_EDITABLE(HttpStatus.CONFLICT, "파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다."),
     IMPORT_IN_PROGRESS(HttpStatus.CONFLICT, "현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요."),
+    /** 예측·런웨이 계산 중 데이터(세 버전·프로필 기준일)가 바뀜 (SPEC §1.4 공개 오류 매핑, 2026-12-01 P6-0 결정 ①) */
+    DATA_CHANGED(HttpStatus.CONFLICT, "조회하는 동안 데이터가 바뀌었습니다. 다시 조회해 주세요."),
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "CSV 파일은 최대 10MB까지 업로드할 수 있습니다."),
     INSUFFICIENT_TRANSACTION_DATA(HttpStatus.UNPROCESSABLE_CONTENT, "분석에 필요한 거래 데이터가 부족합니다."),
     PROFILE_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "재무 프로필을 먼저 등록하세요."),
     AMOUNT_OUT_OF_RANGE(HttpStatus.UNPROCESSABLE_CONTENT, "계산 결과가 표시할 수 있는 금액 범위를 넘었습니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
-    ANALYTICS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "분석 서버를 사용할 수 없습니다.");
+    ANALYTICS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "분석 서버를 사용할 수 없습니다."),
+    /**
+     * 같은 사용자의 분류·이상 판정이 아직 끝나지 않음 (PENDING·PROCESSING, 장애 아님, SPEC §1.4 공개 오류 매핑, 2026-12-01 P6-0 결정 ①).
+     * Retry-After 없음. 문구는 2026-12-03 P6-7d 개선 D4 승인(PENDING은 아직 시작 전일 수 있어 "진행 중" 대신 "아직 완료되지 않음").
+     */
+    ANALYSIS_IN_PROGRESS(HttpStatus.SERVICE_UNAVAILABLE, "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요.");
 
     private final HttpStatus status;
     private final String defaultMessage;

@@ -303,6 +303,7 @@
   - `parent_event_id`: 다음 단계 이벤트를 기록한 앞 단계 이벤트.
   - `recovery`(`root_dead_event_id`, `recovery_of`, `attempt` 1~3): DEAD 복구 계보. 재예약·다음 단계로 그대로 승계한다. 생성·완료 판단·시도 한도는 복구 스윕과 §7.1 `outbox_recoveries`가 맡는다(2026-11-27 P5 5-8). 복구 이벤트가 있다는 것만으로 복구 완료로 보지 않는다.
 - **`dead_at`** (`TIMESTAMPTZ NULL`, V5): DEAD로 바뀌는 모든 SQL(실패 기록·선점 중 DEAD)이 그 트랜잭션의 앱 Clock 시각을 넣는다. V5 전 DEAD는 NULL로 남기고 소급하지 않는다. `ck_outbox_dead_at`: `dead_at IS NULL OR status = 'DEAD'`. `uq_outbox_event_user (event_id, user_id)`: 복구 행 복합 FK 대상. `idx_outbox_dead`: `(id) WHERE status = 'DEAD'`.
+- **`idx_outbox_user_pending`** (V6, 2026-12-02 P6-6b 사용자 승인): `(user_id) WHERE status IN ('PENDING', 'PROCESSING')`. 사용자별 분석 대기 확인(`PendingAnalysis`: 같은 사용자의 분류·이상 판정 이벤트가 PENDING·PROCESSING인지, `next_retry_at` 무관)용. 기존 `idx_outbox_user_processing`은 PROCESSING만 담아 이 조건에 쓰이지 않는다. 근거 `docs/performance/P6-6A_INDEX_COMPARISON.md`(후보 A).
 - **보관** (2026-11-27 P5 5-8 M11): `PUBLISHED`만 `published_at` 기준 30일 뒤 지운다(매일 04:45 KST, 문장당 1,000건·실행당 50배치, MATERIALIZED CTE + `FOR UPDATE SKIP LOCKED`, DELETE에서 상태·시각 재확인). `PENDING`·`PROCESSING`·`DEAD`는 지우지 않는다. 남기는 것: 복구 행의 활성 이벤트(FK NO ACTION도 막는다), `_relay.recovery`가 있으면서 그 root가 COMPLETED 행으로 확인되지 않는 이벤트(진행 중·MANUAL·EXHAUSTED·계보 손상, root 문자열은 텍스트로만 비교해 잘못된 UUID에도 문장이 실패하지 않는다), DEAD가 `parent_event_id`·`rescheduled_from`으로 가리키는 이벤트. 복구는 DEAD 자신의 payload만 쓰므로 그 위 조상은 지워도 된다. 안전 배치 반복 방지 근거(28일)는 보관 기간보다 짧다.
 
 ## 7.1 `outbox_recoveries` (DEAD 자동 복구 상태, V5, 2026-11-27 P5 5-8 M1)

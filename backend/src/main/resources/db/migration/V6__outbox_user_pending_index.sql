@@ -1,0 +1,13 @@
+-- V6: 사용자별 분석 대기 확인용 부분 인덱스 (P6-6b, 2026-12-02 사용자 승인). 추가만 한다(additive).
+-- V1~V5는 수정하지 않는다. 테이블·컬럼·제약·기존 인덱스·데이터는 그대로다.
+--
+-- 대상 SQL: PendingAnalysis.exists
+--   SELECT EXISTS (SELECT 1 FROM outbox_events
+--                   WHERE user_id = ? AND event_type IN ('ClassificationRequested', 'AnomalyCheckRequested')
+--                     AND status IN ('PENDING', 'PROCESSING'))
+-- 기존 인덱스로는 사용자 조건으로 PENDING을 찾을 수 없어 outbox 전체 Seq Scan이 됐다
+-- (idx_outbox_user_processing은 PROCESSING만, idx_outbox_pending은 next_retry_at 열).
+-- 근거: docs/performance/P6-6A_INDEX_COMPARISON.md 후보 A (테스트 DB 합성 데이터 126,055행에서 SQL p50 29.3ms → 0.04ms,
+-- generic plan에서도 사용, 쓰기 비용 차이는 측정 변동 안). event_type을 술어·키에 넣은 후보(B·C)와 DEAD 후보(D)는 채택하지 않았다.
+-- 부분 인덱스 술어는 PendingAnalysis의 status 조건과 같아야 쓰인다. 상태 이름을 바꾸면 이 인덱스도 함께 검토한다.
+CREATE INDEX idx_outbox_user_pending ON outbox_events (user_id) WHERE status IN ('PENDING', 'PROCESSING');

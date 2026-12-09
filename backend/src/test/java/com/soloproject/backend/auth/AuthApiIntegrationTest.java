@@ -68,17 +68,46 @@ class AuthApiIntegrationTest extends HttpApiTest {
         assertThat(body.get("timestamp").asString()).matches(KST_SECONDS);
     }
 
+    /**
+     * 2026-12-03 P6-7d 개선 WU-A 보완(사용자 승인 계약 변경): 회원가입 비밀번호는 8~20자, 공백 제외 출력 가능한 ASCII만.
+     * 이전 테스트(한글 24자 = 72바이트 가입 허용)는 이전 정책의 기대값이었다. 이전 정책으로 저장된 해시의 로그인은 계속 된다.
+     */
     @Test
-    void passwordLimitIsCountedInUtf8Bytes() {
-        String korean24 = "가".repeat(24); // 72 bytes
-        String korean25 = "가".repeat(25); // 75 bytes — 글자 수(25)로는 통과하지만 바이트로 막아야 한다
+    void signupPasswordPolicyIsAsciiEightToTwentyButLegacyPasswordsStillLogIn() {
+        // "72"를 포함한 유효한 X-Request-Id(영숫자·._:- 100자 이하)를 보내 traceId에 "72"가 있어도 문구 단언이 결정적으로 통과하는지 확인
+        Res korean = postJson("/api/v1/auth/signup", signupJson("a@example.com", "가".repeat(24)), "X-Request-Id", "trace-72-signup");
+        assertThat(korean.status()).isEqualTo(400);
+        assertThat(korean.json().get("errors").findValuesAsString("field")).containsOnly("password");
+        assertThat(korean.json().get("errors").findValuesAsString("message")).contains("비밀번호는 영문, 숫자, 특수문자만 사용할 수 있습니다.");
+        assertThat(korean.json().get("traceId").asString()).isEqualTo("trace-72-signup").contains("72");
+        assertThat(korean.header("X-Request-Id")).isEqualTo("trace-72-signup");
+        assertThat(korean.body()).doesNotContain("가가가");   // 비밀번호 원문 미노출은 응답 전체로 계속 확인
+        assertThat(userMessages(korean)).hasSizeGreaterThanOrEqualTo(2)
+                .allSatisfy(m -> assertThat(m).doesNotContain("72", "바이트"));   // 72바이트 안내는 사용자 문구에 없음
 
-        Res tooLong = postJson("/api/v1/auth/signup", signupJson("a@example.com", korean25));
+        Res tooLong = postJson("/api/v1/auth/signup", signupJson("c@example.com", "a".repeat(21)));
         assertThat(tooLong.status()).isEqualTo(400);
-        assertThat(tooLong.json().get("errors").findValuesAsString("field")).containsExactly("password");
+        assertThat(tooLong.json().get("errors").findValuesAsString("message")).containsExactly("비밀번호는 20자 이하로 입력해 주세요.");
 
-        assertThat(postJson("/api/v1/auth/signup", signupJson("b@example.com", korean24)).status()).isEqualTo(201);
-        assertThat(postJson("/api/v1/auth/login", signupJson("b@example.com", korean24)).status()).isEqualTo(200);
+        assertThat(postJson("/api/v1/auth/signup", signupJson("d@example.com", "a".repeat(20))).status()).isEqualTo(201);
+        assertThat(postJson("/api/v1/auth/signup", signupJson("e@example.com", "12345678")).status()).isEqualTo(201);
+
+        // 이전 정책으로 가입한 사용자(한글·20자 초과·공백 포함 비밀번호)를 해시로 직접 넣고 기존 로그인 계약으로 인증한다
+        org.springframework.security.crypto.password.PasswordEncoder bcrypt =
+                new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(
+                        com.soloproject.backend.global.config.SecurityConfig.BCRYPT_STRENGTH);
+        for (String[] legacy : new String[][] {{"legacy-ko@example.com", "가".repeat(24)},
+                {"legacy-long@example.com", "Legacy-password-longer-than-20"}, {"legacy-space@example.com", "pass word 123"}}) {
+            jdbcTemplate.update("INSERT INTO users (email, password_hash, role) VALUES (?, ?, 'ROLE_USER')", legacy[0],
+                    bcrypt.encode(legacy[1]));
+            assertThat(postJson("/api/v1/auth/login", signupJson(legacy[0], legacy[1])).status()).as(legacy[0]).isEqualTo(200);
+        }
+        // 대소문자 구분: 대소문자만 다른 비밀번호는 실패(없는 계정과 같은 응답)
+        assertThat(postJson("/api/v1/auth/signup", signupJson("case@example.com", "Password123")).status()).isEqualTo(201);
+        assertThat(postJson("/api/v1/auth/login", signupJson("case@example.com", "Password123")).status()).isEqualTo(200);
+        Res wrongCase = postJson("/api/v1/auth/login", signupJson("case@example.com", "password123"));
+        assertThat(wrongCase.status()).isEqualTo(401);
+        assertThat(wrongCase.json().get("code").asString()).isEqualTo("INVALID_CREDENTIALS");
     }
 
     @Test
@@ -161,6 +190,7 @@ class AuthApiIntegrationTest extends HttpApiTest {
         assertThat(res.status()).isEqualTo(401);
         JsonNode body = res.json();
         assertThat(body.get("code").asString()).isEqualTo("UNAUTHORIZED");
+        assertThat(body.get("message").asString()).isEqualTo("로그인이 필요합니다.");   // F1
         assertThat(body.get("traceId").asString()).isEqualTo("req-abc-123");
         assertThat(res.header("X-Request-Id")).isEqualTo("req-abc-123");
         assertThat(body.has("errors")).isFalse();
@@ -179,6 +209,7 @@ class AuthApiIntegrationTest extends HttpApiTest {
             Res res = get("/api/v1/me", "Authorization", bearer(bad));
             assertThat(res.status()).as(bad).isEqualTo(401);
             assertThat(res.json().get("code").asString()).isEqualTo("UNAUTHORIZED");
+            assertThat(res.json().get("message").asString()).isEqualTo("로그인이 필요합니다.");   // F1: 원인을 드러내지 않는 같은 문구
         }
         assertThat(get("/api/v1/me", "Authorization", bearer(sign(TEST_JWT_SECRET, userId, Instant.now(), 3600)))
                 .status()).isEqualTo(200);
@@ -243,6 +274,24 @@ class AuthApiIntegrationTest extends HttpApiTest {
 
         assertThat(res.status()).isEqualTo(201);
         assertThat(res.header("Access-Control-Expose-Headers")).contains("ETag", "X-Request-Id", "Location");
+    }
+
+    /**
+     * 사용자에게 보이는 문구만 모은다: 최상위 message와 errors[].message(필드별 message가 없는 오류는 건너뛴다, API §1.5).
+     * 응답 본문 전체에는 무작위 UUID traceId가 있어 숫자 부분 문자열("72") 부정 단언이 우연히 실패할 수 있다(2026-12-03 간헐 실패).
+     */
+    private static java.util.List<String> userMessages(Res r) {
+        java.util.List<String> messages = new java.util.ArrayList<>();
+        messages.add(r.json().get("message").asString());
+        JsonNode errors = r.json().get("errors");
+        if (errors != null) {
+            errors.forEach(e -> {
+                if (e.has("message")) {
+                    messages.add(e.get("message").asString());
+                }
+            });
+        }
+        return messages;
     }
 
     private static String decode(String part) {

@@ -10,7 +10,8 @@ package com.soloproject.backend.importbatch;
 public final class ImportErrorMessages {
 
     // 400 INVALID_REQUEST (field / reason은 기존 값 유지)
-    public static final String SOURCE_TYPE = "지원하지 않는 데이터 유형입니다. KAGGLE_SAMPLE 또는 DOMESTIC_CARD 중에서 선택해 주세요.";
+    /** sourceType 누락·지원하지 않는 값 (요청값 KAGGLE_SAMPLE·DOMESTIC_CARD는 그대로, 2026-12-04 P6-7d 개선 F8) */
+    public static final String SOURCE_TYPE = "데이터 유형은 캐글 샘플 데이터 또는 국내 카드 데이터 중 하나를 선택해 주세요.";
     public static final String RATE_NOT_ALLOWED = "국내 카드 데이터는 원화이므로 환율을 입력할 수 없습니다.";
     public static final String RATE_REQUIRED = "원화 환산에 필요한 환율을 입력해 주세요.";
     public static final String RATE_INVALID = "환율은 0보다 큰 숫자로, 정수 8자리·소수 4자리 이내로 입력해 주세요.";
@@ -27,8 +28,7 @@ public final class ImportErrorMessages {
     public static final String HEADER_MISSING = "CSV 파일에 헤더(첫 줄)가 없습니다.";
     public static final String MALFORMED_CSV = "CSV 파일의 구조가 올바르지 않습니다.";
 
-    // 409 IDEMPOTENCY_KEY_REUSED (업로드 경로만, P2 수동 등록은 기존 문구)
-    public static final String KEY_REUSED = "이전 요청과 다른 내용입니다. 새로운 요청으로 다시 시도해 주세요.";
+    // 409 IDEMPOTENCY_KEY_REUSED: 전용 문구를 두지 않는다. 수동 등록과 같은 ErrorCode 기본 문구를 쓴다 (2026-12-04 P6-7d 개선 F11)
 
     private ImportErrorMessages() {
     }

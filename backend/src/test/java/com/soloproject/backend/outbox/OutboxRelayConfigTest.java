@@ -17,9 +17,12 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.scheduling.config.TaskExecutionOutcome;
 import org.springframework.test.context.TestPropertySource;
 
 import com.soloproject.backend.support.PostgresIntegrationTest;
+import com.soloproject.backend.support.ScheduledTaskProbe;
 
 /** relay 설정: 프로필별 기본 비활성, 값 바인딩, 스케줄러 풀 4, 켜졌을 때만 스케줄러·전용 실행기 생성 */
 class OutboxRelayConfigTest {
@@ -58,6 +61,17 @@ class OutboxRelayConfigTest {
         assertThat(base.getProperty("app.outbox.relay.lease")).isEqualTo("120s");
         assertThat(base.getProperty("app.outbox.relay.lease-cap")).isEqualTo("15m");
         assertThat(base.getProperty("app.outbox.relay.workers", Integer.class)).isEqualTo(1);
+    }
+
+    /**
+     * 첫 자동 polling 지연(2026-12-08 A안): 저장소 설정 파일(base·local·test)에는 키가 없어 어노테이션 기본값 0s가 쓰인다.
+     * 1h는 relay를 켜는 테스트 클래스의 {@code @TestPropertySource}에만 있다.
+     */
+    @Test
+    void initialDelayIsNotConfiguredInAnyProfileSoTheZeroDefaultApplies() {
+        for (String profile : new String[] {"default", "local", "test"}) {
+            assertThat(resolve(profile).getProperty("app.outbox.relay.initial-delay")).as(profile).isNull();
+        }
     }
 
     /** 테스트 컨텍스트(꺼짐): 스케줄러 없음, 처리기 없음, 값 바인딩, @Scheduled 스레드 4개 */
@@ -103,11 +117,25 @@ class OutboxRelayConfigTest {
      * 프로필 없는 사용자의 FORECAST가 HTTP 없이 Skipped(PUBLISHED)되는지로 확인한다.
      */
     @Nested
-    @TestPropertySource(properties = {"app.outbox.relay.enabled=true", "app.outbox.relay.poll-interval=1h"})
+    @TestPropertySource(properties = {"app.outbox.relay.enabled=true", "app.outbox.relay.poll-interval=1h",
+            "app.outbox.relay.initial-delay=1h"})
     class Enabled extends PostgresIntegrationTest {
 
         @Autowired
         private OutboxRelayScheduler scheduler;
+
+        @Autowired
+        private ApplicationContext context;
+
+        /** 실제 등록 정보: 운영과 같은 tick 작업 1개, 간격 1h, 첫 실행 지연 1h(테스트 설정), 자동 실행 기록 없음 */
+        @Test
+        void automaticTickIsRegisteredOnceWithTheTestInitialDelayAndHasNotRun() {
+            FixedDelayTask task = ScheduledTaskProbe.fixedDelayTask(context, OutboxRelayScheduler.class, "tick");
+            assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
+            assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofHours(1));
+            assertThat(task.getLastExecutionOutcome().executionTime()).isNull();
+            assertThat(task.getLastExecutionOutcome().status()).isEqualTo(TaskExecutionOutcome.Status.NONE);
+        }
 
         @Test
         void schedulerExistsWithOneWorkerAndProcessesWithTheProductionHandlers() throws Exception {
@@ -119,13 +147,40 @@ class OutboxRelayConfigTest {
                     INSERT INTO outbox_events (event_id, aggregate_type, aggregate_id, user_id, event_type, payload)
                     VALUES (gen_random_uuid(), 'TEST', 1, ?, 'ForecastRequested',
                             '{"trigger":"PROFILE_UPDATED","profile_version":0}'::jsonb)""", u);
-            assertThat(scheduler.submitIdleWorkers()).isLessThanOrEqualTo(1);
-            long deadline = System.nanoTime() + 5_000_000_000L;
-            while (scheduler.activeWorkers() > 0 && System.nanoTime() < deadline) {
-                Thread.sleep(10);
+            // 타이밍 (2026-12-02 P6-6b 후속 안정화, 2026-12-08 정정): 당시에는 컨텍스트가 시작되면 @Scheduled tick이 곧바로 한 번
+            // 실행되어 작업자가 빈 outbox를 선점하러 갔다(테스트 본문보다 약 0.1~0.6초 앞). 지금은 initial-delay=1h라 자동 tick이 없고
+            // 아래 polling이 유일한 제출 경로다. 아래 설명은 앞 polling의 작업자에도 그대로 해당한다: 그 작업자가 이벤트 INSERT 전에 빈 선점을 마치고
+            // ① 아직 실행 중이면 제출은 0(칸 사용 중), ② 칸은 비웠지만 스레드가 실행기로 돌아가기 전이면 제출은 거절되어 0이다.
+            // 운영 계약은 둘 다 "다음 polling에서 다시 시도"다(이벤트는 DB에 남음). 그래서 "한 번 제출하면 처리된다"가 아니라
+            // polling(제출)을 반복해 제한 시간 안에 처리되는지를 본다. 매 polling마다 작업자 수 상한(1)은 그대로 확인한다.
+            long deadline = System.nanoTime() + 10_000_000_000L;
+            int accepted = 0;
+            int notAccepted = 0;
+            String status;
+            while (true) {
+                int submitted = scheduler.submitIdleWorkers();
+                assertThat(submitted).isLessThanOrEqualTo(1);
+                assertThat(scheduler.activeWorkers()).isLessThanOrEqualTo(1);
+                if (submitted == 1) {
+                    accepted++;
+                } else {
+                    notAccepted++;
+                }
+                while (scheduler.activeWorkers() > 0 && System.nanoTime() < deadline) {
+                    Thread.sleep(10);
+                }
+                status = jdbcTemplate.queryForObject("SELECT status FROM outbox_events", String.class);
+                if ("PUBLISHED".equals(status) || System.nanoTime() >= deadline) {
+                    break;
+                }
+                Thread.sleep(10);   // 다음 polling
             }
-            assertThat(jdbcTemplate.queryForObject("SELECT status FROM outbox_events", String.class))
+            assertThat(status).as("accepted=%d notAccepted=%d", accepted, notAccepted)
                     .isEqualTo("PUBLISHED");   // 프로필 없음: HTTP 없이 Skipped
+            assertThat(scheduler.activeWorkers()).isZero();
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT count(*)::int FROM outbox_events WHERE retry_count = 0 AND last_error IS NULL "
+                            + "AND published_at IS NOT NULL AND claim_token IS NULL", Integer.class)).isOne();
             assertThat(jdbcTemplate.queryForObject("SELECT count(*)::int FROM monthly_pattern_snapshots", Integer.class))
                     .isZero();
         }

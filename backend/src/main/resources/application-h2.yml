@@ -12,7 +12,13 @@ spring:
   # 테스트는 H2를 쓰지 않는다 (AGENTS §8).
   flyway:
     enabled: false
+  # H2 콘솔은 이 프로필에서만 켠다(기본 설정은 false, 2026-12-04 P6-7d 개선 F3).
+  # SecurityConfig는 h2 프로필이면서 이 값이 true일 때만 /h2-console/**를 인증 없이 연다.
   h2:
     console:
       enabled: true
       path: /h2-console
+
+# H2 콘솔이 열리는 개발 프로필이므로 이 컴퓨터(localhost)에서만 접속을 받는다 (F3)
+server:
+  address: 127.0.0.1

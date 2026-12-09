@@ -1,0 +1,19 @@
+package com.soloproject.backend.runway.dto;
+
+import java.time.LocalDate;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+
+/**
+ * {@code POST /api/v1/me/runway/simulations} 요청의 문서용 모양 (API §5.3). 실제 파싱은 생략과 명시적 null을 구분하고 알 수 없는
+ * 필드를 거부해야 하므로 {@code RunwayAssumptions.parse}가 JSON 트리로 한다. 이 레코드는 OpenAPI 문서에만 쓴다.
+ */
+@Schema(description = "바꿔 볼 값만 보낸다. 생략하면 저장된 프로필 값. 그 밖의 필드(targetSavings·balanceAsOf·userId·버전 포함)는 값이 null이어도 400")
+public record RunwaySimulationRequest(
+        @Schema(description = "가정 잔액 0 ~ 999,999,999,999. 명시적 null은 400", nullable = false) Long currentBalance,
+        @Schema(description = "MONTHLY | BIWEEKLY. 바꾸면 새 주기의 지급일 필드 필수", allowableValues = {"MONTHLY", "BIWEEKLY"})
+        String payCycle,
+        @Schema(description = "회당 급여 0 ~ 999,999,999,999. 명시적 null은 400") Long payAmount,
+        @Schema(description = "MONTHLY 지급일 1~28. BIWEEKLY면 null만 허용", nullable = true) Integer payday,
+        @Schema(description = "BIWEEKLY 기준 지급일(14일 주기의 기준점). MONTHLY면 null만 허용", nullable = true) LocalDate payAnchorDate) {
+}
