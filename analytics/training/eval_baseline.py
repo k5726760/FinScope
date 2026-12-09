@@ -524,9 +524,7 @@ def anomaly_summary(rows: Sequence[EvalRow]) -> dict[str, object]:
     by_id = {e.row_id: e for e in expenses}
     cases = []
     for day, amount in CONSTRUCTION_CASES:
-        matches = [
-            e for e in expenses if e.transacted_on == day and e.original_amount == amount
-        ]
+        matches = [e for e in expenses if e.transacted_on == day and e.original_amount == amount]
         detected = any(e.row_id in judgements and judgements[e.row_id].is_anomaly for e in matches)
         cases.append(
             {
@@ -666,41 +664,95 @@ def compare_with_recorded(result: dict[str, object], comparable: bool) -> list[d
         return demo.get(key)
 
     return [
-        item("expense_rows_after_card_payment_exclusion",
-             summary["expense_rows_after_card_payment_exclusion"],
-             ref["expense_rows_after_card_payment_exclusion"], None),
-        item("income_rows_after_card_payment_exclusion",
-             summary["income_rows_after_card_payment_exclusion"],
-             ref["income_rows_after_card_payment_exclusion"], None),
+        item(
+            "expense_rows_after_card_payment_exclusion",
+            summary["expense_rows_after_card_payment_exclusion"],
+            ref["expense_rows_after_card_payment_exclusion"],
+            None,
+        ),
+        item(
+            "income_rows_after_card_payment_exclusion",
+            summary["income_rows_after_card_payment_exclusion"],
+            ref["income_rows_after_card_payment_exclusion"],
+            None,
+        ),
         item("anomaly_judged", anomalies["anomaly_judged"], ref["anomaly_judged"], None),
         # AGENTS §8 "17건 수준": 허용 오차가 정의되지 않아 판정하지 않는다
         item("anomaly_count", anomalies["anomaly_count"], ref["anomaly_count"], None),
-        item("anomaly_ratio_percent_1dp", anomalies["anomaly_ratio_percent_1dp"],
-             ref["anomaly_ratio_percent"], None),
-        item("construction_cases_detected", detected, ref["construction_cases_detected"],
-             "BOTH_DETECTED"),
-        item("recurring_false_positives", anomalies["recurring_false_positives"],
-             ref["recurring_false_positives"], "ZERO"),
+        item(
+            "anomaly_ratio_percent_1dp",
+            anomalies["anomaly_ratio_percent_1dp"],
+            ref["anomaly_ratio_percent"],
+            None,
+        ),
+        item(
+            "construction_cases_detected",
+            detected,
+            ref["construction_cases_detected"],
+            "BOTH_DETECTED",
+        ),
+        item(
+            "recurring_false_positives",
+            anomalies["recurring_false_positives"],
+            ref["recurring_false_positives"],
+            "ZERO",
+        ),
         item("forecast_mape_percent", mape, ref["forecast_mape_percent"], "MAPE_NOT_WORSE"),
-        item("forecast_max_abs_error_percent_1dp", metrics["max_abs_error_percent_1dp"],
-             ref["forecast_max_abs_error_percent"], None),
-        item("forecast_max_abs_error_month", metrics["max_abs_error_month"],
-             ref["forecast_max_abs_error_month"], None),
+        item(
+            "forecast_max_abs_error_percent_1dp",
+            metrics["max_abs_error_percent_1dp"],
+            ref["forecast_max_abs_error_percent"],
+            None,
+        ),
+        item(
+            "forecast_max_abs_error_month",
+            metrics["max_abs_error_month"],
+            ref["forecast_max_abs_error_month"],
+            None,
+        ),
         item("demo_observed_days", demo_value("observed_days"), ref["demo_observed_days"], None),
-        item("demo_fixed_monthly_total", demo_value("fixed_monthly_total"),
-             ref["demo_fixed_monthly_total"], None),
-        item("demo_fixed_item_count", demo_value("fixed_item_count"),
-             ref["demo_fixed_item_count"], None),
-        item("demo_basis_anomaly_count", demo_value("basis_anomaly_count"),
-             ref["demo_basis_anomaly_count"], None),
-        item("demo_basis_anomaly_total", demo_value("basis_anomaly_total"),
-             ref["demo_basis_anomaly_total"], None),
-        item("demo_variable_daily_average", demo_value("variable_daily_average"),
-             ref["demo_variable_daily_average"], None),
-        item("demo_predicted_monthly_expense", demo_value("predicted_monthly_expense"),
-             ref["demo_predicted_monthly_expense"], None),
-        item("demo_long_term_monthly_expense", demo_value("long_term_monthly_expense"),
-             ref["demo_long_term_monthly_expense"], None),
+        item(
+            "demo_fixed_monthly_total",
+            demo_value("fixed_monthly_total"),
+            ref["demo_fixed_monthly_total"],
+            None,
+        ),
+        item(
+            "demo_fixed_item_count",
+            demo_value("fixed_item_count"),
+            ref["demo_fixed_item_count"],
+            None,
+        ),
+        item(
+            "demo_basis_anomaly_count",
+            demo_value("basis_anomaly_count"),
+            ref["demo_basis_anomaly_count"],
+            None,
+        ),
+        item(
+            "demo_basis_anomaly_total",
+            demo_value("basis_anomaly_total"),
+            ref["demo_basis_anomaly_total"],
+            None,
+        ),
+        item(
+            "demo_variable_daily_average",
+            demo_value("variable_daily_average"),
+            ref["demo_variable_daily_average"],
+            None,
+        ),
+        item(
+            "demo_predicted_monthly_expense",
+            demo_value("predicted_monthly_expense"),
+            ref["demo_predicted_monthly_expense"],
+            None,
+        ),
+        item(
+            "demo_long_term_monthly_expense",
+            demo_value("long_term_monthly_expense"),
+            ref["demo_long_term_monthly_expense"],
+            None,
+        ),
     ]
 
 

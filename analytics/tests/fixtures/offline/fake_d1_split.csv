@@ -1,0 +1,10 @@
+Date,Description,Amount,Transaction Type,Category,Account Name
+01/01/2018,Fake Grocer A,12.00,debit,Groceries,Fake Card
+06/15/2018,Fake Payroll,1000,credit,Paycheck,Fake Checking
+12/31/2018,Fake Cafe,3.50,debit,Coffee Shops,Fake Card
+01/01/2019,Fake Cafe,3.50,debit,Coffee Shops,Fake Card
+03/31/2019,Fake Utility,80.00,debit,Utilities,Fake Checking
+04/01/2019,Fake Card Payoff,50.00,debit,Credit Card Payment,Fake Checking
+04/01/2019,Fake Card Payoff,50.00,credit,Credit Card Payment,Fake Card
+09/30/2019,Fake Grocer A,12.00,debit,Groceries,Fake Card
+07/04/2018,Fake Bakery,2.25,debit,Groceries,Fake Card

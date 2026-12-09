@@ -1,0 +1,3 @@
+Date,Description,Amount,Transaction Type,Category,Account Name,Month
+01/01/2018,Fake Grocer A,12.00,debit,Groceries,Fake Card,2018-01
+06/15/2018,Fake Payroll,1000,credit,Paycheck,Fake Checking,2018-06

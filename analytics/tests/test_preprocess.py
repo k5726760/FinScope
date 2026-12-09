@@ -15,6 +15,7 @@ import pytest
 from training.preprocess_d1 import (
     PREPROCESS_VERSION,
     PreprocessError,
+    main,
     normalize_description,
     parse_d1,
     preprocess_file,
@@ -163,3 +164,134 @@ def test_output_inside_source_folder_is_refused(raw_copy: Path, relative: str) -
     with pytest.raises(PreprocessError, match="원본"):
         preprocess_file(raw_copy, raw_copy.parent / relative, FIXED_TIME)
     assert sorted(p.name for p in raw_copy.parent.iterdir()) == ["fake_d1.csv"]
+
+
+# --- 입력 식별(--expected-sha256), 2026-12-09 P34-2. 가짜 CSV만 쓴다. ---
+
+
+def sha256_hex(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_matching_expected_hash_gives_same_result_as_no_option(
+    raw_copy: Path, tmp_path: Path
+) -> None:
+    plain = preprocess_file(raw_copy, tmp_path / "plain", FIXED_TIME)
+    checked = preprocess_file(raw_copy, tmp_path / "checked", FIXED_TIME, sha256_hex(raw_copy))
+
+    assert checked == plain  # manifest 계약 그대로(새 필드 없음)
+    assert (tmp_path / "checked" / "transactions.csv").read_bytes() == (
+        tmp_path / "plain" / "transactions.csv"
+    ).read_bytes()
+
+
+def test_expected_hash_is_case_insensitive(raw_copy: Path, tmp_path: Path) -> None:
+    manifest = preprocess_file(raw_copy, tmp_path / "out", FIXED_TIME, sha256_hex(raw_copy).upper())
+
+    assert manifest["source_sha256"] == sha256_hex(raw_copy)
+
+
+def test_mismatched_expected_hash_writes_nothing(raw_copy: Path, tmp_path: Path) -> None:
+    before = sha256_hex(raw_copy)
+    out = tmp_path / "processed" / "run1"
+
+    with pytest.raises(PreprocessError, match="기대값과 다릅니다"):
+        preprocess_file(raw_copy, out, FIXED_TIME, "0" * 64)
+
+    assert not out.exists() and not out.parent.exists()
+    assert sha256_hex(raw_copy) == before
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "abc",
+        "0" * 63,
+        "0" * 65,
+        "g" * 64,
+        " " + "0" * 64,
+        "0" * 64 + "\n",
+        "sha256:" + "0" * 64,
+    ],
+)
+def test_malformed_expected_hash_is_refused_before_reading(
+    raw_copy: Path, tmp_path: Path, bad: str
+) -> None:
+    out = tmp_path / "out"
+    with pytest.raises(PreprocessError, match="형식"):
+        preprocess_file(raw_copy, out, FIXED_TIME, bad)
+    assert not out.exists()
+
+
+def test_same_header_but_different_content_is_refused(raw_copy: Path, tmp_path: Path) -> None:
+    approved = sha256_hex(raw_copy)
+    altered = tmp_path / "altered" / "fake_d1.csv"
+    altered.parent.mkdir()
+    altered.write_bytes(raw_copy.read_bytes().replace(b"Fake Bakery", b"Fake Bakerz", 1))
+
+    with pytest.raises(PreprocessError, match="기대값과 다릅니다"):
+        preprocess_file(altered, tmp_path / "out", FIXED_TIME, approved)
+    assert not (tmp_path / "out").exists()
+
+
+def test_d4_like_header_with_month_column_is_refused(tmp_path: Path) -> None:
+    content = (FIXTURES / "fake_d4_format.csv").read_bytes()
+    with pytest.raises(PreprocessError, match="헤더"):
+        parse_d1(content)
+
+    raw = tmp_path / "raw" / "fake_d4_format.csv"
+    raw.parent.mkdir()
+    raw.write_bytes(content)
+    with pytest.raises(PreprocessError, match="헤더"):
+        preprocess_file(raw, tmp_path / "out", FIXED_TIME)
+    assert not (tmp_path / "out").exists()
+
+
+def test_existing_output_is_kept_even_with_expected_hash(raw_copy: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    preprocess_file(raw_copy, out, FIXED_TIME, sha256_hex(raw_copy))
+    snapshot = {p.name: p.read_bytes() for p in out.iterdir()}
+
+    with pytest.raises(PreprocessError, match="이미"):
+        preprocess_file(raw_copy, out, FIXED_TIME, sha256_hex(raw_copy))
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == snapshot
+
+
+def test_cli_exit_codes_and_no_output_on_failure(
+    raw_copy: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad_out = tmp_path / "bad"
+    assert (
+        main(
+            [
+                "--input",
+                str(raw_copy),
+                "--output-dir",
+                str(bad_out),
+                "--expected-sha256",
+                "f" * 64,
+            ]
+        )
+        == 2
+    )
+    assert "기대값과 다릅니다" in capsys.readouterr().err
+    assert not bad_out.exists()
+
+    good_out = tmp_path / "good"
+    assert (
+        main(
+            [
+                "--input",
+                str(raw_copy),
+                "--output-dir",
+                str(good_out),
+                "--expected-sha256",
+                sha256_hex(raw_copy),
+            ]
+        )
+        == 0
+    )
+    assert sorted(p.name for p in good_out.iterdir()) == ["manifest.json", "transactions.csv"]
+    # 옵션 없는 기존 호출도 그대로 동작한다(하위 호환)
+    assert main(["--input", str(raw_copy), "--output-dir", str(tmp_path / "legacy")]) == 0

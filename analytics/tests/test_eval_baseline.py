@@ -136,8 +136,10 @@ def test_default_range_is_18_months_in_order_across_year_boundary() -> None:
     assert months == sorted(months)
 
 
-@pytest.mark.parametrize(("start", "end"), [("2018-13", "2019-01"), ("18-04", "2019-01"),
-                                            ("2019-02", "2019-01"), ("2018/04", "2019-01")])
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [("2018-13", "2019-01"), ("18-04", "2019-01"), ("2019-02", "2019-01"), ("2018/04", "2019-01")],
+)
 def test_invalid_month_ranges_are_rejected(start: str, end: str) -> None:
     with pytest.raises(EvalError):
         ev.month_range(start, end)
@@ -199,8 +201,14 @@ def test_target_month_rows_affect_only_the_actual_value() -> None:
         evaluate_basic(BASIC + ["04/20/2020,Fake Grocer,100.00,debit,Groceries,Fake Card"])
     )
 
-    for key in ("predicted_monthly_expense", "long_term_monthly_expense", "fixed_monthly_total",
-                "variable_daily_average", "observed_days", "basis_transaction_count"):
+    for key in (
+        "predicted_monthly_expense",
+        "long_term_monthly_expense",
+        "fixed_monthly_total",
+        "variable_daily_average",
+        "observed_days",
+        "basis_transaction_count",
+    ):
         assert extra[key] == base[key]
     assert extra["actual_monthly_expense"] == BASIC_ACTUAL + 134_500
 
@@ -233,8 +241,7 @@ def test_evaluation_month_outside_collection_period_is_rejected() -> None:
 
 
 def metric_entry(month: str, actual: int, error: int) -> dict[str, object]:
-    return {"target_month": month, "status": "OK", "actual_monthly_expense": actual,
-            "error": error}
+    return {"target_month": month, "status": "OK", "actual_monthly_expense": actual, "error": error}
 
 
 def test_metrics_match_hand_computation_and_skip_zero_actual_for_mape() -> None:
@@ -286,17 +293,23 @@ ANOMALY_LINES = (
     # Coffee Shops $3 10건 뒤 같은 금액: 표본 10건, 표준편차 0 → ZERO_VARIANCE(판정 수에는 포함)
     + [f"02/{d:02d}/2020,Fake Cafe,3.00,debit,Coffee Shops,Fake Card" for d in range(1, 12)]
     # 기록 사례 날짜·금액의 인공 거래: Home Improvement $50~$59 10건 뒤 2018-05-11 $8,000
-    + [f"01/{d + 1:02d}/2018,Fake Hardware,{49 + d}.00,debit,Home Improvement,Fake Card"
-       for d in range(1, 11)]
+    + [
+        f"01/{d + 1:02d}/2018,Fake Hardware,{49 + d}.00,debit,Home Improvement,Fake Card"
+        for d in range(1, 11)
+    ]
     + ["05/11/2018,Fake Builder,8000.00,debit,Home Improvement,Fake Card"]
     # 반복 결제: Music 3개월 각 1회·±5%·결제일 차 1일 → 03-05가 RECURRING_PATTERN
-    + ["01/05/2020,Fake Stream,10.00,debit,Music,Fake Card",
-       "02/06/2020,Fake Stream,10.00,debit,Music,Fake Card",
-       "03/05/2020,Fake Stream,10.20,debit,Music,Fake Card"]
+    + [
+        "01/05/2020,Fake Stream,10.00,debit,Music,Fake Card",
+        "02/06/2020,Fake Stream,10.00,debit,Music,Fake Card",
+        "03/05/2020,Fake Stream,10.20,debit,Music,Fake Card",
+    ]
     # 반복 제외 카테고리(Restaurants)는 같은 조건이어도 FIXED가 아니다
-    + ["01/07/2020,Fake Diner,20.00,debit,Restaurants,Fake Card",
-       "02/07/2020,Fake Diner,20.00,debit,Restaurants,Fake Card",
-       "03/07/2020,Fake Diner,20.00,debit,Restaurants,Fake Card"]
+    + [
+        "01/07/2020,Fake Diner,20.00,debit,Restaurants,Fake Card",
+        "02/07/2020,Fake Diner,20.00,debit,Restaurants,Fake Card",
+        "03/07/2020,Fake Diner,20.00,debit,Restaurants,Fake Card",
+    ]
 )
 
 
@@ -314,10 +327,18 @@ def test_anomaly_and_recurring_summary_by_hand() -> None:
     assert summary["recurring_pattern_by_category"] == {"Music": 1}
     assert summary["recurring_false_positives"] == 0
     assert summary["construction_cases"] == [
-        {"transacted_on": "2018-05-11", "original_amount_usd": "8000.00", "found": True,
-         "detected": True},
-        {"transacted_on": "2019-06-20", "original_amount_usd": "9200.00", "found": False,
-         "detected": False},
+        {
+            "transacted_on": "2018-05-11",
+            "original_amount_usd": "8000.00",
+            "found": True,
+            "detected": True,
+        },
+        {
+            "transacted_on": "2019-06-20",
+            "original_amount_usd": "9200.00",
+            "found": False,
+            "detected": False,
+        },
     ]
 
 
@@ -332,8 +353,9 @@ def test_evaluation_is_deterministic() -> None:
 
 def months_metrics(*pairs: tuple[int, int]) -> dict[str, object]:
     """(실제값, 오차) 쌍으로 실제 지표 함수(`compute_forecast_metrics`)를 거친 지표를 만든다."""
-    entries = [metric_entry(f"2020-{i + 1:02d}", actual, error)
-               for i, (actual, error) in enumerate(pairs)]
+    entries = [
+        metric_entry(f"2020-{i + 1:02d}", actual, error) for i, (actual, error) in enumerate(pairs)
+    ]
     return ev.compute_forecast_metrics(entries)
 
 
@@ -341,12 +363,19 @@ def fake_result(fp: int, detected: int, metrics: dict[str, object]) -> dict[str,
     """기록값 비교용 결과. 예측 지표는 `months_metrics`(실제 지표 함수)의 출력을 그대로 쓴다."""
     cases = [{"detected": i < detected} for i in range(2)]
     return {
-        "input_summary": {"expense_rows_after_card_payment_exclusion": 617,
-                          "income_rows_after_card_payment_exclusion": 46},
+        "input_summary": {
+            "expense_rows_after_card_payment_exclusion": 617,
+            "income_rows_after_card_payment_exclusion": 46,
+        },
         # 17 / 326 × 100 = 5.21472… → 4자리 "5.2147", 1자리 "5.2"
-        "anomaly": {"anomaly_judged": 326, "anomaly_count": 17, "anomaly_ratio_percent": "5.2147",
-                    "anomaly_ratio_percent_1dp": "5.2",
-                    "construction_cases": cases, "recurring_false_positives": fp},
+        "anomaly": {
+            "anomaly_judged": 326,
+            "anomaly_count": 17,
+            "anomaly_ratio_percent": "5.2147",
+            "anomaly_ratio_percent_1dp": "5.2",
+            "construction_cases": cases,
+            "recurring_false_positives": fp,
+        },
         "forecast_metrics": metrics,
         "demo_forecast": {},
     }
@@ -362,23 +391,33 @@ def compared(items: list[dict[str, object]], metric: str) -> dict[str, object]:
 
 def test_pass_criteria_follow_recorded_contract() -> None:
     # 1,000,000원 중 96,400원 = 9.64% → 1자리 9.6 ≤ 9.6
-    good = statuses(ev.compare_with_recorded(
-        fake_result(0, 2, months_metrics((1_000_000, 96_400))), comparable=True))
+    good = statuses(
+        ev.compare_with_recorded(
+            fake_result(0, 2, months_metrics((1_000_000, 96_400))), comparable=True
+        )
+    )
     assert good["construction_cases_detected"] == "PASS"
     assert good["recurring_false_positives"] == "PASS"
     assert good["forecast_mape_percent"] == "PASS"
     assert good["anomaly_count"] == "REPORT_ONLY"  # "17건 수준": 허용 오차 미정의
 
     # 1,000,000원 중 96,500원 = 정확히 9.65% → 1자리 HALF_UP 9.7 > 9.6
-    bad = statuses(ev.compare_with_recorded(
-        fake_result(1, 1, months_metrics((1_000_000, 96_500))), comparable=True))
+    bad = statuses(
+        ev.compare_with_recorded(
+            fake_result(1, 1, months_metrics((1_000_000, 96_500))), comparable=True
+        )
+    )
     assert bad["construction_cases_detected"] == "FAIL"
     assert bad["recurring_false_positives"] == "FAIL"
     assert bad["forecast_mape_percent"] == "FAIL"
 
     # 예측한 달이 없으면 MAPE가 없다(None) → 기존 계약대로 FAIL
-    assert statuses(ev.compare_with_recorded(fake_result(0, 2, months_metrics()), True))[
-        "forecast_mape_percent"] == "FAIL"
+    assert (
+        statuses(ev.compare_with_recorded(fake_result(0, 2, months_metrics()), True))[
+            "forecast_mape_percent"
+        ]
+        == "FAIL"
+    )
 
 
 # 승인 기준(2026-12-08 사용자 결정): 반올림 전 MAPE를 소수 1자리 HALF_UP으로
@@ -430,8 +469,12 @@ def test_two_month_mape_rounds_the_exact_mean_once() -> None:
     assert Fraction(str(metrics["mape_percent_fraction"])) == Fraction(9_649_995, 1_000_000)
     assert metrics["mape_percent"] == "9.6500"
     assert metrics["mape_percent_1dp"] == "9.6"
-    assert statuses(ev.compare_with_recorded(fake_result(0, 2, metrics), True))[
-        "forecast_mape_percent"] == "PASS"
+    assert (
+        statuses(ev.compare_with_recorded(fake_result(0, 2, metrics), True))[
+            "forecast_mape_percent"
+        ]
+        == "PASS"
+    )
     judgement = ev.judge_mape(metrics, comparable=True)
     assert judgement["approved_single_rounding"] == "PASS"
     assert judgement["strict_unrounded_report_only"] == "FAIL"
@@ -466,8 +509,10 @@ def test_max_abs_error_one_decimal_is_rounded_once_from_the_exact_value(
     metrics = months_metrics((2_000_000, error), (1_000_000, 10_000))  # 두 번째 달 1%
     assert metrics["max_abs_error_percent"] == four_dp
     assert metrics["max_abs_error_percent_1dp"] == one_dp
-    item = compared(ev.compare_with_recorded(fake_result(0, 2, metrics), True),
-                    "forecast_max_abs_error_percent_1dp")
+    item = compared(
+        ev.compare_with_recorded(fake_result(0, 2, metrics), True),
+        "forecast_max_abs_error_percent_1dp",
+    )
     assert item["current"] == one_dp
     assert item["status"] == "REPORT_ONLY"  # 기존 역할 유지
 
@@ -483,8 +528,14 @@ def test_anomaly_ratio_one_decimal_is_rounded_once_from_the_exact_value(
     def fake_judgements(*_args: object, **_kwargs: object) -> dict[int, object]:
         return {
             i: AnomalyJudgement(
-                transaction_id=target, version=1, is_anomaly=i <= 501, anomaly_reason=None,
-                anomaly_score=None, sample_size=10, sample_mean=None, sample_std=None,
+                transaction_id=target,
+                version=1,
+                is_anomaly=i <= 501,
+                anomaly_reason=None,
+                anomaly_score=None,
+                sample_size=10,
+                sample_mean=None,
+                sample_std=None,
             )
             for i in range(1, 1002)
         }
@@ -524,8 +575,14 @@ def write_input(tmp_path: Path, lines: list[str]) -> Path:
 
 
 def run_basic(tmp_path: Path, name: str, when: datetime = FIXED_TIME) -> dict[str, object]:
-    return ev.run(write_input(tmp_path, BASIC), tmp_path / "out" / name, when,
-                  "2020-04", "2020-04", date(2020, 4, 1))
+    return ev.run(
+        write_input(tmp_path, BASIC),
+        tmp_path / "out" / name,
+        when,
+        "2020-04",
+        "2020-04",
+        date(2020, 4, 1),
+    )
 
 
 def test_result_json_structure_and_recorded_metadata(tmp_path: Path) -> None:
@@ -562,11 +619,14 @@ def test_result_json_structure_and_recorded_metadata(tmp_path: Path) -> None:
         "strict_unrounded_report_only": "NOT_COMPARABLE",
         "recorded_reproduced_1dp": None,
     }
-    assert document["reproducible_sha256"] == hashlib.sha256(
-        ev.canonical_json(body).encode("utf-8")
-    ).hexdigest()
-    assert document["run_metadata"] == {"generated_at": "2026-12-08T00:00:00+00:00",
-                                        "output_file": "result.json"}
+    assert (
+        document["reproducible_sha256"]
+        == hashlib.sha256(ev.canonical_json(body).encode("utf-8")).hexdigest()
+    )
+    assert document["run_metadata"] == {
+        "generated_at": "2026-12-08T00:00:00+00:00",
+        "output_file": "result.json",
+    }
 
 
 def test_reproducible_block_ignores_run_time_and_output_name(tmp_path: Path) -> None:
@@ -604,11 +664,16 @@ def test_baseline_names_and_non_json_outputs_are_refused(tmp_path: Path, name: s
 def test_output_next_to_input_is_refused(tmp_path: Path) -> None:
     source = write_input(tmp_path, BASIC)
     with pytest.raises(EvalError, match="입력 파일이 있는 폴더"):
-        ev.run(source, source.parent / "r.json", FIXED_TIME, "2020-04", "2020-04",
-               date(2020, 4, 1))
+        ev.run(source, source.parent / "r.json", FIXED_TIME, "2020-04", "2020-04", date(2020, 4, 1))
     with pytest.raises(EvalError, match="입력 파일이 있는 폴더"):
-        ev.run(source, source.parent / "sub" / "r.json", FIXED_TIME, "2020-04", "2020-04",
-               date(2020, 4, 1))
+        ev.run(
+            source,
+            source.parent / "sub" / "r.json",
+            FIXED_TIME,
+            "2020-04",
+            "2020-04",
+            date(2020, 4, 1),
+        )
 
 
 def test_missing_input_and_cli_errors_exit_without_writing(tmp_path: Path) -> None:
@@ -623,9 +688,20 @@ def test_missing_input_and_cli_errors_exit_without_writing(tmp_path: Path) -> No
 
 def test_cli_writes_a_new_result(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     source = write_input(tmp_path, BASIC)
-    code = ev.main(["--input", str(source), "--output", str(tmp_path / "out" / "r.json"),
-                    "--start-month", "2020-04", "--end-month", "2020-04",
-                    "--demo-as-of", "2020-04-01"])
+    code = ev.main(
+        [
+            "--input",
+            str(source),
+            "--output",
+            str(tmp_path / "out" / "r.json"),
+            "--start-month",
+            "2020-04",
+            "--end-month",
+            "2020-04",
+            "--demo-as-of",
+            "2020-04-01",
+        ]
+    )
     assert code == 0
     printed = json.loads(capsys.readouterr().out)
     saved = json.loads((tmp_path / "out" / "r.json").read_text(encoding="utf-8"))

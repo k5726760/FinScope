@@ -15,12 +15,22 @@
 - D1 형식만 받는다(헤더가 다르면 거부). D2·D3는 다른 용도, D4는 D1 파생이라
   평가에 쓰지 않는다 (DATASET §2).
 
-주의 (G5): 실제 D1 출처·라이선스가 확인되기 전에는 실제 파일로 실행하지 않는다.
-테스트는 가짜 CSV만 쓴다.
+실제 파일 실행 (2026-12-09 정정): G5는 2026-12-08 완료됐다(DATASET §2.8). 실제 D1 실행은
+별도 사용자 승인 단계(PLAN P34-3)에서만 한다. 테스트는 가짜 CSV만 쓴다.
 
-실행 예 (analytics 폴더, G5 확인 후):
+입력 식별 (2026-12-09, PLAN P34-2):
+- `--expected-sha256`(선택)을 주면 원본 바이트의 SHA-256이 이 값과 같을 때만 처리한다.
+  형식(16진수 64자, 대소문자 무관)이 틀리거나 값이 다르면 출력 폴더·파일을 만들지 않고 실패한다.
+- 생략하면 예전과 똑같이 동작한다(하위 호환). 단, 실제 D1 공식 전처리에서는 DATASET에 기록된
+  D1 SHA-256을 반드시 넘긴다(DATASET §5.1).
+- 이 옵션은 전처리 결과(정규화 CSV 바이트·manifest 필드)를 바꾸지 않으므로
+  `PREPROCESS_VERSION`은 그대로다. 이 버전은 `eval_baseline.py` 결과의 재현 블록에도
+  들어가므로 바꾸면 기준선 비교가 달라진다.
+
+실행 예 (analytics 폴더, 승인된 실행에서만):
     .venv\\Scripts\\python.exe -m training.preprocess_d1 `
-        --input <D1 경로> --output-dir data\\processed\\d1
+        --input <D1 경로> --output-dir data\\processed\\d1\\run-1 `
+        --expected-sha256 <DATASET 기록 D1 SHA-256>
 """
 
 import argparse
@@ -29,6 +39,7 @@ import hashlib
 import io
 import json
 import re
+import sys
 import unicodedata
 from collections import Counter
 from collections.abc import Sequence
@@ -51,6 +62,7 @@ MANIFEST_FILE = "manifest.json"
 
 _DATE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
 _AMOUNT = re.compile(r"^\d+(\.\d{1,2})?$")
+_SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
 PROCESSED_COLUMNS = [
     "row_number",
     "transacted_on",
@@ -180,6 +192,13 @@ def sha256_of(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def normalize_sha256(value: str) -> str:
+    """기대 SHA-256 형식을 확인하고 소문자로 돌려준다. 공백·접두어·길이 오류는 거부한다."""
+    if not _SHA256.fullmatch(value):
+        raise PreprocessError("기대 SHA-256 형식이 아닙니다(16진수 64자).")
+    return value.lower()
+
+
 def _render_processed(rows: Sequence[ProcessedRow]) -> bytes:
     buffer = io.StringIO(newline="")
     writer = csv.DictWriter(buffer, fieldnames=PROCESSED_COLUMNS, lineterminator="\n")
@@ -192,9 +211,16 @@ def _render_processed(rows: Sequence[ProcessedRow]) -> bytes:
 
 
 def preprocess_file(
-    input_path: Path, output_dir: Path, generated_at: datetime
+    input_path: Path,
+    output_dir: Path,
+    generated_at: datetime,
+    expected_sha256: str | None = None,
 ) -> dict[str, object]:
-    """원본을 읽어 `output_dir`에 정규화 CSV와 manifest를 만든다. manifest를 돌려준다."""
+    """원본을 읽어 `output_dir`에 정규화 CSV와 manifest를 만든다. manifest를 돌려준다.
+
+    `expected_sha256`을 주면 원본 해시가 같을 때만 처리하고, 다르면 아무것도 쓰지 않고 실패한다.
+    """
+    expected = None if expected_sha256 is None else normalize_sha256(expected_sha256)
     source = input_path.resolve()
     target = output_dir.resolve()
     if not source.is_file():
@@ -208,6 +234,8 @@ def preprocess_file(
     with source.open("rb") as handle:  # 읽기 전용
         content = handle.read()
     source_hash = hashlib.sha256(content).hexdigest()
+    if expected is not None and source_hash != expected:
+        raise PreprocessError("입력 파일 SHA-256이 기대값과 다릅니다. 승인된 원본이 아닙니다.")
     rows, failed, duplicates = parse_d1(content)
     processed_bytes = _render_processed(rows)
 
@@ -249,8 +277,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="D1 형식 CSV 오프라인 전처리 (DATASET §4)")
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument(
+        "--expected-sha256",
+        default=None,
+        help="원본 SHA-256 기대값. 다르면 아무것도 만들지 않고 실패한다(실제 D1 실행에서는 필수).",
+    )
     args = parser.parse_args(argv)
-    manifest = preprocess_file(args.input, args.output_dir, datetime.now(UTC))
+    try:
+        manifest = preprocess_file(
+            args.input, args.output_dir, datetime.now(UTC), args.expected_sha256
+        )
+    except PreprocessError as exc:
+        print(f"preprocess_d1: 실패: {exc}", file=sys.stderr)
+        return 2
     print(
         json.dumps(
             {k: manifest[k] for k in ("processed_rows", "output_sha256")}, ensure_ascii=False
