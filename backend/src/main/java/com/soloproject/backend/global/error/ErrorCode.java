@@ -9,6 +9,11 @@ public enum ErrorCode {
 
     INVALID_FILE_FORMAT(HttpStatus.BAD_REQUEST, "지원하지 않는 CSV 형식입니다."),
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "입력값이 올바르지 않습니다."),
+    /**
+     * 비밀번호 변경의 현재 비밀번호 불일치 (PX X3, SPEC §6·§10.4 R10). 사용자별 15분 5회 한도에 센다(SPEC §10.3).
+     * 문구는 2026-12-10 X3 사용자 확정.
+     */
+    CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     /** 토큰 없음·만료·위조 등 모든 미인증 (원인은 드러내지 않는다). 문구는 2026-12-04 P6-7d 개선 F1 */
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),

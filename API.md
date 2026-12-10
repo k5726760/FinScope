@@ -938,7 +938,7 @@
 | `POST /api/v1/auth/login` (기존) | 없음 | 그대로. 토큰에 `ver`(X1) | + `429`(전체·IP·이메일 실패) | ○ | ○ |
 | `GET /api/v1/me` (기존) | 필요 | + `role`, `emailVerified`(X1) | `401` | ○ | ○ |
 | `POST /api/v1/me/logout-all` (X1) | 필요 | 본문 없음 → `204` | `401`, `503 RESOURCE_BUSY` | ○ | ○ |
-| `PUT /api/v1/me/password` (X3) | 필요 | `{"currentPassword","newPassword"}` → `204`(현재 토큰도 무효) | `400 CURRENT_PASSWORD_MISMATCH`, `400 INVALID_REQUEST`(형식·같은 비밀번호), `409 CONCURRENT_MODIFICATION`, `429`, `503 RESOURCE_BUSY` | ○ | ○ |
+| `PUT /api/v1/me/password` (X3, 2026-12-10 구현·검증 완료(unitTest·전체 integrationTest)) | 필요 | `{"currentPassword","newPassword"}` → `204`(현재 토큰도 무효) | `400 CURRENT_PASSWORD_MISMATCH`, `400 INVALID_REQUEST`(형식·같은 비밀번호), `409 CONCURRENT_MODIFICATION`, `429`, `503 RESOURCE_BUSY` | ○ | ○ |
 | `POST /api/v1/auth/password-reset/request` (X4) | 없음 | `{"email"}` → 항상 `202` + 같은 본문 `{"message":"입력한 이메일로 안내를 보냈습니다. 메일이 오지 않으면 잠시 후 다시 요청해 주세요."}` (계정 한도 초과도 `202`) | `400`(이메일 형식만), `429`(전체·IP) | ○ | — |
 | `POST /api/v1/auth/password-reset/confirm` (X4) | 없음 | `{"token","newPassword"}` → `204` | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`, `503 RESOURCE_BUSY` | ○ | — |
 | `POST /api/v1/auth/email-verification/request` (X5) | 필요 | 본문 없음 → 미인증이면 `202`, 이미 인증이면 `204` | `429`, `503 RESOURCE_BUSY` | ○ | ○ |
@@ -946,6 +946,7 @@
 - 재설정 요청의 `202` 문구는 메일 발송을 보장하지 않는다(SPEC §10.2 Q1: 메일 실패에도 응답 유지, 자동 재발송 없음, 재요청은 이전 토큰 폐기 후 새 발급이며 요청 제한 그대로). 문구는 `message`라 바뀔 수 있다.
 - 재설정·인증 링크는 `{app.frontend.base-url}/password-reset#token=…`, `{…}/email-verification#token=…`이고 프론트엔드가 프래그먼트의 토큰을 본문으로 POST한다. 해당 화면은 `Referrer-Policy: no-referrer`를 둔다(P7).
 - `newPassword` 규칙은 회원가입 비밀번호(§2.4)와 같다.
+- (X3, 2026-12-10 사용자 확정) 비밀번호 변경: `currentPassword`는 로그인과 같이 필수만 검사한다(이전 정책 비밀번호도 허용, BCrypt 비교는 로그인과 같다). `newPassword` 형식 오류 문구는 회원가입과 같은 구조로 "새 비밀번호는 …"이다. 새 비밀번호가 현재와 같으면 `400 INVALID_REQUEST`, `errors[].field` = `newPassword`, `reason` = `must differ from the current password`, 문구 "현재 비밀번호와 다른 비밀번호를 입력해 주세요."다. 성공 응답에 새 토큰은 없다(다시 로그인).
 ### 9.3 관리자 (X7, 모두 `ROLE_ADMIN` 필요, 아니면 `403 FORBIDDEN`)
 | 메서드·경로 | 요청 → 응답 | 주요 오류 |
 |---|---|---|

@@ -9,11 +9,13 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
+import com.soloproject.backend.auth.dto.PasswordChangeRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.auth.dto.TokenResponse;
 import com.soloproject.backend.auth.dto.UserResponse;
@@ -43,12 +45,14 @@ public class AuthController {
     private final AuthService authService;
     private final AccountLockTimeout accountLockTimeout;
     private final FixedWindowRateLimiter rateLimiter;
+    private final PasswordChangeService passwordChangeService;
 
     public AuthController(AuthService authService, AccountLockTimeout accountLockTimeout,
-                          FixedWindowRateLimiter rateLimiter) {
+                          FixedWindowRateLimiter rateLimiter, PasswordChangeService passwordChangeService) {
         this.authService = authService;
         this.accountLockTimeout = accountLockTimeout;
         this.rateLimiter = rateLimiter;
+        this.passwordChangeService = passwordChangeService;
     }
 
     @Operation(summary = "회원가입 (인증 불필요)", description = "email 100자 이하, password 8자 이상·UTF-8 72바이트 이하. 이메일 중복은 대소문자 무시")
@@ -116,5 +120,30 @@ public class AuthController {
     public void logoutAll(@AuthenticationPrincipal Jwt jwt) {
         long userId = CurrentUser.id(jwt);
         accountLockTimeout.runVoid("logoutAll", () -> authService.logoutAll(userId));
+    }
+
+    /**
+     * 비밀번호 변경 (API §9.2, SPEC §10.4 R10, PX X3). 사용자는 JWT에서만 얻는다. 검사 순서(SPEC §10.3): 인증 → 전체 한도(인터셉터, 본문을 읽기
+     * 전) → 형식({@code @Valid}) → 현재 비밀번호 불일치 예약·BCrypt·쓰기 트랜잭션({@link PasswordChangeService}). 새 토큰을 발급하지 않는다.
+     */
+    @Operation(summary = "비밀번호 변경", security = @SecurityRequirement(name = OpenApiConfig.BEARER),
+            description = "현재 비밀번호를 확인하고 새 비밀번호(회원가입과 같은 규칙, 현재와 달라야 함)로 바꾼다. token_version을 1 올려 지금까지 "
+                    + "발급된 모든 토큰(현재 토큰 포함)을 무효로 하고, 사용하지 않은 비밀번호 재설정 링크를 폐기한다. 새 토큰은 주지 않으므로 다시 "
+                    + "로그인해야 한다. 이메일 인증 전에도 쓸 수 있다")
+    @ApiResponse(responseCode = "204", description = "변경됨")
+    @ApiResponse(responseCode = "400", description = "CURRENT_PASSWORD_MISMATCH: 현재 비밀번호가 틀림 / INVALID_REQUEST: 입력 형식 오류 "
+            + "또는 새 비밀번호가 현재 비밀번호와 같음(errors[].field = newPassword)")
+    @ApiResponse(responseCode = "401", description = "UNAUTHORIZED")
+    @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 다른 요청이 먼저 비밀번호를 바꿈. 아무것도 반영되지 않았다")
+    @ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS: 비밀번호 변경 전체 1분 60회 또는 같은 사용자의 현재 비밀번호 불일치 "
+            + "15분 5회를 넘음", headers = @Header(name = "Retry-After", description = "다시 시도할 수 있을 때까지의 초"))
+    @ApiResponse(responseCode = "503", description = "RESOURCE_BUSY: 같은 사용자의 다른 작업(CSV 적재 등)이 끝나지 않아 처리하지 못함. "
+            + "아무것도 반영되지 않았다",
+            headers = @Header(name = "Retry-After", description = "5"))
+    @PutMapping("/api/v1/me/password")
+    @RateLimited(total = RateLimitPolicy.PASSWORD_CHANGE_TOTAL)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PasswordChangeRequest request) {
+        passwordChangeService.change(CurrentUser.id(jwt), request);
     }
 }

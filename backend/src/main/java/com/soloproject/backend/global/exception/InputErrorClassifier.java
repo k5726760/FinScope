@@ -1,6 +1,7 @@
 package com.soloproject.backend.global.exception;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
+import com.soloproject.backend.auth.dto.PasswordChangeRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.global.error.ErrorResponse.FieldErrorDetail;
 import com.soloproject.backend.global.error.InputErrorKind;
@@ -83,6 +84,13 @@ final class InputErrorClassifier {
             // 1-B: 로그인에서는 비밀번호 허용 조건(길이·형식·바이트)을 안내하지 않는다. 현재 로그인 비밀번호에는 필수 검사만 있다.
             return new FieldErrorDetail(field, reason, InputErrorMessages.loginPasswordGeneric(), null);
         }
+        if (owner == PasswordChangeRequest.class && "newPassword".equals(field)) {
+            return newPassword(field, type, attrs, reason);   // PX X3: 회원가입 규칙, "새 비밀번호는 …" 문구
+        }
+        if (owner == PasswordChangeRequest.class && "currentPassword".equals(field)) {
+            // PX X3: 현재 비밀번호는 로그인과 같다. 지금은 필수 검사만 있고, 그 밖의 제약이 생겨도 허용 조건을 안내하지 않는다.
+            return new FieldErrorDetail(field, reason, InputErrorMessages.loginPasswordGeneric(), null);
+        }
         if (type == Min.class || type == Max.class) {
             long bound = ((Number) attrs.get("value")).longValue();
             Long amountMin = InputErrorMessages.AMOUNT_MIN.get(field);
@@ -140,6 +148,29 @@ final class InputErrorClassifier {
         }
         if (type == Utf8MaxBytes.class) {
             return FieldErrorDetail.of(field, reason, InputErrorKind.RANGE, InputErrorMessages.signupPasswordPolicy(
+                    SignupRequest.PASSWORD_MIN_LENGTH, SignupRequest.PASSWORD_MAX_LENGTH));
+        }
+        return new FieldErrorDetail(field, reason);   // 그 밖의 제약은 분류하지 않는다
+    }
+
+    /**
+     * 비밀번호 변경의 새 비밀번호 (PX X3, 2026-12-10 사용자 확정): 회원가입 비밀번호와 같은 유형 판정이고 문구만 "새 비밀번호는 …"이다.
+     * 필수 누락은 위의 공통 처리("새 비밀번호를 입력해 주세요.")를 쓴다.
+     */
+    private static FieldErrorDetail newPassword(String field, Class<? extends Annotation> type, Map<String, Object> attrs,
+                                                String reason) {
+        if (type == Size.class) {
+            int min = ((Number) attrs.get("min")).intValue();
+            int max = ((Number) attrs.get("max")).intValue();
+            String message = max != Integer.MAX_VALUE ? InputErrorMessages.newPasswordMaxLength(max)
+                    : InputErrorMessages.newPasswordMinLength(min);
+            return FieldErrorDetail.of(field, reason, InputErrorKind.RANGE, message);
+        }
+        if (type == Pattern.class) {
+            return FieldErrorDetail.of(field, reason, InputErrorKind.FORMAT, InputErrorMessages.newPasswordChars());
+        }
+        if (type == Utf8MaxBytes.class) {
+            return FieldErrorDetail.of(field, reason, InputErrorKind.RANGE, InputErrorMessages.newPasswordPolicy(
                     SignupRequest.PASSWORD_MIN_LENGTH, SignupRequest.PASSWORD_MAX_LENGTH));
         }
         return new FieldErrorDetail(field, reason);   // 그 밖의 제약은 분류하지 않는다

@@ -81,6 +81,19 @@ public class AccountTokenService {
         return tokens.consume(AccountTokenCodec.hash(rawToken), purpose, lockedUserId, now());
     }
 
+    /**
+     * 같은 사용자·목적의 미사용·미폐기 토큰(만료됐어도 사용·폐기 전이면 포함)을 폐기한다(PX X3 비밀번호 변경: {@code PASSWORD_RESET}만).
+     * 이미 사용·폐기된 토큰의 기록은 바꾸지 않는다. 호출자는 이미 users 행을 {@code FOR NO KEY UPDATE}로 잠갔어야 하며, 호출자의 다른 변경과
+     * 같은 트랜잭션에서 함께 커밋·롤백된다.
+     *
+     * @return 폐기한 행 수 (부분 UNIQUE상 0 또는 1)
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int revokeUnused(long userId, AccountTokenPurpose purpose) {
+        requireTransaction();
+        return tokens.revokeActive(userId, purpose, now());
+    }
+
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }

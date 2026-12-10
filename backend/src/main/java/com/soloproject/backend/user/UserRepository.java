@@ -51,6 +51,32 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query(nativeQuery = true, value = "UPDATE users SET token_version = token_version + 1 WHERE id = :id")
     int incrementTokenVersion(@Param("id") long id);
 
+    // ------------------------------------------------------------------ 비밀번호 변경 (PX X3, SPEC §10.4 R10·§10.1)
+
+    /**
+     * 비밀번호 변경의 현재 해시 조회: 잠그지 않는 SELECT 1회(트랜잭션 밖에서 BCrypt 비교에 쓴다). 사용자가 없으면 빈 값.
+     * 로그인 조회({@link #findByEmailIgnoringCase})와 요청당 인증 조회({@link #findAuthState})는 바꾸지 않는다.
+     */
+    @Query(nativeQuery = true, value = "SELECT password_hash FROM users WHERE id = :id")
+    Optional<String> findPasswordHash(@Param("id") long id);
+
+    /**
+     * users 잠금 뒤, 해시가 트랜잭션 밖에서 읽은 값과 아직 같을 때만 새 해시와 {@code token_version + 1}을 <b>한 문장</b>으로 쓴다
+     * (SPEC §10.1 "password_hash를 바꾸는 UPDATE는 같은 문장에서 token_version을 올린다"). 버전은 읽은 값이 아니라 현재 컬럼 값에 +1이므로
+     * 모든 기기 로그아웃이 올린 버전을 덮어쓰지 않는다. 0이면 다른 요청이 먼저 해시를 바꿨다(409). 엔티티를 읽지 않는 네이티브 UPDATE라
+     * 영속성 컨텍스트의 오래된 엔티티가 덮어쓸 일이 없다(쓰기 트랜잭션은 users를 id로만 잠근다). 분석 버전·Outbox와 무관하다.
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            UPDATE users
+            SET password_hash = :newHash,
+                token_version = token_version + 1
+            WHERE id = :id
+              AND password_hash = :expectedHash
+            """)
+    int updatePasswordIfUnchanged(@Param("id") long id, @Param("expectedHash") String expectedHash,
+                                  @Param("newHash") String newHash);
+
     // ------------------------------------------------------------------ 잠금 순서 ① users (SPEC §3.0, AGENTS §2)
     // 트랜잭션 시작 직후 네이티브 쿼리로 바로 잠근다. 버전 증가는 실제 변경이 확정된 뒤 같은 트랜잭션 끝에서 한다.
 

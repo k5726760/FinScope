@@ -17,6 +17,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.handler.MappedInterceptor;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
+import com.soloproject.backend.auth.dto.PasswordChangeRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.global.ratelimit.RateLimitInterceptor;
 import com.soloproject.backend.profile.dto.ProfileRequest;
@@ -32,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 쿠키를 쓰지 않으므로 allowCredentials = false.
  * (기존 WebMvcConfigurer 방식·allowCredentials=true 설정을 명세에 맞게 교체함)
  * <p>
- * 요청 본문 DTO 5종의 알 수 없는 필드 거부 (2026-12-04 P6-7d 개선 F7, 선택지 C): 전역 Jackson 설정은 바꾸지 않고,
+ * 요청 본문 DTO 6종(F7의 5종 + PX X3 비밀번호 변경)의 알 수 없는 필드 거부 (2026-12-04 P6-7d 개선 F7, 선택지 C): 전역 Jackson 설정은 바꾸지 않고,
  * Spring Boot가 구성한 JSON 변환기에 이 타입들만 읽을 때 쓰는 엄격한 매퍼를 등록한다({@code registerMappersForType}).
  * 엄격한 매퍼는 Boot 매퍼를 그대로 복사({@code rebuild})한 뒤 {@code FAIL_ON_UNKNOWN_PROPERTIES}만 켠 것이라 모듈·날짜 설정·
  * 필드별 금액 역직렬화기는 같다. 알 수 없는 필드는 {@code PropertyBindingException} → 기존 분류기
@@ -42,9 +43,12 @@ import tools.jackson.databind.json.JsonMapper;
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
-    /** 알 수 없는 필드를 거부하는 요청 본문 DTO (F7). 이미 JsonNode로 직접 검사하는 소득·런웨이·거래 PATCH 본문은 제외 */
+    /**
+     * 알 수 없는 필드를 거부하는 요청 본문 DTO (F7). 이미 JsonNode로 직접 검사하는 소득·런웨이·거래 PATCH 본문은 제외.
+     * PX X3에서 비밀번호 변경 요청을 추가했다(API §9 새 요청 DTO는 엄격).
+     */
     static final List<Class<?>> STRICT_BODY_TYPES = List.of(SignupRequest.class, LoginRequest.class, ProfileRequest.class,
-            CreateTransactionRequest.class, ExpenseTypeRequest.class);
+            CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class);
 
     /** JSON 변환기의 기본 지원 형식과 같게 둔다. 등록한 타입은 여기 없는 형식이면 이 변환기로 읽지 않는다 */
     static final List<MediaType> STRICT_MEDIA_TYPES = List.of(MediaType.APPLICATION_JSON, new MediaType("application", "*+json"));

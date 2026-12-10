@@ -26,6 +26,7 @@ import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
+import com.soloproject.backend.auth.dto.PasswordChangeRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.global.error.ErrorResponse;
 import com.soloproject.backend.global.error.ErrorResponseFactory;
@@ -40,7 +41,7 @@ import tools.jackson.databind.exc.PropertyBindingException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 요청 본문 DTO 5종의 알 수 없는 필드 거부 (2026-12-04 P6-7d 개선 F7, 선택지 C) — 단위, Spring 컨텍스트·DB 없음.
+ * 요청 본문 DTO 6종(F7의 5종 + PX X3 비밀번호 변경)의 알 수 없는 필드 거부 (2026-12-04 P6-7d 개선 F7, 선택지 C) — 단위, Spring 컨텍스트·DB 없음.
  * <p>
  * Boot처럼 알 수 없는 필드를 무시하는 매퍼로 만든 실제 JSON 변환기에 {@link WebConfig#registerStrictMappers}를 적용하고,
  * 실제 {@link GlobalExceptionHandler}로 응답 모양을 확인한다. Boot가 만든 변환기에 실제로 등록되는지(배선)는
@@ -56,6 +57,7 @@ class StrictRequestBodyUnitTest {
     private static final String TX = "{\"transactedOn\":\"2019-09-28\",\"description\":\"전통시장 현금\",\"amount\":23000,"
             + "\"txType\":\"EXPENSE\",\"category\":\"Groceries\",\"accountName\":\"Cash\"}";
     private static final String EXPENSE_TYPE = "{\"expenseType\":\"FIXED\",\"applyToSimilar\":true}";
+    private static final String PASSWORD_CHANGE = "{\"currentPassword\":\"Passw0rd!demo\",\"newPassword\":\"N3w-Passw0rd!\"}";
 
     /** 알 수 없는 필드를 무시하는 기존(Boot와 같은) 동작의 변환기 */
     private static JacksonJsonHttpMessageConverter lenientConverter() {
@@ -114,14 +116,15 @@ class StrictRequestBodyUnitTest {
     }
 
     private static final Map<Class<?>, String> VALID = Map.of(SignupRequest.class, SIGNUP, LoginRequest.class, LOGIN,
-            ProfileRequest.class, PROFILE, CreateTransactionRequest.class, TX, ExpenseTypeRequest.class, EXPENSE_TYPE);
+            ProfileRequest.class, PROFILE, CreateTransactionRequest.class, TX, ExpenseTypeRequest.class, EXPENSE_TYPE,
+            PasswordChangeRequest.class, PASSWORD_CHANGE);
 
     // ------------------------------------------------------------------ 등록 범위
 
     @Test
-    void exactlyTheFiveApprovedTypesAreStrict() {
+    void exactlyTheSixApprovedTypesAreStrict() {
         assertThat(WebConfig.STRICT_BODY_TYPES).containsExactlyInAnyOrder(SignupRequest.class, LoginRequest.class,
-                ProfileRequest.class, CreateTransactionRequest.class, ExpenseTypeRequest.class);
+                ProfileRequest.class, CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class);
         JacksonJsonHttpMessageConverter c = strictConverter();
         for (Class<?> t : WebConfig.STRICT_BODY_TYPES) {
             assertThat(c.getMappersForType(t)).as(t.getSimpleName()).containsKeys(MediaType.APPLICATION_JSON);
@@ -166,7 +169,7 @@ class StrictRequestBodyUnitTest {
     record Other(String name) {
     }
 
-    // ------------------------------------------------------------------ 정상 요청 (5종)
+    // ------------------------------------------------------------------ 정상 요청 (6종)
 
     @Test
     void normalBodiesReadExactlyAsBefore() throws Exception {
@@ -229,6 +232,10 @@ class StrictRequestBodyUnitTest {
         assertUnsupportedField(readFails(ExpenseTypeRequest.class, "{\"expenseType\":\"FIXED\",\"applyToSimiliar\":true}"),
                 "applyToSimiliar");
         assertUnsupportedField(readFails(LoginRequest.class, "{\"email\":\"a@b.c\",\"pw\":\"x\"}"), "pw");
+        // PX X3: 비밀번호 변경은 사용자 ID·역할·버전 등 정의되지 않은 필드를 받지 않는다(사용자는 JWT에서만)
+        for (String extra : new String[] {"userId", "tokenVersion", "password"}) {
+            assertUnsupportedField(readFails(PasswordChangeRequest.class, plus(PASSWORD_CHANGE, "\"" + extra + "\":1")), extra);
+        }
         // 읽기 전용·응답 전용 필드도 요청에서는 알 수 없는 필드다
         assertUnsupportedField(readFails(CreateTransactionRequest.class, plus(TX, "\"source\":\"CSV\"")), "source");
         assertUnsupportedField(readFails(ProfileRequest.class, plus(PROFILE, "\"monthlyIncome\":3000000")), "monthlyIncome");

@@ -33,6 +33,9 @@ public final class InputErrorMessages {
     private static final Map<String, String> LABELS = Map.ofEntries(
             Map.entry("email", "이메일"),
             Map.entry("password", "비밀번호"),
+            // 비밀번호 변경 (PX X3, 2026-12-10 사용자 확정)
+            Map.entry("currentPassword", "현재 비밀번호"),
+            Map.entry("newPassword", "새 비밀번호"),
             Map.entry("currentBalance", "현재 잔액"),
             Map.entry("balanceAsOf", "잔액 기준일"),
             Map.entry("payAmount", "회당 급여 금액"),
@@ -297,6 +300,36 @@ public final class InputErrorMessages {
     /** 로그인 비밀번호의 필수 외 검증 위반: 허용 조건을 노출하지 않는다 (1-B) */
     public static String loginPasswordGeneric() {
         return "비밀번호를 다시 확인해 주세요.";
+    }
+
+    /*
+     * 비밀번호 변경의 새 비밀번호 (PX X3, 2026-12-10 사용자 확정): 회원가입과 같은 규칙·문구 구조이고 필드 표현만 "새 비밀번호는 …"이다.
+     * 회원가입 문구("비밀번호는 …")는 바꾸지 않는다. 현재 비밀번호에는 로그인처럼 허용 조건을 안내하지 않는다.
+     */
+
+    /** 새 비밀번호 최소 글자 수 미달 */
+    public static String newPasswordMinLength(int minChars) {
+        return "새 비밀번호는 " + minChars + "자 이상으로 입력해 주세요.";
+    }
+
+    /** 새 비밀번호 최대 글자 수 초과 */
+    public static String newPasswordMaxLength(int maxChars) {
+        return "새 비밀번호는 " + maxChars + "자 이하로 입력해 주세요.";
+    }
+
+    /** 새 비밀번호 허용 문자 밖(한글·공백 등) */
+    public static String newPasswordChars() {
+        return "새 비밀번호는 영문, 숫자, 특수문자만 사용할 수 있습니다.";
+    }
+
+    /** 새 비밀번호 내부 안전장치(바이트 한도) 위반: 내부 정보 없이 실제 허용 조건을 안내한다 */
+    public static String newPasswordPolicy(int minChars, int maxChars) {
+        return "새 비밀번호는 영문, 숫자, 특수문자를 사용하여 " + minChars + "~" + maxChars + "자로 입력해 주세요.";
+    }
+
+    /** 새 비밀번호가 현재 비밀번호와 같음 (reason {@code must differ from the current password}) */
+    public static String newPasswordSameAsCurrent() {
+        return "현재 비밀번호와 다른 비밀번호를 입력해 주세요.";
     }
 
     // ================================================================== JsonNode 금액 검사 (파서 공용)
