@@ -56,7 +56,7 @@ class GlobalUnitTest {
         assertThat(c.getAllowCredentials()).isFalse();
         assertThat(c.getAllowedHeaders()).containsExactly("Authorization", "Content-Type", "Idempotency-Key",
                 "If-Match", "X-Request-Id");
-        assertThat(c.getExposedHeaders()).containsExactly("ETag", "X-Request-Id", "Location");
+        assertThat(c.getExposedHeaders()).containsExactly("ETag", "X-Request-Id", "Location", "Retry-After");
 
         assertThatThrownBy(() -> new WebConfig().corsConfigurationSource("*")).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> new WebConfig().corsConfigurationSource(" ")).isInstanceOf(IllegalStateException.class);

@@ -5,6 +5,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -48,9 +49,16 @@ public class GlobalExceptionHandler {
         this.factory = factory;
     }
 
+    /** 업무 오류. Retry-After 값이 있으면(503 RESOURCE_BUSY, PX X1) 헤더로도 준다(API §1.3) */
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApi(ApiException e, HttpServletRequest request) {
-        return respond(e.errorCode().status(), factory.create(e.errorCode(), e.getMessage(), request, e.errors()));
+        ErrorResponse body = factory.create(e.errorCode(), e.getMessage(), request, e.errors());
+        if (e.retryAfterSeconds() != null) {
+            return ResponseEntity.status(e.errorCode().status())
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(e.retryAfterSeconds()))
+                    .body(body);
+        }
+        return respond(e.errorCode().status(), body);
     }
 
     /** 낙관적 락 충돌(JPA @Version, WHERE version = :v 0건) → 409 CONCURRENT_MODIFICATION */

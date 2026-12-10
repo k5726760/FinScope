@@ -7,13 +7,16 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
+import com.soloproject.backend.global.security.AuthenticatedUserConverter;
 import com.soloproject.backend.global.security.JsonSecurityErrorHandler;
 
 /**
@@ -21,6 +24,9 @@ import com.soloproject.backend.global.security.JsonSecurityErrorHandler;
  * - REST API라 CSRF·세션·폼 로그인을 쓰지 않는다(STATELESS). 인증은 JWT Bearer 토큰만.
  * - 회원가입·로그인·헬스체크·API 문서만 인증 없이 허용하고 나머지는 인증이 필요하다.
  * (기존 "모든 요청 허용" 초기 설정을 P1 명세에 맞게 교체함)
+ * <p>
+ * PX X1 (SPEC §10.1): JWT 검증 뒤 {@link AuthenticatedUserConverter}가 요청당 users를 1회 읽어 ver·역할을 확인한다.
+ * 관리자 API({@value #ADMIN_PATHS})는 현재 DB 역할이 ROLE_ADMIN이어야 하고 아니면 403이다. 관리자 API 자체는 X7에서 만든다.
  */
 @Configuration
 @EnableWebSecurity
@@ -35,6 +41,9 @@ public class SecurityConfig {
     /** H2 콘솔 경로 (application-h2.yml의 spring.h2.console.path와 같다) */
     static final String H2_CONSOLE_PATH = "/h2-console/**";
 
+    /** 관리자 API 경로 (API §9.3, X7에서 구현). X1은 권한 규칙만 준비한다 */
+    static final String ADMIN_PATHS = "/api/v1/admin/**";
+
     /**
      * H2 콘솔을 인증 없이 열지 (2026-12-04 P6-7d 개선 F3). h2 프로필이 켜져 있고 콘솔 설정도 true일 때만 연다.
      * 다른 프로필에서 콘솔 설정만 true로 바꾸면 콘솔 경로는 일반 API처럼 인증이 필요하다(JWT가 없으면 401).
@@ -46,6 +55,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JsonSecurityErrorHandler errorHandler,
+                                                   AuthenticatedUserConverter authenticatedUserConverter,
                                                    @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled,
                                                    Environment env)
             throws Exception {
@@ -69,12 +79,21 @@ public class SecurityConfig {
                     // 문서 화면·JSON만 연다. 문서에서 호출하는 업무 API는 아래 규칙대로 JWT가 필요하다.
                     auth.requestMatchers(API_DOC_PATHS).permitAll();
                 }
+                auth.requestMatchers(ADMIN_PATHS).hasRole("ADMIN");   // 역할은 JWT가 아니라 요청마다 읽은 현재 DB 값 (X1)
                 auth.anyRequest().authenticated();
             })
             .oauth2ResourceServer(oauth2 -> oauth2
-                .jwt(Customizer.withDefaults())
+                .jwt(jwt -> jwt.jwtAuthenticationConverter(authenticatedUserConverter))
                 .authenticationEntryPoint(errorHandler)
-                .accessDeniedHandler(errorHandler))
+                .accessDeniedHandler(errorHandler)
+                // Bearer 인증 실패 처리기를 직접 지정한다: 인증 조회 DB 오류만 500, 나머지는 401 (SPEC §10.1)
+                .withObjectPostProcessor(new ObjectPostProcessor<BearerTokenAuthenticationFilter>() {
+                    @Override
+                    public <O extends BearerTokenAuthenticationFilter> O postProcess(O filter) {
+                        filter.setAuthenticationFailureHandler(errorHandler);
+                        return filter;
+                    }
+                }))
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint(errorHandler)
                 .accessDeniedHandler(errorHandler));

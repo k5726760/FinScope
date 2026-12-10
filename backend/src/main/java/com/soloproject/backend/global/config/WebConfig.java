@@ -50,7 +50,8 @@ public class WebConfig implements WebMvcConfigurer {
     static final List<String> ALLOWED_METHODS = List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
     static final List<String> ALLOWED_HEADERS =
             List.of("Authorization", "Content-Type", "Idempotency-Key", "If-Match", "X-Request-Id");
-    static final List<String> EXPOSED_HEADERS = List.of("ETag", "X-Request-Id", "Location");
+    /** Retry-After: PX X1부터 503 RESOURCE_BUSY 등에서 브라우저가 읽을 수 있게 노출한다(API §1.3) */
+    static final List<String> EXPOSED_HEADERS = List.of("ETag", "X-Request-Id", "Location", "Retry-After");
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource(@Value("${app.cors.allowed-origins}") String origins) {

@@ -40,7 +40,7 @@ public class JwtConfig {
                 .build();
         JwtTimestampValidator timestamps = new JwtTimestampValidator(Duration.ZERO);
         timestamps.setClock(clock);
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(timestamps, subjectValidator()));
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(timestamps, subjectValidator(), versionValidator()));
         return decoder;
     }
 
@@ -53,5 +53,30 @@ public class JwtConfig {
             }
             return OAuth2TokenValidatorResult.success();
         };
+    }
+
+    /**
+     * ver는 0 이상의 BIGINT 정수여야 한다 (SPEC §10.1 ③, PX X1). 없으면(PX 이전 발급 토큰 포함) 401이다.
+     * JSON 정수는 Long(또는 Integer)으로만 받는다. 소수·지수 표기·BIGINT 범위를 넘는 수는 Double 등 다른 타입으로 읽히므로 거부하고,
+     * 문자열·불리언도 거부한다. 절삭·반올림·오버플로로 다른 값으로 바꿔 받아들이지 않는다.
+     */
+    static OAuth2TokenValidator<Jwt> versionValidator() {
+        return jwt -> tokenVersion(jwt) >= 0
+                ? OAuth2TokenValidatorResult.success()
+                : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "invalid version", null));
+    }
+
+    /** ver 클레임 값. 없거나 정수 타입이 아니거나 음수면 -1 */
+    static long tokenVersion(Jwt jwt) {
+        Object ver = jwt.getClaims().get(JwtTokenService.VERSION_CLAIM);
+        long value;
+        if (ver instanceof Long l) {
+            value = l;
+        } else if (ver instanceof Integer i) {
+            value = i;
+        } else {
+            return -1;
+        }
+        return value < 0 ? -1 : value;
     }
 }

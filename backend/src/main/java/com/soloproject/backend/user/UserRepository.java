@@ -22,9 +22,34 @@ public interface UserRepository extends JpaRepository<User, Long> {
             """)
     int insertIfEmailAvailable(@Param("email") String email, @Param("passwordHash") String passwordHash);
 
-    /** uq_users_email_lower 인덱스를 타도록 lower(email)로 찾는다. */
+    /**
+     * uq_users_email_lower 인덱스를 타도록 lower(email)로 찾는다.
+     * 로그인은 이 한 번의 SELECT로 id·password_hash·token_version을 함께 읽고, 검증 뒤 버전을 다시 읽지 않는다(SPEC §10.1 로그인 경쟁 방지).
+     */
     @Query(nativeQuery = true, value = "SELECT * FROM users WHERE lower(email) = lower(:email)")
     Optional<User> findByEmailIgnoringCase(@Param("email") String email);
+
+    // ------------------------------------------------------------------ 인증 상태 (PX X1, SPEC §10.1)
+
+    /**
+     * 요청당 인증 조회: users PK로 역할·token_version·이메일 인증 시각만 읽는다. 잠금·캐시 없음(일반 SELECT 1회).
+     * 엔티티를 영속성 컨텍스트에 올리지 않도록 생성자 표현식으로 읽는다.
+     */
+    @Query("SELECT new com.soloproject.backend.user.AuthUserState(u.id, u.role, u.tokenVersion, u.emailVerifiedAt) "
+            + "FROM User u WHERE u.id = :id")
+    Optional<AuthUserState> findAuthState(@Param("id") long id);
+
+    /**
+     * 계정 트랜잭션(모든 기기 로그아웃 등)의 ① users 잠금: FOR NO KEY UPDATE (AGENTS §2 PX 계정·역할 트랜잭션).
+     * FOR UPDATE로 잠그지 않는다(FOR KEY SHARE 승격 교착). 같은 트랜잭션의 첫 문장은 lock_timeout 설정이다.
+     */
+    @Query(nativeQuery = true, value = "SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE")
+    Optional<Long> lockForAccountUpdate(@Param("id") long id);
+
+    /** 인증 버전 +1 (모든 기기 로그아웃). 분석 버전·Outbox와 무관하다. 호출자는 반환값이 1인지 확인한다 */
+    @Modifying
+    @Query(nativeQuery = true, value = "UPDATE users SET token_version = token_version + 1 WHERE id = :id")
+    int incrementTokenVersion(@Param("id") long id);
 
     // ------------------------------------------------------------------ 잠금 순서 ① users (SPEC §3.0, AGENTS §2)
     // 트랜잭션 시작 직후 네이티브 쿼리로 바로 잠근다. 버전 증가는 실제 변경이 확정된 뒤 같은 트랜잭션 끝에서 한다.

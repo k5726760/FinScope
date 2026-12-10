@@ -9,6 +9,8 @@ public final class ApiException extends RuntimeException {
 
     private final ErrorCode errorCode;
     private final transient List<ErrorResponse.FieldErrorDetail> errors;
+    /** Retry-After 응답 헤더 값(초). 없으면 null (PX X1, API §1.3) */
+    private final Long retryAfterSeconds;
 
     public ApiException(ErrorCode errorCode) {
         this(errorCode, errorCode.defaultMessage());
@@ -19,9 +21,26 @@ public final class ApiException extends RuntimeException {
     }
 
     private ApiException(ErrorCode errorCode, String message, List<ErrorResponse.FieldErrorDetail> errors) {
+        this(errorCode, message, errors, null);
+    }
+
+    private ApiException(ErrorCode errorCode, String message, List<ErrorResponse.FieldErrorDetail> errors,
+                         Long retryAfterSeconds) {
         super(message);
         this.errorCode = errorCode;
         this.errors = errors == null ? null : List.copyOf(errors);
+        this.retryAfterSeconds = retryAfterSeconds;
+    }
+
+    /**
+     * {@code Retry-After} 헤더를 함께 주는 오류 (PX X1, API §1.3). 지금은 503 RESOURCE_BUSY(5초)만 쓴다.
+     * 기존 503 ANALYSIS_IN_PROGRESS에는 주지 않는다.
+     */
+    public static ApiException withRetryAfter(ErrorCode errorCode, long retryAfterSeconds) {
+        if (retryAfterSeconds < 0) {
+            throw new IllegalArgumentException("retryAfterSeconds must not be negative");
+        }
+        return new ApiException(errorCode, errorCode.defaultMessage(), null, retryAfterSeconds);
     }
 
     /**
@@ -63,5 +82,10 @@ public final class ApiException extends RuntimeException {
     /** 입력 검증 실패일 때만 값이 있다 */
     public List<ErrorResponse.FieldErrorDetail> errors() {
         return errors;
+    }
+
+    /** Retry-After 헤더 값(초). 없으면 null */
+    public Long retryAfterSeconds() {
+        return retryAfterSeconds;
     }
 }

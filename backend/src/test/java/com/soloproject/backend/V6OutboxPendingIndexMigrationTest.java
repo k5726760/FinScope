@@ -23,6 +23,9 @@ import com.soloproject.backend.support.TestDatabaseGuard;
  * V6 사용자별 분석 대기 부분 인덱스 (P6-6b). 테스트 전용 DB에서만: V5 → V6 업그레이드(기존 행·V1~V5 체크섬·기존 인덱스 보존,
  * 다시 migrate해도 추가 적용 없음, validate), 인덱스 정의·유효 상태, 실제 바인딩과 generic plan에서 {@code PendingAnalysis} SQL이
  * 이 인덱스를 쓰는지. 빈 스키마 V1~V6 경로는 {@code FlywayMigrationTest}가 검증한다.
+ * <p>
+ * 2026-12-10 PX X1: V7이 추가되어 업그레이드 검증은 {@code target("6")}으로 V6까지만 적용해 확인하고(검증 항목은 그대로),
+ * 마지막에 최신 버전까지 다시 적용해 다른 테스트가 쓰는 스키마로 되돌린다. V6 → V7은 {@code V7UsersTokenVersionMigrationTest}.
  */
 class V6OutboxPendingIndexMigrationTest extends PostgresIntegrationTest {
 
@@ -81,11 +84,12 @@ class V6OutboxPendingIndexMigrationTest extends PostgresIntegrationTest {
                 + "|| pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1",
                 String.class);
 
-        flyway.migrate();
-        flyway.validate();
+        Flyway v6 = Flyway.configure().configuration(flyway.getConfiguration()).target("6").load();
+        v6.migrate();
+        v6.validate();
 
-        assertThat(flyway.info().pending()).isEmpty();
-        Map<String, Integer> after = checksums(flyway);
+        assertThat(v6.info().pending()).isEmpty();
+        Map<String, Integer> after = checksums(v6);
         assertThat(after).containsAllEntriesOf(before).containsOnlyKeys("1", "2", "3", "4", "5", "6");
         assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '6'",
                 Boolean.class)).isTrue();
@@ -109,9 +113,13 @@ class V6OutboxPendingIndexMigrationTest extends PostgresIntegrationTest {
         assertThat(jdbcTemplate.queryForMap("SELECT indisvalid, indisready, indisunique FROM pg_index "
                 + "WHERE indexrelid = ?::regclass", INDEX)).containsEntry("indisvalid", true)
                 .containsEntry("indisready", true).containsEntry("indisunique", false);
-        // 다시 migrate해도 추가로 적용되는 버전이 없다
-        assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(checksums(flyway)).isEqualTo(after);
+        // 다시 migrate해도 추가로 적용되는 버전이 없다 (V6까지)
+        assertThat(v6.migrate().migrationsExecuted).isZero();
+        assertThat(checksums(v6)).isEqualTo(after);
+
+        flyway.migrate();   // 다른 테스트가 쓰는 최신 스키마로 되돌린다 (V7 이후)
+        assertThat(flyway.info().pending()).isEmpty();
+        assertThat(checksums(flyway)).containsAllEntriesOf(after);
     }
 
     @Test

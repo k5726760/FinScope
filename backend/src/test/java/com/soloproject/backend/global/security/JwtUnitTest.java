@@ -33,7 +33,7 @@ class JwtUnitTest {
 
     @Test
     void issuesSixtyMinuteTokenWithUserIdSubject() {
-        JwtTokenService.IssuedToken token = service(NOW).issue(42L);
+        JwtTokenService.IssuedToken token = service(NOW).issue(42L, 0L);
 
         Jwt jwt = decoder(NOW.plusSeconds(10)).decode(token.value());
 
@@ -41,13 +41,14 @@ class JwtUnitTest {
         assertThat(jwt.getSubject()).isEqualTo("42");
         assertThat(jwt.getIssuedAt()).isEqualTo(NOW);
         assertThat(jwt.getExpiresAt()).isEqualTo(NOW.plusSeconds(3600));
-        assertThat(jwt.getClaims()).containsOnlyKeys("sub", "iat", "exp");
+        assertThat(jwt.getClaims()).containsOnlyKeys("sub", "iat", "exp", "ver");   // PX X1: ver 추가 (SPEC §10.1)
+        assertThat(jwt.getClaims().get("ver")).isEqualTo(0L);
         assertThat(token.toString()).doesNotContain(token.value());
     }
 
     @Test
     void rejectsTokenAfterExpiryWithoutClockSkew() {
-        String token = service(NOW).issue(42L).value();
+        String token = service(NOW).issue(42L, 0L).value();
 
         assertThat(decoder(NOW.plusSeconds(3599)).decode(token).getSubject()).isEqualTo("42");
         assertThatThrownBy(() -> decoder(NOW.plusSeconds(3601)).decode(token)).isInstanceOf(JwtValidationException.class);

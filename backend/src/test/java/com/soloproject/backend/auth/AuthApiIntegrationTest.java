@@ -122,7 +122,7 @@ class AuthApiIntegrationTest extends HttpApiTest {
     // ------------------------------------------------------------------ 로그인
 
     @Test
-    void loginReturnsHs256TokenWithOnlySubIatExp() {
+    void loginReturnsHs256TokenWithOnlySubIatExpVer() {
         long userId = postJson("/api/v1/auth/signup", signupJson("demo@example.com", PASSWORD)).json()
                 .get("userId").asLong();
 
@@ -139,7 +139,8 @@ class AuthApiIntegrationTest extends HttpApiTest {
         assertThat(header.get("alg").asString()).isEqualTo("HS256");
         assertThat(claims.get("sub").asString()).isEqualTo(Long.toString(userId));
         assertThat(claims.get("exp").asLong() - claims.get("iat").asLong()).isEqualTo(3600);
-        assertThat(claims.propertyNames()).containsExactlyInAnyOrder("sub", "iat", "exp");
+        assertThat(claims.propertyNames()).containsExactlyInAnyOrder("sub", "iat", "exp", "ver");   // PX X1 (SPEC §10.1)
+        assertThat(claims.get("ver").asLong()).isZero();   // 새 사용자의 token_version
         assertThat(parts[1]).doesNotContain("demo");
     }
 
@@ -298,11 +299,12 @@ class AuthApiIntegrationTest extends HttpApiTest {
         return new String(Base64.getUrlDecoder().decode(part), StandardCharsets.UTF_8);
     }
 
+    /** 수동 서명 도우미. PX X1부터 유효한 토큰에는 ver(token_version, 새 사용자는 0)가 있어야 한다 (SPEC §10.1) */
     private static String sign(String secret, long userId, Instant issuedAt, long ttlSeconds) {
         var key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
         var encoder = NimbusJwtEncoder.withSecretKey(key).algorithm(MacAlgorithm.HS256).build();
         var claims = JwtClaimsSet.builder().subject(Long.toString(userId))
-                .issuedAt(issuedAt).expiresAt(issuedAt.plusSeconds(ttlSeconds)).build();
+                .issuedAt(issuedAt).expiresAt(issuedAt.plusSeconds(ttlSeconds)).claim("ver", 0L).build();
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();
     }

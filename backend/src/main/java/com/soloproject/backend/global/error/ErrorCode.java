@@ -12,6 +12,11 @@ public enum ErrorCode {
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     /** 토큰 없음·만료·위조 등 모든 미인증 (원인은 드러내지 않는다). 문구는 2026-12-04 P6-7d 개선 F1 */
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
+    /**
+     * 역할 부족 (PX X1, SPEC §6·§10.1). 관리자 API를 ROLE_ADMIN이 아닌 사용자가 호출. 소유권 위반·없는 리소스는 404이며
+     * 403과 섞지 않는다(AGENTS §5).
+     */
+    FORBIDDEN(HttpStatus.FORBIDDEN, "이 기능을 사용할 권한이 없습니다."),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "리소스를 찾을 수 없습니다."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     /** 같은 사용자·같은 키·다른 요청 해시. 수동 등록과 CSV 업로드가 같은 문구를 쓴다 (2026-12-04 P6-7d 개선 F11) */
@@ -36,7 +41,12 @@ public enum ErrorCode {
      * 같은 사용자의 분류·이상 판정이 아직 끝나지 않음 (PENDING·PROCESSING, 장애 아님, SPEC §1.4 공개 오류 매핑, 2026-12-01 P6-0 결정 ①).
      * Retry-After 없음. 문구는 2026-12-03 P6-7d 개선 D4 승인(PENDING은 아직 시작 전일 수 있어 "진행 중" 대신 "아직 완료되지 않음").
      */
-    ANALYSIS_IN_PROGRESS(HttpStatus.SERVICE_UNAVAILABLE, "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요.");
+    ANALYSIS_IN_PROGRESS(HttpStatus.SERVICE_UNAVAILABLE, "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요."),
+    /**
+     * 계정·역할 트랜잭션이 사용자 행 잠금을 5초 안에 얻지 못해 전체 롤백됨 (PX X1·X3~X7, SPEC §6·§10.8). 원인 사슬 SQLSTATE 55P03일 때만.
+     * 아무것도 반영되지 않았고 자동 재시도하지 않는다. 응답에 {@code Retry-After: 5}를 준다(API §1.3).
+     */
+    RESOURCE_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "다른 작업이 진행 중이라 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String defaultMessage;
