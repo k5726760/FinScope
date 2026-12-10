@@ -24,7 +24,8 @@ import com.soloproject.backend.support.TestDatabaseGuard;
  */
 class FlywayMigrationTest extends PostgresIntegrationTest {
 
-    private static final List<String> SCHEMA_TABLES = List.of("alerts", "financial_profiles", "idempotency_keys",
+    // 2026-12-10 PX X2: V8 account_tokens 추가
+    private static final List<String> SCHEMA_TABLES = List.of("account_tokens", "alerts", "financial_profiles", "idempotency_keys",
             "import_batches", "monthly_pattern_snapshots", "outbox_events", "outbox_recoveries", "processed_events", "transactions",
             "users");
 

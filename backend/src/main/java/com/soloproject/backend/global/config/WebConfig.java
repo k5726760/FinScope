@@ -14,9 +14,11 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.handler.MappedInterceptor;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
+import com.soloproject.backend.global.ratelimit.RateLimitInterceptor;
 import com.soloproject.backend.profile.dto.ProfileRequest;
 import com.soloproject.backend.transaction.dto.CreateTransactionRequest;
 import com.soloproject.backend.transaction.dto.ExpenseTypeRequest;
@@ -71,6 +73,15 @@ public class WebConfig implements WebMvcConfigurer {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
         return source;
+    }
+
+    /**
+     * 요청 제한 인터셉터 (PX X2, SPEC §10.3 검사 순서 2·3). {@code /api/**}의 모든 핸들러에 걸리지만 {@code @RateLimited}가 붙은 메서드만 센다.
+     * Spring MVC가 {@link MappedInterceptor} 빈을 핸들러 매핑에 자동 등록한다(이 클래스의 기본 생성자·기존 설정은 그대로).
+     */
+    @Bean
+    public MappedInterceptor rateLimitMappedInterceptor(RateLimitInterceptor interceptor) {
+        return new MappedInterceptor(new String[] {"/api/**"}, interceptor);
     }
 
     /**

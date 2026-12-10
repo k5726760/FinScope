@@ -39,12 +39,22 @@ public class MaintenanceScheduler implements AutoCloseable {
     private final ImportFileCleaner uploads;
     private final OutboxRetentionJob published;
     private final SnapshotRetentionJob snapshots;
+    /** PX X2. null이면 계정 토큰 정리 일정을 건너뛴다(기존 생성자 호환) */
+    private final AccountTokenCleanupJob accountTokens;
     private final Map<String, AtomicBoolean> running = new ConcurrentHashMap<>();
 
     public MaintenanceScheduler(MaintenanceProperties props, ThreadPoolTaskExecutor executor,
                                 DeadEventRecoverySweep sweep, ForecastSafetyBatch safety,
                                 IdempotencyCleanupJob idempotency, ImportFileCleaner uploads,
                                 OutboxRetentionJob published, SnapshotRetentionJob snapshots) {
+        this(props, executor, sweep, safety, idempotency, uploads, published, snapshots, null);
+    }
+
+    public MaintenanceScheduler(MaintenanceProperties props, ThreadPoolTaskExecutor executor,
+                                DeadEventRecoverySweep sweep, ForecastSafetyBatch safety,
+                                IdempotencyCleanupJob idempotency, ImportFileCleaner uploads,
+                                OutboxRetentionJob published, SnapshotRetentionJob snapshots,
+                                AccountTokenCleanupJob accountTokens) {
         this.props = props;
         this.executor = executor;
         this.sweep = sweep;
@@ -53,6 +63,7 @@ public class MaintenanceScheduler implements AutoCloseable {
         this.uploads = uploads;
         this.published = published;
         this.snapshots = snapshots;
+        this.accountTokens = accountTokens;
     }
 
     @Scheduled(fixedDelayString = "${app.maintenance.recovery.interval:10m}")
@@ -87,6 +98,16 @@ public class MaintenanceScheduler implements AutoCloseable {
     public void published() {
         submit("published", t -> published.runOnce(props.published().retention(), props.published().batchSize(),
                 props.published().maxBatches(), t));
+    }
+
+    /** PX X2: 매시 15분 KST 계정 토큰 정리 (유지보수 스위치를 따른다, 기본 꺼짐) */
+    @Scheduled(cron = "0 15 * * * *", zone = ZONE)
+    public void accountTokens() {
+        if (accountTokens == null) {
+            return;
+        }
+        submit("accountTokens", t -> accountTokens.runOnce(props.accountTokens().batchSize(),
+                props.accountTokens().maxBatches(), t));
     }
 
     @FunctionalInterface

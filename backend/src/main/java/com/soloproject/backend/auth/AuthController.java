@@ -1,6 +1,7 @@
 package com.soloproject.backend.auth;
 
 import java.net.URI;
+import java.util.Locale;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +18,12 @@ import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.auth.dto.TokenResponse;
 import com.soloproject.backend.auth.dto.UserResponse;
 import com.soloproject.backend.global.db.AccountLockTimeout;
+import com.soloproject.backend.global.error.ApiException;
+import com.soloproject.backend.global.error.ErrorCode;
+import com.soloproject.backend.global.ratelimit.FixedWindowRateLimiter;
+import com.soloproject.backend.global.ratelimit.RateLimitDecision;
+import com.soloproject.backend.global.ratelimit.RateLimitPolicy;
+import com.soloproject.backend.global.ratelimit.RateLimited;
 import com.soloproject.backend.global.security.CurrentUser;
 
 import com.soloproject.backend.global.openapi.OpenApiConfig;
@@ -35,10 +42,13 @@ public class AuthController {
 
     private final AuthService authService;
     private final AccountLockTimeout accountLockTimeout;
+    private final FixedWindowRateLimiter rateLimiter;
 
-    public AuthController(AuthService authService, AccountLockTimeout accountLockTimeout) {
+    public AuthController(AuthService authService, AccountLockTimeout accountLockTimeout,
+                          FixedWindowRateLimiter rateLimiter) {
         this.authService = authService;
         this.accountLockTimeout = accountLockTimeout;
+        this.rateLimiter = rateLimiter;
     }
 
     @Operation(summary = "회원가입 (인증 불필요)", description = "email 100자 이하, password 8자 이상·UTF-8 72바이트 이하. 이메일 중복은 대소문자 무시")
@@ -56,9 +66,30 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "토큰 발급")
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 입력 형식 오류")
     @ApiResponse(responseCode = "401", description = "INVALID_CREDENTIALS: 이메일이 없거나 비밀번호가 틀림(구분하지 않음)")
+    @ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS: 로그인 전체 1분 120회, IP 1분 10회, 같은 이메일 실패 15분 5회 중 "
+            + "하나를 넘음 (PX X2)", headers = @Header(name = "Retry-After", description = "다시 시도할 수 있을 때까지의 초"))
     @PostMapping("/api/v1/auth/login")
+    @RateLimited(total = RateLimitPolicy.LOGIN_TOTAL, ip = RateLimitPolicy.LOGIN_IP)
     public TokenResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request);
+        // PX X2 요청 제한 순서 (SPEC §10.3): 2·3 전체·IP 한도는 RateLimitInterceptor(본문을 읽기 전) → 4 형식 검증(@Valid) →
+        // 5 같은 이메일 실패 한도 1 예약(사용자 조회·BCrypt 전, 없는 이메일도 같은 키) → 6 로그인(기존 X1 단일 SELECT·dummy hash) →
+        // 7 성공이면 같은 창일 때만 예약을 되돌린다. 실패(INVALID_CREDENTIALS)·DB 오류(500)는 예약을 그대로 둔다.
+        RateLimitDecision failureSlot = rateLimiter.tryAcquire(RateLimitPolicy.LOGIN_FAILURE_EMAIL,
+                normalizedEmailKey(request.email()));
+        if (!failureSlot.allowed()) {
+            throw ApiException.withRetryAfter(ErrorCode.TOO_MANY_REQUESTS, failureSlot.retryAfterSeconds());
+        }
+        TokenResponse token = authService.login(request);
+        rateLimiter.release(failureSlot.reservation());
+        return token;
+    }
+
+    /**
+     * 로그인 실패 한도의 이메일 키 (SPEC §10.3 키 정규화): {@code trim} 후 {@code Locale.ROOT} 소문자. 요청 제한 키에만 쓰며 로그인 조회·
+     * 입력 검증은 기존 그대로다.
+     */
+    static String normalizedEmailKey(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     @Operation(summary = "내 정보", security = @SecurityRequirement(name = OpenApiConfig.BEARER),

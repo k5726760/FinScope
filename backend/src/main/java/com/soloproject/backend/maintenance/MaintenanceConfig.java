@@ -22,8 +22,9 @@ public class MaintenanceConfig {
     public MaintenanceScheduler maintenanceScheduler(MaintenanceProperties props, DeadEventRecoverySweep sweep,
                                                      ForecastSafetyBatch safety, IdempotencyCleanupJob idempotency,
                                                      ImportFileCleaner uploads, OutboxRetentionJob published,
-                                                     SnapshotRetentionJob snapshots) {
-        return new MaintenanceScheduler(props, executor(props), sweep, safety, idempotency, uploads, published, snapshots);
+                                                     SnapshotRetentionJob snapshots, AccountTokenCleanupJob accountTokens) {
+        return new MaintenanceScheduler(props, executor(props), sweep, safety, idempotency, uploads, published, snapshots,
+                accountTokens);
     }
 
     /** 작업자 1, 대기 큐 queueCapacity(넘치면 거절 → 다음 일정). 종료 때 실행 중인 작업을 최대 30초 기다린다 */

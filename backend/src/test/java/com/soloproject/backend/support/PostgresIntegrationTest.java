@@ -8,11 +8,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import com.soloproject.backend.global.ratelimit.FixedWindowRateLimiter;
+import com.soloproject.backend.global.ratelimit.RateLimiterTestAccess;
 import com.soloproject.backend.support.TestDatabaseGuard.TestDbSettings;
 
 /**
@@ -24,10 +27,13 @@ import com.soloproject.backend.support.TestDatabaseGuard.TestDbSettings;
  *   <li>각 테스트 전에 접속 세션을 다시 검사하고 모든 테이블을 TRUNCATE ... RESTART IDENTITY CASCADE로 비운다
  *       (flyway_schema_history 제외).</li>
  *   <li>동시성·아웃박스 테스트를 위해 {@code @Transactional} 롤백 방식을 쓰지 않는다.</li>
+ *   <li>(PX X2) 계정 메일은 테스트 소스의 {@link CapturingAccountMailSender}로만 받는다({@code app.mail.sender=capture}, 실제 SMTP 없음).
+ *       각 테스트 전에 메모리 요청 제한기와 캡처 메일을 비운다. DB 초기화 경로와는 별개다.</li>
  * </ul>
  */
 @SpringBootTest
 @ActiveProfiles("test")
+@Import(CapturingAccountMailSender.Config.class)
 @Tag(PostgresIntegrationTest.DB_TAG)
 public abstract class PostgresIntegrationTest {
 
@@ -57,7 +63,13 @@ public abstract class PostgresIntegrationTest {
         // JWT 비밀키는 저장소에 두지 않고 테스트 JVM마다 무작위로 만든다 (AGENTS §5)
         registry.add("app.jwt.secret", () -> TEST_JWT_SECRET);
         registry.add("app.cors.allowed-origins", () -> TEST_CORS_ORIGIN);
+        // PX X2: 운영 SMTP 구현 대신 테스트 캡처 구현만 쓴다. 발신 주소·링크 기준 주소는 테스트 전용 값이다.
+        registry.add("app.mail.sender", () -> "capture");
+        registry.add("app.mail.from", () -> TEST_MAIL_FROM);
+        registry.add("app.frontend.base-url", () -> TEST_CORS_ORIGIN);
     }
+
+    protected static final String TEST_MAIL_FROM = "no-reply@soloproject.test";
 
     protected static final String TEST_JWT_SECRET = randomSecret();
     protected static final String TEST_CORS_ORIGIN = "http://localhost:5173";
@@ -74,6 +86,12 @@ public abstract class PostgresIntegrationTest {
     @Autowired
     protected JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    protected FixedWindowRateLimiter rateLimiter;
+
+    @Autowired
+    protected CapturingAccountMailSender capturedMail;
+
     /**
      * 각 테스트 전 초기화. 2026-12-08부터 {@link GuardedDatabaseReset}이 연결 하나로 세션 검사·파괴적 작업 검사
      * ({@link TestDatabaseGuard#assertDestructiveAllowed}: soloproject_test 한정·보존 표식·수동 DB·unitTest 금지)를 한 뒤
@@ -84,5 +102,15 @@ public abstract class PostgresIntegrationTest {
     @BeforeEach
     void guardAndCleanDatabase() throws SQLException {
         GuardedDatabaseReset.truncateAllExceptFlywayHistory(dataSource);
+    }
+
+    /**
+     * PX X2: 테스트 사이 메모리 상태 격리. 요청 제한기(개별 키·키 수·전체 버킷 6개·overflow 버킷 5개)와 캡처 메일을 테스트마다 한 번 비운다.
+     * 한 테스트 안의 요청 제한은 실제 수치 그대로다. DB 초기화·보호 경로는 건드리지 않는다.
+     */
+    @BeforeEach
+    void resetInMemoryAccountState() {
+        RateLimiterTestAccess.reset(rateLimiter);
+        capturedMail.clear();
     }
 }

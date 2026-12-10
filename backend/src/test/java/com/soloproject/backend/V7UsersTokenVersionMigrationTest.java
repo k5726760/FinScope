@@ -76,12 +76,14 @@ class V7UsersTokenVersionMigrationTest extends PostgresIntegrationTest {
         List<String> constraintsBefore = jdbcTemplate.queryForList(CONSTRAINTS_SQL, String.class);
         assertThat(rowsBefore).hasSize(2);
 
-        flyway.migrate();
-        flyway.validate();
+        // 2026-12-10 PX X2: V8 이후에도 V6 → V7 업그레이드만 정확히 확인하도록 target("7")까지 적용한다. 마지막에 최신 버전으로 되돌린다.
+        Flyway v7 = Flyway.configure().configuration(flyway.getConfiguration()).target("7").load();
+        v7.migrate();
+        v7.validate();
 
-        assertThat(flyway.info().pending()).isEmpty();
-        Map<String, Integer> after = checksums(flyway);
-        assertThat(after).containsAllEntriesOf(before).containsKey("7");   // V1~V6 체크섬 불변
+        assertThat(v7.info().pending()).isEmpty();
+        Map<String, Integer> after = checksums(v7);
+        assertThat(after).containsAllEntriesOf(before).containsOnlyKeys("1", "2", "3", "4", "5", "6", "7");   // V1~V6 체크섬 불변
         assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '7'",
                 Boolean.class)).isTrue();
         // 기존 행·기존 컬럼 값 그대로, 새 컬럼은 0·NULL
@@ -101,9 +103,15 @@ class V7UsersTokenVersionMigrationTest extends PostgresIntegrationTest {
         assertThat(jdbcTemplate.queryForList(CONSTRAINTS_SQL, String.class))
                 .containsExactlyInAnyOrderElementsOf(expectedConstraints);
 
-        // 다시 migrate해도 추가로 적용되는 버전이 없다
-        assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(checksums(flyway)).isEqualTo(after);
+        // 다시 migrate해도 V7까지는 추가로 적용되는 버전이 없다
+        assertThat(v7.migrate().migrationsExecuted).isZero();
+        assertThat(checksums(v7)).isEqualTo(after);
+
+        // 다른 테스트가 쓰는 최신 스키마로 되돌린다(V8 이후). V1~V7 체크섬은 그대로다
+        flyway.migrate();
+        flyway.validate();
+        assertThat(flyway.info().pending()).isEmpty();
+        assertThat(checksums(flyway)).containsAllEntriesOf(after);
     }
 
     @Test

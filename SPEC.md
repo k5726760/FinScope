@@ -678,7 +678,7 @@
 - **발급 [확정]:** ① `users` `FOR NO KEY UPDATE` → (요청 제한의 DB 조건 확인, §10.3) → ④ 같은 목적의 미소비 토큰 `revoked_at` 설정 → 새 행 INSERT → 커밋 → **커밋 후** 메일을 큐에 넣는다.
 - **소비 [확정]:** ① `users` `FOR NO KEY UPDATE` → ④ `UPDATE ... SET used_at = :now WHERE token_hash = :h AND purpose = :p AND used_at IS NULL AND revoked_at IS NULL AND expires_at > :now`. 0건이면 롤백하고 `400 INVALID_TOKEN`. 만료·사용 완료·폐기·위조·목적 불일치를 구분하지 않는다. 동시 소비 요청은 하나만 성공한다.
 - **원문 토큰 [확정]:** 메모리에만 있다. DB·로그·Outbox·감사 기록·오류 응답에 남기지 않는다. 링크는 설정값 `app.frontend.base-url` + 경로 + `#token=<원문>`(URL 프래그먼트)로만 만든다. 요청의 Host 헤더는 쓰지 않는다. 로컬은 HTTP라는 한계를 기록하고, 운영에는 HTTPS가 필수다.
-- **발송 구조 [확정]:** 비즈니스 로직은 `AccountMailSender` 인터페이스에만 의존한다. 구현은 `spring-boot-starter-mail` 방향이다(D3. 실제 의존성 추가와 Mailpit 다운로드는 X2에서 별도 승인). 커밋 후 전용 실행기(작업자 1, 큐 상한 100)로 보낸다. SMTP 호출은 트랜잭션 밖이고 연결·읽기 타임아웃은 각 5초 후보다. 발송 재시도는 하지 않는다. Outbox는 원문 토큰을 저장해야 하므로 쓰지 않는다.
+- **발송 구조 [확정]:** 비즈니스 로직은 `AccountMailSender` 인터페이스에만 의존한다. 구현은 `spring-boot-starter-mail` 방향이다(D3. 실제 의존성 추가와 Mailpit 다운로드는 X2에서 별도 승인). 커밋 후 전용 실행기(작업자 1, 큐 상한 100)로 보낸다. SMTP 호출은 트랜잭션 밖이고 연결·읽기·쓰기 타임아웃은 각 5초다(2026-12-10 X2 사용자 확정). 발송 재시도는 하지 않는다. Outbox는 원문 토큰을 저장해야 하므로 쓰지 않는다.
 - **운영 안전 [확정]:** 메일 구현이 설정되지 않으면 기동을 실패시킨다. 링크를 로그에 쓰는 개발용 구현은 만들지 않는다. 자동 테스트는 테스트 소스의 인메모리 캡처 구현만 쓰고, 수동 검증은 Mailpit을 쓴다(R18). GreenMail은 PX 범위에서 뺀다(S12). 실제 외부 SMTP는 별도 승인 후에만 쓴다.
 - **발송 실패 계약 [확정 Q1]**
   | 상황 | 토큰 상태 | 응답 | 기록 | 사용자 재시도 |

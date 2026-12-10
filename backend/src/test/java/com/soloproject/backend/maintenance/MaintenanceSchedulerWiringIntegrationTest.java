@@ -36,7 +36,7 @@ import com.soloproject.backend.support.PostgresIntegrationTest;
  * 기다리지 않고 {@code @Scheduled} 진입 메서드를 직접 부른다. 복구 스윕의 fixedDelay 첫 실행이 기동 직후 한 번 돌 수 있어 간격을
  * 1시간으로 둔다(테스트 전용).
  * <ul>
- *   <li>운영 빈 구성과 같은 작업 연결: 스케줄러 빈과 6개 {@code @Scheduled} 작업(cron 5 + fixedDelay 1)이 등록된다.</li>
+ *   <li>운영 빈 구성과 같은 작업 연결: 스케줄러 빈과 7개 {@code @Scheduled} 작업(cron 6 + fixedDelay 1)이 등록된다.</li>
  *   <li>전용 실행기({@code maintenance-} 스레드 1개)에서 실행되고, 그동안 기존 relay·ImportWorker 빈이 다른 사용자를 처리한다.</li>
  *   <li>실행 중인 같은 작업은 다시 넣지 않는다. 작업 예외 뒤 같은 작업이 정상으로 다시 돈다. close() 뒤 전용 스레드가 끝난다.</li>
  * </ul>
@@ -71,8 +71,8 @@ class MaintenanceSchedulerWiringIntegrationTest extends PostgresIntegrationTest 
     }
 
     @Test
-    void theRealBeansWireSixScheduledJobsOntoTheDedicatedExecutorAndCoexistWithTheRelayAndWorker() throws Exception {
-        // 1. 등록: 운영과 같은 @Scheduled 작업 6개가 이 스케줄러 빈을 가리킨다
+    void theRealBeansWireSevenScheduledJobsOntoTheDedicatedExecutorAndCoexistWithTheRelayAndWorker() throws Exception {
+        // 1. 등록: 운영과 같은 @Scheduled 작업 7개(PX X2 accountTokens 포함)가 이 스케줄러 빈을 가리킨다
         // Spring 7은 작업을 Task$OutcomeTrackingRunnable로 감싼다: 설명 문자열이 "클래스.메서드"다 (이 컨텍스트의 스케줄러 빈은 하나)
         String prefix = MaintenanceScheduler.class.getName() + ".";
         assertThat(context.getBeansOfType(MaintenanceScheduler.class)).hasSize(1);
@@ -86,7 +86,8 @@ class MaintenanceSchedulerWiringIntegrationTest extends PostgresIntegrationTest 
                         : t.getTask() instanceof FixedDelayTask f ? "fixedDelay " + f.getIntervalDuration() : "?"));
         assertThat(byMethod).containsExactlyInAnyOrderEntriesOf(Map.of(
                 "recovery", "fixedDelay PT1H", "safetyBatch", "0 0 4 * * *", "idempotency", "0 0 * * * *",
-                "uploads", "0 30 3 * * *", "snapshots", "0 30 4 * * *", "published", "0 45 4 * * *"));
+                "uploads", "0 30 3 * * *", "snapshots", "0 30 4 * * *", "published", "0 45 4 * * *",
+                "accountTokens", "0 15 * * * *"));
 
         // 2. 실제 작업: 만료된 멱등성 키가 전용 실행기에서 정리된다
         long u = user("wiring-" + UUID.randomUUID() + "@example.com");

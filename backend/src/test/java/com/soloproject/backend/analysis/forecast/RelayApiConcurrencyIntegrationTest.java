@@ -199,6 +199,18 @@ class RelayApiConcurrencyIntegrationTest extends HttpApiTest {
         return new Login(u, token);
     }
 
+    /**
+     * basicUser와 같은 회원가입·데이터 준비를 하되 로그인하지 않는다(PX X2). JWT를 쓰지 않는 사용자에게만 쓴다: 로그인은 DB를 바꾸지
+     * 않으므로 결과 상태는 basicUser와 같고, 같은 루프백 IP의 로그인 한도(1분 10회)를 테스트 준비에 쓰지 않는다.
+     */
+    private long signedUpUserWithoutLogin(String email) {
+        Res signup = postJson("/api/v1/auth/signup", signupJson(email, "Passw0rd!demo"));
+        assertThat(signup.status()).as(signup.body()).isEqualTo(201);
+        long u = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        seedForecastData(u);
+        return u;
+    }
+
     private void seedForecastData(long u) {
         jdbcTemplate.update("""
                 INSERT INTO financial_profiles (user_id, current_balance, balance_as_of, pay_cycle, pay_amount, payday,
@@ -439,7 +451,7 @@ class RelayApiConcurrencyIntegrationTest extends HttpApiTest {
         // relay만 실패시킨다: 다른 사용자 10명의 FORECAST 이벤트 × HTTP 2회(재시도) = 서킷 최소 호출 20건 모두 5xx
         List<Long> failing = new java.util.ArrayList<>();
         for (int i = 1; i <= 10; i++) {
-            long o = basicUser("o" + i + "@example.com").userId();
+            long o = signedUpUserWithoutLogin("o" + i + "@example.com");   // 토큰을 쓰지 않는다
             failing.add(forecastEvent(o));
         }
         FAKE.statusOverride = 500;

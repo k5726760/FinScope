@@ -10,6 +10,14 @@ springdoc:
     operations-sorter: method
     tags-sorter: alpha
 
+# 로컬 메일 (PX X2, 2026-12-10 승인): 로컬 메일 검증 도구(Mailpit, 127.0.0.1:1025)로만 보낸다. 실제 외부 SMTP·계정·비밀번호는 두지 않는다.
+# 도구가 실행 중이 아니어도 서버는 기동한다(기동 때 연결하지 않음). 발송 실패는 WARN 로그(단계·목적·토큰 id·예외 클래스)만 남는다.
+# 실제 수신 확인은 X4에서 별도 승인 후 한다. bootRunManual도 local 프로필이라 같은 값을 쓴다.
+spring:
+  mail:
+    host: 127.0.0.1
+    port: 1025
+
 # Outbox relay는 local(개발 DB)에서도 꺼 둔다. 개발 DB에 남아 있는 이벤트를 승인 없이 소비하지 않는다 (P5 Q15).
 app:
   outbox:
@@ -23,3 +31,8 @@ app:
   # bootRunManual은 명령줄 인수 --app.db-guard.mode=MANUAL로 이 값을 덮어쓴다(명령줄이 우선).
   db-guard:
     mode: DEVELOPMENT
+  # 계정 메일 (PX X2): 로컬 전용 발신 주소, 링크 기준 주소는 Vue 로컬 개발 서버(기본 CORS 출처와 같음)
+  mail:
+    from: no-reply@soloproject.test
+  frontend:
+    base-url: http://localhost:5173

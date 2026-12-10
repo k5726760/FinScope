@@ -32,6 +32,11 @@ public enum ErrorCode {
     /** 예측·런웨이 계산 중 데이터(세 버전·프로필 기준일)가 바뀜 (SPEC §1.4 공개 오류 매핑, 2026-12-01 P6-0 결정 ①) */
     DATA_CHANGED(HttpStatus.CONFLICT, "조회하는 동안 데이터가 바뀌었습니다. 다시 조회해 주세요."),
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "CSV 파일은 최대 10MB까지 업로드할 수 있습니다."),
+    /**
+     * 요청 횟수 제한 초과 (PX X2, SPEC §6·§10.3). 엔드포인트 전체·IP·이메일·사용자·overflow 버킷. 응답에 {@code Retry-After}(창 끝까지 남은 초
+     * 올림, 최소 1)를 준다(API §1.3). 재설정 요청의 계정 한도는 예외로 {@code 202}를 유지한다(X4).
+     */
+    TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     INSUFFICIENT_TRANSACTION_DATA(HttpStatus.UNPROCESSABLE_CONTENT, "분석에 필요한 거래 데이터가 부족합니다."),
     PROFILE_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "재무 프로필을 먼저 등록하세요."),
     AMOUNT_OUT_OF_RANGE(HttpStatus.UNPROCESSABLE_CONTENT, "계산 결과가 표시할 수 있는 금액 범위를 넘었습니다."),

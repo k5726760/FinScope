@@ -3,6 +3,7 @@ package com.soloproject.backend.maintenance;
 import java.time.Duration;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
@@ -11,6 +12,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *
  * @param maxRunDuration 작업 한 번의 시간 예산 (넘으면 남은 항목을 다음 실행으로)
  * @param queueCapacity  전용 실행기 대기 큐 (작업자 1)
+ * @param accountTokens  계정 토큰 정리 (PX X2, 2026-12-10 추가)
  */
 @ConfigurationProperties("app.maintenance")
 public record MaintenanceProperties(@DefaultValue("false") boolean enabled,
@@ -21,8 +23,10 @@ public record MaintenanceProperties(@DefaultValue("false") boolean enabled,
                                     @DefaultValue Idempotency idempotency,
                                     @DefaultValue Uploads uploads,
                                     @DefaultValue Published published,
-                                    @DefaultValue Snapshots snapshots) {
+                                    @DefaultValue Snapshots snapshots,
+                                    @DefaultValue AccountTokens accountTokens) {
 
+    @ConstructorBinding
     public MaintenanceProperties {
         if (queueCapacity < 1 || maxRunDuration.isNegative() || maxRunDuration.isZero()) {
             throw new IllegalArgumentException("invalid app.maintenance settings");
@@ -31,6 +35,14 @@ public record MaintenanceProperties(@DefaultValue("false") boolean enabled,
         if (published.retention().compareTo(ForecastSafetyBatch.REPEAT_WINDOW) <= 0) {
             throw new IllegalArgumentException("app.maintenance.published.retention must exceed the 28-day repeat window");
         }
+    }
+
+    /** PX X2 이전 구성 요소만 받는 생성자(기존 호출 호환). 계정 토큰 정리는 기본값이다 */
+    public MaintenanceProperties(boolean enabled, Duration maxRunDuration, int queueCapacity, Recovery recovery,
+                                 Safety safety, Idempotency idempotency, Uploads uploads, Published published,
+                                 Snapshots snapshots) {
+        this(enabled, maxRunDuration, queueCapacity, recovery, safety, idempotency, uploads, published, snapshots,
+                new AccountTokens(1000, 50));
     }
 
     /** DEAD 복구 스윕 (10분 fixedDelay: 이전 작업이 끝난 뒤가 아니라 제출 기준이며, 실행 중이면 건너뛴다) */
@@ -58,5 +70,9 @@ public record MaintenanceProperties(@DefaultValue("false") boolean enabled,
 
     /** 04:30 KST 스냅샷 정리 */
     public record Snapshots(@DefaultValue("1000") int users) {
+    }
+
+    /** 매시 15분 KST 계정 토큰 정리 (PX X2, 사용·폐기·만료 후 7일 초과 행. 보존 기간은 고정값) */
+    public record AccountTokens(@DefaultValue("1000") int batchSize, @DefaultValue("50") int maxBatches) {
     }
 }

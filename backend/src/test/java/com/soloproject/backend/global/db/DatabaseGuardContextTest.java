@@ -121,6 +121,10 @@ class DatabaseGuardContextTest {
         assertThat(yaml("application-test.yml").getProperty("app.db-guard.mode")).isEqualTo("TEST");
         assertThat(yaml("application-test.yml").getProperty("app.db-guard.migration-approval")).isNull();
         assertThat(yaml("application-h2.yml").getProperty("spring.flyway.enabled")).isEqualTo("false");
+        // 2026-12-10 X2 보완: h2 프로필에 메일 설정을 더해도 DB 보호 모드·승인값은 두지 않는다(h2 URL은 기존 예외 그대로)
+        assertThat(yaml("application-h2.yml").getProperty("app.db-guard.mode")).isNull();
+        assertThat(yaml("application-h2.yml").getProperty("app.db-guard.migration-approval")).isNull();
+        assertThat(yaml("application-h2.yml").getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("create-drop");
     }
 
     private static Properties yaml(String name) {
