@@ -10,6 +10,11 @@ public enum ErrorCode {
     INVALID_FILE_FORMAT(HttpStatus.BAD_REQUEST, "지원하지 않는 CSV 형식입니다."),
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "입력값이 올바르지 않습니다."),
     /**
+     * 계정 일회용 토큰을 쓸 수 없음 (PX X4, SPEC §6·§10.2·§10.4). 없음·위조·형식 불일치·만료·사용 완료·폐기·재발급으로 무효·목적 불일치·삭제된
+     * 사용자를 구분하지 않는다. 문구는 X5 이메일 인증 확인도 같이 쓴다(2026-12-10 사용자 확정).
+     */
+    INVALID_TOKEN(HttpStatus.BAD_REQUEST, "유효하지 않거나 만료된 인증 토큰입니다."),
+    /**
      * 비밀번호 변경의 현재 비밀번호 불일치 (PX X3, SPEC §6·§10.4 R10). 사용자별 15분 5회 한도에 센다(SPEC §10.3).
      * 문구는 2026-12-10 X3 사용자 확정.
      */

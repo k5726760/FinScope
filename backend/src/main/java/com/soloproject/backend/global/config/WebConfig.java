@@ -18,6 +18,8 @@ import org.springframework.web.servlet.handler.MappedInterceptor;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
 import com.soloproject.backend.auth.dto.PasswordChangeRequest;
+import com.soloproject.backend.auth.dto.PasswordResetConfirmRequest;
+import com.soloproject.backend.auth.dto.PasswordResetRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.global.ratelimit.RateLimitInterceptor;
 import com.soloproject.backend.profile.dto.ProfileRequest;
@@ -48,7 +50,8 @@ public class WebConfig implements WebMvcConfigurer {
      * PX X3에서 비밀번호 변경 요청을 추가했다(API §9 새 요청 DTO는 엄격).
      */
     static final List<Class<?>> STRICT_BODY_TYPES = List.of(SignupRequest.class, LoginRequest.class, ProfileRequest.class,
-            CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class);
+            CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class,
+            PasswordResetRequest.class, PasswordResetConfirmRequest.class);
 
     /** JSON 변환기의 기본 지원 형식과 같게 둔다. 등록한 타입은 여기 없는 형식이면 이 변환기로 읽지 않는다 */
     static final List<MediaType> STRICT_MEDIA_TYPES = List.of(MediaType.APPLICATION_JSON, new MediaType("application", "*+json"));

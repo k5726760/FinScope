@@ -2,6 +2,7 @@ package com.soloproject.backend.global.exception;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
 import com.soloproject.backend.auth.dto.PasswordChangeRequest;
+import com.soloproject.backend.auth.dto.PasswordResetConfirmRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.global.error.ErrorResponse.FieldErrorDetail;
 import com.soloproject.backend.global.error.InputErrorKind;
@@ -84,8 +85,8 @@ final class InputErrorClassifier {
             // 1-B: 로그인에서는 비밀번호 허용 조건(길이·형식·바이트)을 안내하지 않는다. 현재 로그인 비밀번호에는 필수 검사만 있다.
             return new FieldErrorDetail(field, reason, InputErrorMessages.loginPasswordGeneric(), null);
         }
-        if (owner == PasswordChangeRequest.class && "newPassword".equals(field)) {
-            return newPassword(field, type, attrs, reason);   // PX X3: 회원가입 규칙, "새 비밀번호는 …" 문구
+        if ((owner == PasswordChangeRequest.class || owner == PasswordResetConfirmRequest.class) && "newPassword".equals(field)) {
+            return newPassword(field, type, attrs, reason);   // PX X3·X4: 회원가입 규칙, "새 비밀번호는 …" 문구
         }
         if (owner == PasswordChangeRequest.class && "currentPassword".equals(field)) {
             // PX X3: 현재 비밀번호는 로그인과 같다. 지금은 필수 검사만 있고, 그 밖의 제약이 생겨도 허용 조건을 안내하지 않는다.

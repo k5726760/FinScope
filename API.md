@@ -939,13 +939,18 @@
 | `GET /api/v1/me` (기존) | 필요 | + `role`, `emailVerified`(X1) | `401` | ○ | ○ |
 | `POST /api/v1/me/logout-all` (X1) | 필요 | 본문 없음 → `204` | `401`, `503 RESOURCE_BUSY` | ○ | ○ |
 | `PUT /api/v1/me/password` (X3, 2026-12-10 구현·검증 완료(unitTest·전체 integrationTest)) | 필요 | `{"currentPassword","newPassword"}` → `204`(현재 토큰도 무효) | `400 CURRENT_PASSWORD_MISMATCH`, `400 INVALID_REQUEST`(형식·같은 비밀번호), `409 CONCURRENT_MODIFICATION`, `429`, `503 RESOURCE_BUSY` | ○ | ○ |
-| `POST /api/v1/auth/password-reset/request` (X4) | 없음 | `{"email"}` → 항상 `202` + 같은 본문 `{"message":"입력한 이메일로 안내를 보냈습니다. 메일이 오지 않으면 잠시 후 다시 요청해 주세요."}` (계정 한도 초과도 `202`) | `400`(이메일 형식만), `429`(전체·IP) | ○ | — |
-| `POST /api/v1/auth/password-reset/confirm` (X4) | 없음 | `{"token","newPassword"}` → `204` | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`, `503 RESOURCE_BUSY` | ○ | — |
+| `POST /api/v1/auth/password-reset/request` (X4, 2026-12-10 구현·단위 검증 완료, 관련 통합 검증 대기) | 없음 | `{"email"}` → 항상 `202` + 같은 본문 `{"message":"입력한 이메일로 안내를 보냈습니다. 메일이 오지 않으면 잠시 후 다시 요청해 주세요."}` (계정 한도 초과·잠금 대기 초과도 `202`, `Retry-After` 없음) | `400`(이메일 형식·알 수 없는 필드만), `429`(전체·IP), `500`(실제 내부 오류는 숨기지 않음) | ○ | — |
+| `POST /api/v1/auth/password-reset/confirm` (X4, 2026-12-10 구현·단위 검증 완료, 관련 통합 검증 대기) | 없음 | `{"token","newPassword"}` → `204`(본문·새 토큰 없음, 기존 토큰 모두 무효) | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`, `503 RESOURCE_BUSY` | ○ | — |
 | `POST /api/v1/auth/email-verification/request` (X5) | 필요 | 본문 없음 → 미인증이면 `202`, 이미 인증이면 `204` | `429`, `503 RESOURCE_BUSY` | ○ | ○ |
 | `POST /api/v1/auth/email-verification/confirm` (X5) | 없음 | `{"token"}` → `204` | `400 INVALID_TOKEN`, `429`, `503 RESOURCE_BUSY` | ○ | — |
 - 재설정 요청의 `202` 문구는 메일 발송을 보장하지 않는다(SPEC §10.2 Q1: 메일 실패에도 응답 유지, 자동 재발송 없음, 재요청은 이전 토큰 폐기 후 새 발급이며 요청 제한 그대로). 문구는 `message`라 바뀔 수 있다.
 - 재설정·인증 링크는 `{app.frontend.base-url}/password-reset#token=…`, `{…}/email-verification#token=…`이고 프론트엔드가 프래그먼트의 토큰을 본문으로 POST한다. 해당 화면은 `Referrer-Policy: no-referrer`를 둔다(P7).
 - `newPassword` 규칙은 회원가입 비밀번호(§2.4)와 같다.
+- (X4, 2026-12-10 사용자 확정) 비밀번호 재설정:
+  - 요청 `email`: `@NotBlank`·`@Email`·100자 이하(회원가입과 같음). 계정 있음·없음·계정 한도 초과·잠금 대기 초과(SPEC §10.8 예외)는 상태·본문·헤더가 같다.
+  - 확인 `token`: null·빈 값·공백만 → `400 INVALID_REQUEST`(`token`, "인증 토큰을 입력해 주세요. …"), 256자 초과 → `400 INVALID_REQUEST`(`token`, "인증 토큰은 256자 이하로 입력해 주세요."). 그 밖에 쓸 수 없는 값(형식 불일치·없음·만료·사용·폐기·목적 불일치·삭제된 사용자)은 모두 `400 INVALID_TOKEN`("유효하지 않거나 만료된 인증 토큰입니다.", `errors` 없음). trim하지 않는다.
+  - 확인 `newPassword`: 형식 오류 문구는 "새 비밀번호는 …"이고, 기존과 같은 비밀번호도 허용한다(X3와 다름).
+  - 두 DTO 모두 알 수 없는 필드를 거부한다(엄격 본문 8종). 요청 제한: 요청 전체 120/1시간·IP 5/1시간, 확인 전체 120/1분·토큰 확인 IP 10/15분(SPEC §10.3).
 - (X3, 2026-12-10 사용자 확정) 비밀번호 변경: `currentPassword`는 로그인과 같이 필수만 검사한다(이전 정책 비밀번호도 허용, BCrypt 비교는 로그인과 같다). `newPassword` 형식 오류 문구는 회원가입과 같은 구조로 "새 비밀번호는 …"이다. 새 비밀번호가 현재와 같으면 `400 INVALID_REQUEST`, `errors[].field` = `newPassword`, `reason` = `must differ from the current password`, 문구 "현재 비밀번호와 다른 비밀번호를 입력해 주세요."다. 성공 응답에 새 토큰은 없다(다시 로그인).
 ### 9.3 관리자 (X7, 모두 `ROLE_ADMIN` 필요, 아니면 `403 FORBIDDEN`)
 | 메서드·경로 | 요청 → 응답 | 주요 오류 |

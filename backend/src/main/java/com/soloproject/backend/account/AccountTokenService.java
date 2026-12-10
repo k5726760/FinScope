@@ -1,6 +1,7 @@
 package com.soloproject.backend.account;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -92,6 +93,17 @@ public class AccountTokenService {
     public int revokeUnused(long userId, AccountTokenPurpose purpose) {
         requireTransaction();
         return tokens.revokeActive(userId, purpose, now());
+    }
+
+    /**
+     * 최근 {@code window} 안에 발급한 같은 목적의 토큰 수 (PX X4 재설정 요청 계정 한도, SPEC §10.3). {@code created_at > now - window}이므로
+     * 정확히 {@code window} 전에 발급한 토큰은 세지 않는다. 사용·폐기·만료된 토큰도 발급 이력이므로 센다. 호출자는 이미 users 행을
+     * {@code FOR NO KEY UPDATE}로 잠갔어야 하며(MANDATORY는 잠금을 증명하지 않는다), 같은 잠금 아래에서 {@link #issue}까지 마친다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int countIssuedWithin(long userId, AccountTokenPurpose purpose, Duration window) {
+        requireTransaction();
+        return tokens.countCreatedAfter(userId, purpose, now().minus(window));
     }
 
     private Instant now() {

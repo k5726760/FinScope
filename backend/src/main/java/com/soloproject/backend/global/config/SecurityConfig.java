@@ -44,6 +44,11 @@ public class SecurityConfig {
     /** 관리자 API 경로 (API §9.3, X7에서 구현). X1은 권한 규칙만 준비한다 */
     static final String ADMIN_PATHS = "/api/v1/admin/**";
 
+    /** PX X4 비밀번호 재설정 요청 (인증 불필요, API §9.2) */
+    public static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/auth/password-reset/request";
+    /** PX X4 비밀번호 재설정 확인 (인증 불필요, API §9.2) */
+    public static final String PASSWORD_RESET_CONFIRM_PATH = "/api/v1/auth/password-reset/confirm";
+
     /**
      * H2 콘솔을 인증 없이 열지 (2026-12-04 P6-7d 개선 F3). h2 프로필이 켜져 있고 콘솔 설정도 true일 때만 연다.
      * 다른 프로필에서 콘솔 설정만 true로 바꾸면 콘솔 경로는 일반 API처럼 인증이 필요하다(JWT가 없으면 401).
@@ -70,6 +75,8 @@ public class SecurityConfig {
             .logout(logout -> logout.disable())
             .authorizeHttpRequests(auth -> {
                 auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/signup", "/api/v1/auth/login").permitAll()
+                    // PX X4: 비밀번호 재설정 요청·확인 POST 두 경로만 (와일드카드 없음)
+                    .requestMatchers(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH, PASSWORD_RESET_CONFIRM_PATH).permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/health", "/api/v1/categories").permitAll()
                     .requestMatchers("/error").permitAll();
                 if (h2Console) {

@@ -36,6 +36,8 @@ public final class InputErrorMessages {
             // 비밀번호 변경 (PX X3, 2026-12-10 사용자 확정)
             Map.entry("currentPassword", "현재 비밀번호"),
             Map.entry("newPassword", "새 비밀번호"),
+            // 비밀번호 재설정 확인 (PX X4, 2026-12-10)
+            Map.entry("token", "인증 토큰"),
             Map.entry("currentBalance", "현재 잔액"),
             Map.entry("balanceAsOf", "잔액 기준일"),
             Map.entry("payAmount", "회당 급여 금액"),

@@ -1,5 +1,6 @@
 package com.soloproject.backend.user;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -76,6 +77,28 @@ public interface UserRepository extends JpaRepository<User, Long> {
             """)
     int updatePasswordIfUnchanged(@Param("id") long id, @Param("expectedHash") String expectedHash,
                                   @Param("newHash") String newHash);
+
+    /**
+     * 비밀번호 재설정 확인 (PX X4, SPEC §10.4 R11·R13): users 잠금과 재설정 토큰 소비 뒤, 새 해시·{@code token_version + 1}·이메일 인증 시각을
+     * <b>한 문장</b>으로 쓴다(SPEC §10.1). 버전은 현재 컬럼 값에 +1이라 모든 기기 로그아웃의 증가를 덮어쓰지 않는다. 이메일 인증 시각은 NULL일 때만
+     * {@code :now}로 채우고 이미 있는 값은 그대로 둔다(인증 완료 자체는 버전을 더 올리지 않는다). 토큰 소비가 권한 확인이므로 X3의 해시 조건은
+     * 두지 않는다(같은 비밀번호로 재설정해도 허용, 2026-12-10 사용자 확정). 분석 버전·Outbox와 무관하다.
+     *
+     * @return 갱신한 행 수 (호출자는 정확히 1인지 확인한다)
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            UPDATE users
+            SET password_hash = :newHash,
+                token_version = token_version + 1,
+                email_verified_at = COALESCE(email_verified_at, :now)
+            WHERE id = :id
+            """)
+    int resetPassword(@Param("id") long id, @Param("newHash") String newHash, @Param("now") Instant now);
+
+    /** 재설정 성공 안내 메일의 수신 주소 (PX X4). users 잠금 뒤 같은 트랜잭션에서 읽는다. 값은 로그에 남기지 않는다 */
+    @Query(nativeQuery = true, value = "SELECT email FROM users WHERE id = :id")
+    Optional<String> findEmail(@Param("id") long id);
 
     // ------------------------------------------------------------------ 잠금 순서 ① users (SPEC §3.0, AGENTS §2)
     // 트랜잭션 시작 직후 네이티브 쿼리로 바로 잠근다. 버전 증가는 실제 변경이 확정된 뒤 같은 트랜잭션 끝에서 한다.
