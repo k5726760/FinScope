@@ -262,7 +262,9 @@ class P6PerformanceMeasurement extends HttpApiTest {
         }
         String token = JSON.readTree(call("POST", "/api/v1/auth/login",
                 "{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\"}", null).body()).get("accessToken").asString();
-        return new Login(jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email), token);
+        long userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        markEmailVerified(userId);   // X6: 금융 API 사용 준비 (측정 로직 불변)
+        return new Login(userId, token);
     }
 
     /** 프로필(기준일 2019-10-15)·수집 기간(07-01~09-30)·거래 n건 (k = g % 100 분포, 2019-01-01 ~ 2019-10-14) */

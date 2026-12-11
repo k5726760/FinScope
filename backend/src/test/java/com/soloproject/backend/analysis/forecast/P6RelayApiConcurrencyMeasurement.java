@@ -111,7 +111,7 @@ class P6RelayApiConcurrencyMeasurement extends HttpApiTest {
                     System.getProperty("java.version"), Runtime.getRuntime().maxMemory() / 1048576.0,
                     Runtime.getRuntime().availableProcessors());
             waitIdle();
-            String token = signupAndLogin("view@perf.test", "Passw0rd!demo");
+            String token = signupVerifiedAndLogin("view@perf.test", "Passw0rd!demo");
             long u = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = 'view@perf.test'", Long.class);
             seedViewer(u);
             seedLoadUsers();

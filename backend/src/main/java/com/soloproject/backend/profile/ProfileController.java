@@ -47,6 +47,7 @@ public class ProfileController {
     @ApiResponse(responseCode = "200", description = "프로필", headers = @Header(name = "ETag",
             description = "프로필 버전. 수정 시 If-Match에 그대로 보낸다", schema = @Schema(type = "string", example = "\"0\"")))
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 프로필이 아직 없음")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/financial-profile")
     public ResponseEntity<ProfileResponse> get(@AuthenticationPrincipal Jwt jwt) {
         ProfileService.Result r = service.get(CurrentUser.id(jwt));
@@ -61,6 +62,7 @@ public class ProfileController {
             description = "프로필 버전", schema = @Schema(type = "string", example = "\"1\"")))
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 검증 실패(주기별 필드 조합, 범위, 미래 기준일), 프로필이 있는데 If-Match 누락")
     @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 버전 불일치, 동시 최초 생성")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @PutMapping("/api/v1/me/financial-profile")
     public ResponseEntity<ProfileResponse> put(@AuthenticationPrincipal Jwt jwt,
                                                @Parameter(in = ParameterIn.HEADER, name = "If-Match",

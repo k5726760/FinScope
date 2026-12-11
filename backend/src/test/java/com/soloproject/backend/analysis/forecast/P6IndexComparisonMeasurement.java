@@ -672,7 +672,9 @@ class P6IndexComparisonMeasurement extends HttpApiTest {
         }
         String token = JSON.readTree(call("POST", "/api/v1/auth/login",
                 "{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\"}", null).body()).get("accessToken").asString();
-        return new Login(jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email), token);
+        long userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        markEmailVerified(userId);   // X6: 금융 API 사용 준비 (측정 로직 불변)
+        return new Login(userId, token);
     }
 
     /** P6-6 {@code P6PerformanceMeasurement.seedUser}와 같은 규칙 (프로필·수집 기간·거래·스냅샷 2개) */

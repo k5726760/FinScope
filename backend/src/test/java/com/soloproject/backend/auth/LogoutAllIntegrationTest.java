@@ -87,7 +87,7 @@ class LogoutAllIntegrationTest extends HttpApiTest {
 
     @Test
     void logoutAllTouchesOnlyTheTokenVersionNotAnalysisVersionsOrOutbox() {
-        String token = signupAndLogin("demo@example.com", PASSWORD);
+        String token = signupVerifiedAndLogin("demo@example.com", PASSWORD);   // X6: 금융 API 사용 준비
         Res created = postJson("/api/v1/me/transactions", json("transactedOn", "2019-09-28", "description", "현금",
                 "amount", 1000, "txType", "EXPENSE", "category", "Groceries"),
                 "Authorization", bearer(token), "Idempotency-Key", "x1-logout-key-1");

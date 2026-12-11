@@ -97,7 +97,7 @@ class ForecastApiIntegrationTest extends HttpApiTest {
     }
 
     private Login login(String email) {
-        String token = signupAndLogin(email, "Passw0rd!demo");
+        String token = signupVerifiedAndLogin(email, "Passw0rd!demo");
         long id = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
         return new Login(id, token);
     }

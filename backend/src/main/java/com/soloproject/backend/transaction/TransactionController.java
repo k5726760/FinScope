@@ -89,6 +89,7 @@ public class TransactionController {
                     schema = @Schema(implementation = ApiDocSchemas.CreateTransactionResponse.class)))
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 입력 검증 실패, Idempotency-Key 누락·100자 초과")
     @ApiResponse(responseCode = "409", description = "IDEMPOTENCY_KEY_REUSED: 같은 키로 다른 내용")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @PostMapping("/api/v1/me/transactions")
     public ResponseEntity<String> create(@AuthenticationPrincipal Jwt jwt,
                                          @Parameter(in = ParameterIn.HEADER, name = "Idempotency-Key", required = true, description = "요청마다 새 UUID. 같은 키 재전송은 저장된 응답, 같은 키·다른 내용은 409. 최대 100자, 24시간 유효", example = "7c9e6679-7425-40de-944b-e07fc1f90ae7")
@@ -109,6 +110,7 @@ public class TransactionController {
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     @ApiResponse(responseCode = "200", description = "items, nextCursor(마지막 페이지면 null), hasNext")
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: limit 범위 밖, 잘못된 cursor·날짜·txType·expenseType")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/transactions")
     public TransactionQueryService.Page list(
             @AuthenticationPrincipal Jwt jwt,
@@ -140,6 +142,7 @@ public class TransactionController {
     @Operation(summary = "거래 한 건 조회", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     @ApiResponse(responseCode = "200", description = "거래", headers = @Header(name = "ETag", description = "리소스 버전. 수정 시 If-Match에 그대로 보낸다", schema = @Schema(type = "string", example = "\"1\"")))
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·삭제됨·다른 사용자의 거래 (구분하지 않음)")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/transactions/{transactionId}")
     public ResponseEntity<TransactionView> get(@AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId) {
         TransactionView view = service.get(CurrentUser.id(jwt), transactionId);
@@ -156,6 +159,7 @@ public class TransactionController {
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: If-Match 누락, 잘못된 필드 값, 알 수 없는 필드")
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·삭제됨·다른 사용자의 거래")
     @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 버전 불일치 / TRANSACTION_NOT_EDITABLE: CSV 거래")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @PatchMapping("/api/v1/me/transactions/{transactionId}")
     public ResponseEntity<TransactionView> update(@AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId,
                                                   @Parameter(in = ParameterIn.HEADER, name = "If-Match", required = true, description = IF_MATCH_REQUIRED)
@@ -174,6 +178,7 @@ public class TransactionController {
     @ApiResponse(responseCode = "204", description = "삭제됨 또는 이미 삭제됨")
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·다른 사용자의 거래")
     @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 보낸 If-Match와 버전 불일치 / TRANSACTION_NOT_EDITABLE: CSV 거래")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @DeleteMapping("/api/v1/me/transactions/{transactionId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId,
                                        @Parameter(in = ParameterIn.HEADER, name = "If-Match", description = IF_MATCH_OPTIONAL_DELETE)
@@ -192,6 +197,7 @@ public class TransactionController {
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: If-Match 누락, 수입·카드대금·취소 행")
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND")
     @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 버전 불일치")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @PatchMapping("/api/v1/me/transactions/{transactionId}/expense-type")
     public ResponseEntity<Map<String, Object>> confirmExpenseType(
             @AuthenticationPrincipal Jwt jwt, @PathVariable long transactionId,

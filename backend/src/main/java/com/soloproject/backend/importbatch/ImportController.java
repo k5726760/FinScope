@@ -61,6 +61,7 @@ public class ImportController {
             + "INVALID_FILE_FORMAT(확장자·빈 파일·인코딩·헤더·CSV 구조)")
     @ApiResponse(responseCode = "409", description = "IMPORT_IN_PROGRESS, IDEMPOTENCY_KEY_REUSED")
     @ApiResponse(responseCode = "413", description = "FILE_TOO_LARGE: 10MB 초과")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @PostMapping(path = "/api/v1/me/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<String> upload(
             @AuthenticationPrincipal Jwt jwt,
@@ -86,6 +87,7 @@ public class ImportController {
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     @ApiResponse(responseCode = "200", description = "처리 상태")
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없거나 다른 사용자의 업로드")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/imports/{importId}")
     public ImportView get(@AuthenticationPrincipal Jwt jwt, @PathVariable long importId) {
         return queries.get(CurrentUser.id(jwt), importId);
@@ -95,6 +97,7 @@ public class ImportController {
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     @ApiResponse(responseCode = "200", description = "items, nextCursor(마지막 페이지면 null), hasNext")
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: limit 범위 밖, 잘못된 cursor")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/imports")
     public ImportQueryService.Page list(
             @AuthenticationPrincipal Jwt jwt,

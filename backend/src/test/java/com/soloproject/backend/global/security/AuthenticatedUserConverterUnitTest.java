@@ -118,4 +118,44 @@ class AuthenticatedUserConverterUnitTest {
 
         assertThatThrownBy(() -> converter.convert(jwt("7", 0L))).isInstanceOf(AuthUserLookupFailedException.class);
     }
+
+    // ------------------------------------------------------------------ PX X6: 이메일 인증 상태 전달 (추가 조회·권한 없음)
+
+    @Test
+    void x6UnverifiedUserIsCarriedAsNotVerifiedWithTheSameSingleRoleAndOneLookup() {
+        when(users.findAuthState(7L)).thenReturn(Optional.of(new AuthUserState(7L, "ROLE_USER", 0L, null)));
+
+        AuthenticatedUserToken auth = converter.convert(jwt("7", 0L));
+
+        assertThat(auth.isAuthenticated()).isTrue();
+        assertThat(auth.emailVerified()).isFalse();
+        assertThat(auth.getAuthorities()).extracting(GrantedAuthority::getAuthority).containsExactly("ROLE_USER");
+        assertThat(auth.getName()).isEqualTo("7");
+        verify(users, times(1)).findAuthState(7L);
+        verifyNoMoreInteractions(users);
+    }
+
+    @Test
+    void x6VerifiedUserIsCarriedAsVerifiedWithoutAnyExtraAuthority() {
+        when(users.findAuthState(7L)).thenReturn(Optional.of(new AuthUserState(7L, "ROLE_ADMIN", 2L, NOW)));
+
+        AuthenticatedUserToken auth = converter.convert(jwt("7", 2L));
+
+        assertThat(auth.emailVerified()).isTrue();
+        assertThat(auth.getAuthorities()).extracting(GrantedAuthority::getAuthority).containsExactly("ROLE_ADMIN");
+        verify(users, times(1)).findAuthState(7L);
+        verifyNoMoreInteractions(users);
+    }
+
+    @Test
+    void x6VerifiedStateDoesNotRescueAVersionMismatchOrAMissingUserOrALookupFailure() {
+        when(users.findAuthState(7L)).thenReturn(Optional.of(new AuthUserState(7L, "ROLE_USER", 1L, NOW)));
+        assertThatThrownBy(() -> converter.convert(jwt("7", 0L))).isInstanceOf(InvalidBearerTokenException.class);
+
+        when(users.findAuthState(8L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> converter.convert(jwt("8", 0L))).isInstanceOf(InvalidBearerTokenException.class);
+
+        when(users.findAuthState(9L)).thenThrow(new DataAccessResourceFailureException("down"));
+        assertThatThrownBy(() -> converter.convert(jwt("9", 0L))).isInstanceOf(AuthUserLookupFailedException.class);
+    }
 }

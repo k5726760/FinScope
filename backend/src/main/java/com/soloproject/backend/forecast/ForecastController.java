@@ -36,6 +36,7 @@ public class ForecastController {
     @ApiResponse(responseCode = "503", description = "ANALYSIS_IN_PROGRESS: 거래 분석이 아직 처리 중(장애 아님, Retry-After 없음). "
             + "ANALYTICS_UNAVAILABLE은 현재 구조에서 도달하지 않는 방어적 경로")
     @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/forecast")
     public ForecastResponseView get(@AuthenticationPrincipal Jwt jwt) {
         return service.get(CurrentUser.id(jwt));

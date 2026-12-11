@@ -84,7 +84,7 @@ class SensitiveLogIntegrationTest extends HttpApiTest {
 
     @Test
     void manualTransactionInputErrorsDoNotLogTheRequestValues(CapturedOutput output) {
-        String token = signupAndLogin("f2-tx@example.com", "Passw0rd!demo");
+        String token = signupVerifiedAndLogin("f2-tx@example.com", "Passw0rd!demo");
         // 검증 실패(카테고리 없음 + 설명 canary) → MethodArgumentNotValidException
         Res invalid = postJson("/api/v1/me/transactions",
                 json("transactedOn", "2026-11-03", "description", CANARY_DESCRIPTION, "amount", 8000, "txType", "EXPENSE",

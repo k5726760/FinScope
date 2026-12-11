@@ -37,7 +37,7 @@ class InputErrorResponseIntegrationTest extends HttpApiTest {
 
     @BeforeEach
     void login() {
-        token = signupAndLogin("wua@example.com", "Passw0rd!demo");
+        token = signupVerifiedAndLogin("wua@example.com", "Passw0rd!demo");
     }
 
     private static void assertNoLeak(Res r) {

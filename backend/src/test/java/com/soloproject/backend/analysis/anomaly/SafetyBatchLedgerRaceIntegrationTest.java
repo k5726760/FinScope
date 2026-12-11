@@ -71,7 +71,7 @@ class SafetyBatchLedgerRaceIntegrationTest extends PipelineWireMockSupport {
     /** 가입·프로필·CSV 적재·분석까지 끝낸 뒤 시계를 30일 밀어 스냅샷을 28일 이상 지난 상태로 만든다 (안전 배치 후보) */
     private Setup analysedUserWithAgedSnapshot() {
         String email = "race-" + UUID.randomUUID() + "@example.com";
-        String token = signupAndLogin(email, PASSWORD);
+        String token = signupVerifiedAndLogin(email, PASSWORD);
         putProfile(token, null, 201);
         assertThat(upload(token, UUID.randomUUID().toString(), csvA()).status()).isEqualTo(202);
         assertThat(worker.drain()).isEqualTo(1);

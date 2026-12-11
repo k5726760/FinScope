@@ -27,6 +27,11 @@ public enum ErrorCode {
      * 403과 섞지 않는다(AGENTS §5).
      */
     FORBIDDEN(HttpStatus.FORBIDDEN, "이 기능을 사용할 권한이 없습니다."),
+    /**
+     * 이메일 미인증 사용자가 이메일 인증이 필요한 API(금융 API, {@code /api/v1/me/**} 기본 보호)를 호출 (PX X6, SPEC §6·§10.4).
+     * 역할 부족({@link #FORBIDDEN})·인증 실패(401)·소유권 위반(404)과 섞지 않는다. 문구는 2026-12-11 사용자 확정(U1).
+     */
+    EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "이메일 인증이 필요합니다. 이메일 인증을 완료한 후 다시 이용해 주세요."),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "리소스를 찾을 수 없습니다."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     /** 같은 사용자·같은 키·다른 요청 해시. 수동 등록과 CSV 업로드가 같은 문구를 쓴다 (2026-12-04 P6-7d 개선 F11) */

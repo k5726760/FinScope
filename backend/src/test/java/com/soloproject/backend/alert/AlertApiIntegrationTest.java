@@ -67,7 +67,7 @@ class AlertApiIntegrationTest extends HttpApiTest {
     }
 
     private Login login(String email) {
-        String token = signupAndLogin(email, "Password123!");
+        String token = signupVerifiedAndLogin(email, "Password123!");
         return new Login(token, jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email));
     }
 

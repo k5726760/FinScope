@@ -135,7 +135,7 @@ class ThreeRelayPipelineIntegrationTest extends PipelineWireMockSupport {
 
     private long newUserWithCsv(String tag) {
         String email = "relay3-" + tag + "-" + UUID.randomUUID() + "@example.com";
-        String token = signupAndLogin(email, PASSWORD);
+        String token = signupVerifiedAndLogin(email, PASSWORD);
         putProfile(token, null, 201);
         assertThat(upload(token, UUID.randomUUID().toString(), csvA()).status()).isEqualTo(202);
         return userId(email);
@@ -250,7 +250,7 @@ class ThreeRelayPipelineIntegrationTest extends PipelineWireMockSupport {
         List<Long> users = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             String email = "relay3-many-" + i + "-" + UUID.randomUUID() + "@example.com";
-            String token = signupAndLogin(email, PASSWORD);
+            String token = signupVerifiedAndLogin(email, PASSWORD);
             putProfile(token, null, 201);
             assertThat(upload(token, UUID.randomUUID().toString(), csvA()).status()).isEqualTo(202);
             assertThat(worker.drain()).isEqualTo(1);

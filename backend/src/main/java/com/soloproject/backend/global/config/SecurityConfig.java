@@ -15,8 +15,12 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import com.soloproject.backend.global.security.AuthenticatedUserConverter;
+import com.soloproject.backend.global.security.EmailVerifiedAuthorizationManager;
 import com.soloproject.backend.global.security.JsonSecurityErrorHandler;
 
 /**
@@ -27,6 +31,13 @@ import com.soloproject.backend.global.security.JsonSecurityErrorHandler;
  * <p>
  * PX X1 (SPEC §10.1): JWT 검증 뒤 {@link AuthenticatedUserConverter}가 요청당 users를 1회 읽어 ver·역할을 확인한다.
  * 관리자 API({@value #ADMIN_PATHS})는 현재 DB 역할이 ROLE_ADMIN이어야 하고 아니면 403이다. 관리자 API 자체는 X7에서 만든다.
+ * <p>
+ * PX X6 (SPEC §10.4, 2026-12-11 U2 확정): {@value #ME_PATHS} 아래는 <b>기본적으로</b> JWT 인증 + 이메일 인증 완료가 필요하다
+ * ({@link EmailVerifiedAuthorizationManager}, 미인증이면 403 EMAIL_NOT_VERIFIED). 이메일 인증 예외는 정확한 메서드·경로 3개
+ * ({@link #EMAIL_VERIFICATION_EXEMPT})뿐이고 이 3개도 JWT 인증은 필요하다. 규칙 순서는 공개 → 이메일 인증 예외(JWT만) → /me 기본 보호
+ * → 관리자 → 나머지 JWT다. 새 /me 하위 API는 자동으로 이메일 인증이 필요하며, 비금융 API를 그 아래에 둘 때는 예외 여부를 명시적으로
+ * 결정한다. 기본 보호라서 미인증 사용자가 없는 /me 하위 경로나 지원하지 않는 메서드를 부르면 404·405 대신 403을 받을 수 있다.
+ * 판정 순서는 401(JWT·사용자 조회) → (X9 점검 503 자리) → 403 → 404(서비스의 user_id 조건 조회)다.
  */
 @Configuration
 @EnableWebSecurity
@@ -53,6 +64,27 @@ public class SecurityConfig {
     /** PX X5 이메일 인증 확인 (인증 불필요, API §9.2) */
     public static final String EMAIL_VERIFICATION_CONFIRM_PATH = "/api/v1/auth/email-verification/confirm";
 
+    /** PX X6 이메일 인증이 기본으로 필요한 경로 (본인 데이터 API 전체, 금융 API 7개 그룹 포함) */
+    public static final String ME_PATHS = "/api/v1/me/**";
+    /** 내 정보 조회 (X6 이메일 인증 예외, JWT 필요) */
+    public static final String ME_PATH = "/api/v1/me";
+    /** 모든 기기 로그아웃 (X6 이메일 인증 예외, JWT 필요) */
+    public static final String LOGOUT_ALL_PATH = "/api/v1/me/logout-all";
+    /** 비밀번호 변경 (X6 이메일 인증 예외, JWT 필요) */
+    public static final String PASSWORD_CHANGE_PATH = "/api/v1/me/password";
+
+    /**
+     * PX X6 이메일 인증 예외: 정확한 메서드·경로 조합 3개만 (와일드카드·접두사 없음). JWT 인증은 그대로 필요하다.
+     * 예: {@code GET /api/v1/me/password}, {@code POST /api/v1/me}, {@code PUT /api/v1/me/password/x}는 예외가 아니다.
+     */
+    static final RequestMatcher EMAIL_VERIFICATION_EXEMPT = new OrRequestMatcher(
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, ME_PATH),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGOUT_ALL_PATH),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, PASSWORD_CHANGE_PATH));
+
+    /** PX X6 이메일 인증 기본 보호 범위 ({@value #ME_PATHS}, 모든 메서드) */
+    static final RequestMatcher EMAIL_VERIFICATION_REQUIRED = PathPatternRequestMatcher.withDefaults().matcher(ME_PATHS);
+
     /**
      * H2 콘솔을 인증 없이 열지 (2026-12-04 P6-7d 개선 F3). h2 프로필이 켜져 있고 콘솔 설정도 true일 때만 연다.
      * 다른 프로필에서 콘솔 설정만 true로 바꾸면 콘솔 경로는 일반 API처럼 인증이 필요하다(JWT가 없으면 401).
@@ -65,6 +97,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JsonSecurityErrorHandler errorHandler,
                                                    AuthenticatedUserConverter authenticatedUserConverter,
+                                                   EmailVerifiedAuthorizationManager emailVerified,
                                                    @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled,
                                                    Environment env)
             throws Exception {
@@ -92,6 +125,9 @@ public class SecurityConfig {
                     // 문서 화면·JSON만 연다. 문서에서 호출하는 업무 API는 아래 규칙대로 JWT가 필요하다.
                     auth.requestMatchers(API_DOC_PATHS).permitAll();
                 }
+                // PX X6: 이메일 인증 예외 3개(JWT만) → /me 기본 보호(JWT + 이메일 인증). 예외를 반드시 먼저 둔다
+                auth.requestMatchers(EMAIL_VERIFICATION_EXEMPT).authenticated();
+                auth.requestMatchers(EMAIL_VERIFICATION_REQUIRED).access(emailVerified);
                 auth.requestMatchers(ADMIN_PATHS).hasRole("ADMIN");   // 역할은 JWT가 아니라 요청마다 읽은 현재 DB 값 (X1)
                 auth.anyRequest().authenticated();
             })

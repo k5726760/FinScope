@@ -13,9 +13,12 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 
 import com.soloproject.backend.global.error.ErrorResponseFactory;
+import com.soloproject.backend.global.web.RequestIdFilter;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -89,5 +92,53 @@ class JsonSecurityErrorHandlerUnitTest {
             assertThat(body(response).get("code").asString()).isEqualTo("INTERNAL_ERROR");
             assertThat(raw).doesNotContain("SELECT", "users", "user@example.com", "DataAccess", "lookup");
         }
+    }
+
+    // ------------------------------------------------------------------ PX X6: 이메일 미인증 전용 거부
+
+    @Test
+    void x6EmailNotVerifiedDenialIs403EmailNotVerifiedInTheCommonFormat() throws Exception {
+        MockHttpServletRequest request = request();
+        request.setAttribute(RequestIdFilter.ATTRIBUTE, "trace-x1");   // RequestIdFilter가 넣는 실제 속성 이름
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.handle(request, response, new AuthorizationDeniedException("Access Denied", EmailNotVerifiedDecision.INSTANCE));
+
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(response.getContentType()).startsWith("application/json");
+        JsonNode body = body(response);
+        assertThat(body.get("code").asString()).isEqualTo("EMAIL_NOT_VERIFIED");
+        assertThat(body.get("message").asString()).isEqualTo("이메일 인증이 필요합니다. 이메일 인증을 완료한 후 다시 이용해 주세요.");
+        assertThat(body.get("traceId").asString()).isEqualTo("trace-x1");
+        assertThat(body.has("timestamp")).isTrue();
+        assertThat(body.has("errors")).isFalse();
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("code", "message", "timestamp", "traceId");
+    }
+
+    @Test
+    void x6OtherDenialsStay403Forbidden() throws Exception {
+        for (AccessDeniedException e : new AccessDeniedException[] {
+                new AccessDeniedException("denied"),
+                new AuthorizationDeniedException("Access Denied"),
+                new AuthorizationDeniedException("Access Denied", new AuthorizationDecision(false))}) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            handler.handle(request(), response, e);
+            assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(body(response).get("code").asString()).isEqualTo("FORBIDDEN");
+            assertThat(body(response).get("message").asString()).isEqualTo("이 기능을 사용할 권한이 없습니다.");
+        }
+    }
+
+    @Test
+    void x6AuthenticationFailuresStay401EvenOnEmailVerifiedPaths() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/me/transactions");
+        request.setAttribute(RequestIdFilter.ATTRIBUTE, "trace-x6");   // RequestIdFilter가 넣는 실제 속성 이름
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.commence(request, response, new InsufficientAuthenticationException("none"));
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(body(response).get("code").asString()).isEqualTo("UNAUTHORIZED");
+        assertThat(body(response).get("traceId").asString()).isEqualTo("trace-x6");
     }
 }

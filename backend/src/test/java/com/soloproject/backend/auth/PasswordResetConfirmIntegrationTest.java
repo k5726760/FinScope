@@ -398,7 +398,7 @@ class PasswordResetConfirmIntegrationTest extends HttpApiTest {
     @Test
     void financialDataAnalysisVersionsAndOutboxAreUnchanged() {
         String email = "x4-finance@example.com";
-        String jwt = signupAndLogin(email, OLD);
+        String jwt = signupVerifiedAndLogin(email, OLD);   // X6: 금융 API 사용 준비
         Res profile = putJson("/api/v1/me/financial-profile", json("currentBalance", 5_000_000, "balanceAsOf", "2019-10-01",
                 "payCycle", "MONTHLY", "payAmount", 3_000_000, "payday", 25), "Authorization", bearer(jwt));
         assertThat(profile.status()).isEqualTo(201);

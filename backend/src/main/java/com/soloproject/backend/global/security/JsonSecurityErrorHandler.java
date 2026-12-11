@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
@@ -24,6 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Security 필터 단계의 오류도 공통 형식으로 응답한다 (AGENTS §7, SPEC §10.1).
  * - 인증 없음·토큰 만료·위조·ver 없음·ver 불일치·사용자 없음: 401 UNAUTHORIZED
  * - 역할 부족(관리자 API를 ROLE_ADMIN이 아닌 사용자가 호출): 403 FORBIDDEN (PX X1, 이전에는 404였다)
+ * - 이메일 미인증 사용자가 이메일 인증이 필요한 API를 호출: 403 EMAIL_NOT_VERIFIED (PX X6). 인가 결과가
+ *   {@link EmailNotVerifiedDecision}인 거부만 이 코드이고, 그 밖의 모든 접근 거부는 기존 403 FORBIDDEN이다.
  * - 요청당 인증 조회 중 DB 오류: 500 INTERNAL_ERROR (fail-closed, 401·403으로 바꾸지 않는다)
  * 소유권 위반·없는 리소스의 404는 서비스의 user_id 조건 조회가 정하며 이 처리기와 무관하다(AGENTS §5).
  * <p>
@@ -63,7 +66,14 @@ public class JsonSecurityErrorHandler implements AuthenticationEntryPoint, Acces
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException e)
             throws IOException {
-        write(response, factory.create(ErrorCode.FORBIDDEN, request), ErrorCode.FORBIDDEN);
+        ErrorCode code = emailNotVerified(e) ? ErrorCode.EMAIL_NOT_VERIFIED : ErrorCode.FORBIDDEN;
+        write(response, factory.create(code, request), code);
+    }
+
+    /** 이메일 인증 전용 거부만 구분한다. 결과 타입으로만 판단하고 요청 경로·예외 메시지는 보지 않는다 */
+    static boolean emailNotVerified(AccessDeniedException e) {
+        return e instanceof AuthorizationDeniedException denied
+                && denied.getAuthorizationResult() instanceof EmailNotVerifiedDecision;
     }
 
     /** 응답에는 공통 형식과 traceId만 준다. 로그에는 원인 예외의 타입만 남긴다(메시지에 SQL·값이 있을 수 있음, AGENTS §5) */

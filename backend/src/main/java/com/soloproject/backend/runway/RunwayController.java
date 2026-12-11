@@ -38,6 +38,7 @@ public class RunwayController {
     @ApiResponse(responseCode = "409", description = "DATA_CHANGED: 계산 중 데이터(프로필 버전·기준일 포함)가 바뀜. 다시 조회한다")
     @ApiResponse(responseCode = "422", description = "PROFILE_REQUIRED / INSUFFICIENT_TRANSACTION_DATA / AMOUNT_OUT_OF_RANGE")
     @ApiResponse(responseCode = "503", description = "ANALYSIS_IN_PROGRESS: 거래 분석이 아직 처리 중(장애 아님, Retry-After 없음)")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/runway")
     public RunwayResponseView runway(@AuthenticationPrincipal Jwt jwt) {
         return service.runway(CurrentUser.id(jwt));
@@ -53,6 +54,7 @@ public class RunwayController {
     @ApiResponse(responseCode = "409", description = "DATA_CHANGED")
     @ApiResponse(responseCode = "422", description = "PROFILE_REQUIRED / INSUFFICIENT_TRANSACTION_DATA / AMOUNT_OUT_OF_RANGE")
     @ApiResponse(responseCode = "503", description = "ANALYSIS_IN_PROGRESS")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @PostMapping("/api/v1/me/runway/simulations")
     public RunwayResponseView simulate(@AuthenticationPrincipal Jwt jwt,
                                        @RequestBody(required = false) JsonNode body) {

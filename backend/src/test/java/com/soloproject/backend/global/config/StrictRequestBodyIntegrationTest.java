@@ -90,7 +90,7 @@ class StrictRequestBodyIntegrationTest extends HttpApiTest {
 
     @Test
     void profileRejectsUnknownFieldsWithoutSavingOrRecordingEvents() {
-        String token = signupAndLogin("f7-profile@example.com", PASSWORD);
+        String token = signupVerifiedAndLogin("f7-profile@example.com", PASSWORD);
         String ok = json("currentBalance", 5_000_000, "balanceAsOf", "2019-10-01", "payCycle", "MONTHLY",
                 "payAmount", 3_000_000, "payday", 25);
         assertUnsupported(putJson(PROFILE_PATH, plus(ok, "\"monthlyIncome\":3000000"), "Authorization", bearer(token)),
@@ -121,7 +121,7 @@ class StrictRequestBodyIntegrationTest extends HttpApiTest {
     @Test
     void manualTransactionRejectsUnknownFieldsWithoutSideEffects() {
         String email = "f7-tx@example.com";
-        String token = signupAndLogin(email, PASSWORD);
+        String token = signupVerifiedAndLogin(email, PASSWORD);
         String ok = json("transactedOn", "2019-09-28", "description", "전통시장 현금", "amount", 23_000, "txType", "EXPENSE",
                 "category", "Groceries", "accountName", "Cash");
         String key = UUID.randomUUID().toString();

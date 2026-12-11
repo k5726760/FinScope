@@ -266,7 +266,7 @@ class P6RealAnalyticsMeasurement extends PipelineScenarioSupport {
     // ================================================================== 데이터
 
     private String seedUser(String email, int n) {
-        String token = signupAndLogin(email, PASSWORD);
+        String token = signupVerifiedAndLogin(email, PASSWORD);
         long u = userId(email);
         jdbcTemplate.update("""
                 INSERT INTO financial_profiles (user_id, current_balance, balance_as_of, pay_cycle, pay_amount, payday,
@@ -517,7 +517,7 @@ class P6RealAnalyticsMeasurement extends PipelineScenarioSupport {
         rep("\n## D. real pipeline stage costs from CSV upload (ImportWorker + relay on the test thread)");
         for (int rows : new int[] {1_000, 10_000}) {
             String e = "csv" + rows + "@perf.test";
-            String token = signupAndLogin(e, PASSWORD);
+            String token = signupVerifiedAndLogin(e, PASSWORD);
             putProfile(token, null, 201);
             drain(relay);   // 프로필 FORECAST (관측 0일 → HTTP 없이 Skipped)
             Res up = upload(token, UUID.randomUUID().toString(), csv(rows, rows));

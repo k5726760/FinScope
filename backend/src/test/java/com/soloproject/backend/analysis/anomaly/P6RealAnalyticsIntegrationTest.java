@@ -380,7 +380,7 @@ class P6RealAnalyticsIntegrationTest extends PipelineScenarioSupport {
     // ================================================================== ② 금액 정밀도·안전 정수 (실제 Python)
 
     private long seedUser(String email) {
-        signupAndLogin(email, PASSWORD);
+        signupVerifiedAndLogin(email, PASSWORD);
         long u = userId(email);
         jdbcTemplate.update("""
                 INSERT INTO financial_profiles (user_id, current_balance, balance_as_of, pay_cycle, pay_amount, payday,

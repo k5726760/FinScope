@@ -193,7 +193,7 @@ class RelayApiConcurrencyIntegrationTest extends HttpApiTest {
 
     /** 기준일 2019-10-15, 수집 07~09, 거래 5건 (ForecastApiIntegrationTest.basicUser와 같은 규칙) */
     private Login basicUser(String email) {
-        String token = signupAndLogin(email, "Passw0rd!demo");
+        String token = signupVerifiedAndLogin(email, "Passw0rd!demo");
         long u = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
         seedForecastData(u);
         return new Login(u, token);

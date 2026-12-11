@@ -50,7 +50,7 @@ abstract class ImportTestSupport extends HttpApiTest {
     }
 
     protected String login(String email) {
-        return signupAndLogin(email, PASSWORD);
+        return signupVerifiedAndLogin(email, PASSWORD);
     }
 
     protected long userId(String email) {

@@ -20,7 +20,7 @@ class ProfileApiIntegrationTest extends HttpApiTest {
 
     @BeforeEach
     void login() {
-        token = signupAndLogin("owner@example.com", "Passw0rd!demo");
+        token = signupVerifiedAndLogin("owner@example.com", "Passw0rd!demo");
         userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = 'owner@example.com'", Long.class);
     }
 
@@ -212,7 +212,7 @@ class ProfileApiIntegrationTest extends HttpApiTest {
 
     @Test
     void profileBelongsOnlyToAuthenticatedUserAndBodyUserIdIsRejected() {
-        String other = signupAndLogin("other@example.com", "Passw0rd!demo");
+        String other = signupVerifiedAndLogin("other@example.com", "Passw0rd!demo");
         long otherId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = 'other@example.com'", Long.class);
 
         // 본문의 userId는 받지 않는다(API §1.1). 2026-12-04 P6-7d 개선 F7 전에는 무시하고 201, 이제는 알 수 없는 필드로 400이고 아무 프로필도 만들지 않는다

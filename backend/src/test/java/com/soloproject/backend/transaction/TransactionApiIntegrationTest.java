@@ -33,8 +33,8 @@ class TransactionApiIntegrationTest extends HttpApiTest {
 
     @BeforeEach
     void users() {
-        token = signupAndLogin("owner@example.com", "Passw0rd!demo");
-        otherToken = signupAndLogin("other@example.com", "Passw0rd!demo");
+        token = signupVerifiedAndLogin("owner@example.com", "Passw0rd!demo");
+        otherToken = signupVerifiedAndLogin("other@example.com", "Passw0rd!demo");
         userId = idOf("owner@example.com");
         otherId = idOf("other@example.com");
     }

@@ -138,6 +138,41 @@ public abstract class HttpApiTest extends PostgresIntegrationTest {
         return postJson("/api/v1/auth/login", signupJson(email, password)).json().get("accessToken").asString();
     }
 
+    /**
+     * PX X6: 금융 API를 쓰는 테스트용. 회원가입·로그인은 {@link #signupAndLogin}(하위 클래스의 재정의 포함)을 그대로 거치고,
+     * 그 뒤 TEST DB에서 그 사용자 한 명만 이메일 인증 완료로 표시한다({@link #markEmailVerified(String)}).
+     * <p>
+     * 운영 접근 제어는 그대로 동작한다: 다음 요청의 인증 조회가 바뀐 DB 값을 읽어 이메일 인증 검사를 통과할 뿐이다.
+     * 인증 메일·토큰 소비·인증 확인 API·{@code TOKEN_CONFIRM_IP} 카운터는 건드리지 않는다. 이메일 인증 흐름 자체를 검증하는
+     * 테스트는 이 도우미가 아니라 실제 인증 확인 API를 쓴다. 기본 {@link #signupAndLogin}은 미인증 사용자를 그대로 만든다.
+     */
+    protected String signupVerifiedAndLogin(String email, String password) {
+        String token = signupAndLogin(email, password);
+        markEmailVerified(email);
+        return token;
+    }
+
+    /**
+     * PX X6 테스트 전용: 정확히 그 이메일의 사용자 한 행만 이메일 인증 완료로 표시한다(이미 인증이면 기존 시각 유지).
+     * token_version·비밀번호·역할·계정 토큰은 바꾸지 않는다. 바뀐 행이 정확히 1이 아니면 실패한다(일괄 갱신 없음).
+     */
+    protected void markEmailVerified(String email) {
+        int updated = jdbcTemplate.update(
+                "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE email = ?", email);
+        if (updated != 1) {
+            throw new IllegalStateException("markEmailVerified expected exactly 1 row but updated " + updated);
+        }
+    }
+
+    /** {@link #markEmailVerified(String)}와 같고 사용자 ID로 한 행만 갱신한다 */
+    protected void markEmailVerified(long userId) {
+        int updated = jdbcTemplate.update(
+                "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = ?", userId);
+        if (updated != 1) {
+            throw new IllegalStateException("markEmailVerified expected exactly 1 row but updated " + updated);
+        }
+    }
+
     protected static String signupJson(String email, String password) {
         Map<String, String> body = new LinkedHashMap<>();
         body.put("email", email);

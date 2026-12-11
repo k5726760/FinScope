@@ -45,6 +45,7 @@ public class AlertController {
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: unreadOnly가 true/false가 아님, limit 범위 밖·형식 오류, 잘못된 cursor")
     @ApiResponse(responseCode = "401", description = "UNAUTHORIZED: 인증 없음 또는 토큰 오류")
     @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: 저장된 알림 데이터 오류 포함(내부 정보 없이 traceId만)")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/alerts")
     public AlertPage list(
             @AuthenticationPrincipal Jwt jwt,
@@ -63,6 +64,7 @@ public class AlertController {
     @ApiResponse(responseCode = "401", description = "UNAUTHORIZED: 인증 없음 또는 토큰 오류")
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없거나 다른 사용자의 알림 (구분하지 않는다)")
     @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR")
+    @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @PatchMapping("/api/v1/me/alerts/{alertId}/read")
     public ResponseEntity<Void> read(@AuthenticationPrincipal Jwt jwt, @PathVariable long alertId) {
         service.markRead(CurrentUser.id(jwt), alertId);

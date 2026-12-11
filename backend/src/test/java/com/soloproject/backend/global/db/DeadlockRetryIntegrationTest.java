@@ -53,7 +53,7 @@ class DeadlockRetryIntegrationTest extends HttpApiTest {
     @BeforeEach
     void setUp() {
         Mockito.reset(spy());
-        token = signupAndLogin("owner@example.com", "Passw0rd!demo");
+        token = signupVerifiedAndLogin("owner@example.com", "Passw0rd!demo");
         userId = jdbcTemplate.queryForObject("SELECT id FROM users", Long.class);
     }
 

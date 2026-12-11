@@ -40,7 +40,7 @@ class G4AmountInputBoundaryIntegrationTest extends HttpApiTest {
 
     @BeforeEach
     void login() {
-        token = signupAndLogin("g4@example.com", "Passw0rd!demo");
+        token = signupVerifiedAndLogin("g4@example.com", "Passw0rd!demo");
         userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = 'g4@example.com'", Long.class);
     }
 

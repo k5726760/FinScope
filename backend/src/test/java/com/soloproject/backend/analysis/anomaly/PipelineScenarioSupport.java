@@ -478,8 +478,8 @@ abstract class PipelineScenarioSupport extends HttpApiTest {
         OutboxRelay relay = relay(c);
         String emailA = "pipe-a-" + UUID.randomUUID() + "@example.com";
         String emailB = "pipe-b-" + UUID.randomUUID() + "@example.com";
-        String tokenA = signupAndLogin(emailA, PASSWORD);
-        String tokenB = signupAndLogin(emailB, PASSWORD);
+        String tokenA = signupVerifiedAndLogin(emailA, PASSWORD);
+        String tokenB = signupVerifiedAndLogin(emailB, PASSWORD);
         long a = userId(emailA);
         long b = userId(emailB);
 

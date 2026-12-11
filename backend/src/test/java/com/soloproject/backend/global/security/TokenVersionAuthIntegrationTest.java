@@ -36,7 +36,7 @@ import tools.jackson.databind.JsonNode;
  *   <li>401: 토큰 없음·위조·만료·ver 없음·ver 형식 오류·ver 불일치·삭제된 사용자(/me와 금융 API 모두)</li>
  *   <li>403: 일반 사용자의 관리자 경로({@code /api/v1/admin/**}) → FORBIDDEN. 404: 다른 사용자 리소스(기존)</li>
  *   <li>500: 인증 조회 DB 오류 → 공통 형식 INTERNAL_ERROR, 컨트롤러 미실행, 401·403 아님, 내부 정보 미노출</li>
- *   <li>요청당 인증 조회 1회, 현재 DB 역할 사용, /me의 role·emailVerified, 미인증 사용자의 금융 API 허용(X6 이전)</li>
+ *   <li>요청당 인증 조회 1회, 현재 DB 역할 사용, /me의 role·emailVerified, 미인증 사용자의 금융 API 차단(PX X6, 같은 JWT로 /me는 허용)</li>
  * </ul>
  * 관리자 API는 X7에서 만든다. 지금 관리자가 관리자 경로를 부르면 인가를 통과한 뒤 처리기가 없어 404다. 이 404는
  * "관리자 인가 통과"의 표시일 뿐 관리자 기능의 성공 응답이 아니다.
@@ -171,8 +171,8 @@ class TokenVersionAuthIntegrationTest extends HttpApiTest {
 
     @Test
     void ordinaryUserOnAdminPathIsForbiddenAndOwnershipStaysNotFound() {
-        String tokenA = signupAndLogin("a@example.com", PASSWORD);
-        String tokenB = signupAndLogin("b@example.com", PASSWORD);
+        String tokenA = signupVerifiedAndLogin("a@example.com", PASSWORD);   // X6: 금융 API 사용 준비
+        String tokenB = signupVerifiedAndLogin("b@example.com", PASSWORD);
         String txOfA = createTransaction(tokenA, "x1-owner-key-1");
 
         Res forbidden = get(ADMIN_PATH, "Authorization", bearer(tokenB), "X-Request-Id", "trace-x1-403");
@@ -213,8 +213,8 @@ class TokenVersionAuthIntegrationTest extends HttpApiTest {
      */
     @Test
     void simulatedRoleChangeWithVersionBumpInvalidatesOldTokensAndNewLoginReflectsTheRole() {
-        String userToken = signupAndLogin("demo@example.com", PASSWORD);
-        String otherToken = signupAndLogin("other@example.com", PASSWORD);
+        String userToken = signupVerifiedAndLogin("demo@example.com", PASSWORD);   // X6: 금융 API 사용 준비
+        String otherToken = signupVerifiedAndLogin("other@example.com", PASSWORD);
         String txOfOther = createTransaction(otherToken, "x1-other-key-1");
         long userId = idOf("demo@example.com");
 
@@ -280,7 +280,7 @@ class TokenVersionAuthIntegrationTest extends HttpApiTest {
         assertThat(get("/api/v1/me", "Authorization", bearer(token)).status()).isEqualTo(200);
     }
 
-    // ------------------------------------------------------------------ 조회 횟수·/me·X6 이전 계약
+    // ------------------------------------------------------------------ 조회 횟수·/me·X6 계약
 
     @Test
     void exactlyOneAuthenticationLookupPerRequest() {
@@ -322,13 +322,21 @@ class TokenVersionAuthIntegrationTest extends HttpApiTest {
     }
 
     @Test
-    void unverifiedUserCanStillUseFinancialApisBeforeX6() {
+    void unverifiedUserIsBlockedFromFinancialApisSinceX6ButKeepsMe() {
+        // X1에서 "X6 이전에는 미인증 사용자도 금융 API 허용"을 고정했던 자리. X6(2026-12-11 U1·U2)부터 계약이 403으로 바뀐다.
         String token = signupAndLogin("demo@example.com", PASSWORD);
         assertThat(jdbcTemplate.queryForObject("SELECT email_verified_at IS NULL FROM users", Boolean.class)).isTrue();
 
-        assertThat(get("/api/v1/me/transactions", "Authorization", bearer(token)).status()).isEqualTo(200);
-        createTransaction(token, "x1-unverified-key");
-        assertThat(get("/api/v1/me/alerts", "Authorization", bearer(token)).status()).isEqualTo(200);
+        for (Res res : new Res[] {get("/api/v1/me/transactions", "Authorization", bearer(token)),
+                postJson("/api/v1/me/transactions", json("transactedOn", "2019-09-28", "description", "현금",
+                        "amount", 1000, "txType", "EXPENSE", "category", "Groceries"),
+                        "Authorization", bearer(token), "Idempotency-Key", "x1-unverified-key"),
+                get("/api/v1/me/alerts", "Authorization", bearer(token))}) {
+            assertThat(res.status()).isEqualTo(403);
+            assertThat(res.json().get("code").asString()).isEqualTo("EMAIL_NOT_VERIFIED");
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM transactions", Integer.class)).isZero();
+        assertThat(get("/api/v1/me", "Authorization", bearer(token)).status()).isEqualTo(200);   // 같은 JWT, /me는 허용
     }
 
     @Test

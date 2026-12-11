@@ -105,7 +105,7 @@ class IncomeSimulationApiIntegrationTest extends HttpApiTest {
     }
 
     private Login login(String email) {
-        String token = signupAndLogin(email, "Passw0rd!demo");
+        String token = signupVerifiedAndLogin(email, "Passw0rd!demo");
         return new Login(jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email), token);
     }
 

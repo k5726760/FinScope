@@ -179,7 +179,7 @@ class UserLockConcurrencyIntegrationTest extends HttpApiTest {
      */
     @Test
     void keyShareUpgradeDeadlocksWithForUpdateButNotWithForNoKeyUpdate() throws Exception {
-        signupAndLogin("basis@example.com", PASSWORD);
+        signupVerifiedAndLogin("basis@example.com", PASSWORD);
         long userId = userId("basis@example.com");
         assertThat(upgradeRace(userId, "FOR UPDATE")).as("FOR UPDATE 승격").containsExactlyInAnyOrder("OK", "40P01");
         assertThat(upgradeRace(userId, "FOR NO KEY UPDATE")).as("FOR NO KEY UPDATE 승격").containsExactly("OK", "OK");
@@ -233,7 +233,7 @@ class UserLockConcurrencyIntegrationTest extends HttpApiTest {
 
     @Test
     void sameUserManualCreatesWithDifferentKeysNeverDeadlock() throws Exception {
-        String token = signupAndLogin("create@example.com", PASSWORD);
+        String token = signupVerifiedAndLogin("create@example.com", PASSWORD);
         long userId = userId("create@example.com");
         for (int round = 0; round < ROUNDS; round++) {
             int r = round;
@@ -255,7 +255,7 @@ class UserLockConcurrencyIntegrationTest extends HttpApiTest {
 
     @Test
     void sameKeyConcurrentCreatesStillReturnOneStoredResponse() throws Exception {
-        String token = signupAndLogin("samekey@example.com", PASSWORD);
+        String token = signupVerifiedAndLogin("samekey@example.com", PASSWORD);
         long userId = userId("samekey@example.com");
         String key = UUID.randomUUID().toString();
         List<Callable<Res>> tasks = new ArrayList<>();
@@ -278,7 +278,7 @@ class UserLockConcurrencyIntegrationTest extends HttpApiTest {
 
     @Test
     void profileUpdateAndManualCreatePatchDeleteOverlapWithoutDeadlock() throws Exception {
-        String token = signupAndLogin("mix@example.com", PASSWORD);
+        String token = signupVerifiedAndLogin("mix@example.com", PASSWORD);
         long userId = userId("mix@example.com");
         assertThat(putJson("/api/v1/me/financial-profile", profile(1_000_000), "Authorization", bearer(token)).status())
                 .isEqualTo(201);
@@ -325,7 +325,7 @@ class UserLockConcurrencyIntegrationTest extends HttpApiTest {
 
     @Test
     void csvLoadAndManualWritesOverlapWithoutDeadlock() throws Exception {
-        String token = signupAndLogin("csv@example.com", PASSWORD);
+        String token = signupVerifiedAndLogin("csv@example.com", PASSWORD);
         long userId = userId("csv@example.com");
         long editId = create(token, UUID.randomUUID().toString(), "수정 대상").json().get("transaction").get("id").asLong();
         for (int round = 0; round < 5; round++) {
@@ -363,8 +363,8 @@ class UserLockConcurrencyIntegrationTest extends HttpApiTest {
 
     @Test
     void optimisticLockAndOwnershipStillHoldUnderOverlap() throws Exception {
-        String owner = signupAndLogin("owner@example.com", PASSWORD);
-        String other = signupAndLogin("other@example.com", PASSWORD);
+        String owner = signupVerifiedAndLogin("owner@example.com", PASSWORD);
+        String other = signupVerifiedAndLogin("other@example.com", PASSWORD);
         long ownerId = userId("owner@example.com");
         long txId = create(owner, UUID.randomUUID().toString(), "원본").json().get("transaction").get("id").asLong();
         long v = version(owner, txId);

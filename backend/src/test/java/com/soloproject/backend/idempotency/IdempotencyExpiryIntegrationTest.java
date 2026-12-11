@@ -59,6 +59,7 @@ class IdempotencyExpiryIntegrationTest extends HttpApiTest {
         clock.set(t0);
         postJson("/api/v1/auth/signup", signupJson(EMAIL, PASSWORD));
         userId = jdbcTemplate.queryForObject("SELECT id FROM users", Long.class);
+        markEmailVerified(userId);   // X6: 금융 API(수동 거래) 사용 준비
     }
 
     /** 시각을 옮기면 기존 JWT(60분)도 만료되므로 그때마다 다시 로그인한다 */

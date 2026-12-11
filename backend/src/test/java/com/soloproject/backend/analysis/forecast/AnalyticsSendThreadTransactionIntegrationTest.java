@@ -94,7 +94,7 @@ class AnalyticsSendThreadTransactionIntegrationTest extends HttpApiTest {
 
     /** 기준일 2019-10-15, 수집 07~09, 고정비·변동비·이상·미분류 (ForecastApiIntegrationTest.basicUser와 같은 규칙) */
     private Login basicUser(String email) {
-        String token = signupAndLogin(email, "Passw0rd!demo");
+        String token = signupVerifiedAndLogin(email, "Passw0rd!demo");
         long u = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
         jdbcTemplate.update("""
                 INSERT INTO financial_profiles (user_id, current_balance, balance_as_of, pay_cycle, pay_amount, payday,

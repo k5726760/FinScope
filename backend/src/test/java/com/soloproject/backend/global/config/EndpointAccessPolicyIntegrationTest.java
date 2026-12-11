@@ -1,0 +1,194 @@
+package com.soloproject.backend.global.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.security.CodeSource;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+import com.soloproject.backend.support.HttpApiTest;
+
+/**
+ * 운영 엔드포인트 접근 정책 완전성 (PX X6, SPEC §10.4, API §1.2, 2026-12-11 U2 확정). DB 태그 통합 테스트(실제 Spring 컨텍스트).
+ * <p>
+ * {@link RequestMappingHandlerMapping}이 실제로 등록한 운영 컨트롤러의 (HTTP 메서드, 경로 패턴) 조합을 모두 열거해 아래 분류표와
+ * 1:1로 대조한다. 분류 없는 운영 엔드포인트가 새로 생기거나 분류표의 항목이 사라지면 실패한다.
+ * <ul>
+ *   <li>대상 판정(2026-12-11 보완, 이름 기준 제외 폐지): 핸들러 클래스가 실제로 로드된 위치로 나눈다. Gradle main 출력
+ *       ({@code build/classes/java/main/})이면 운영 핸들러로 전부 대상이다(이름에 {@code Test}가 들어도 제외하지 않는다).
+ *       test 출력({@code build/classes/java/test/})이면 테스트 전용 핸들러, jar에서 로드되고 패키지가 {@code org.springframework.}·
+ *       {@code org.springdoc.}이면 프레임워크 핸들러(Spring Boot 오류 처리기·springdoc)로 제외하고 목록을 출력·단언한다.
+ *       로드 위치를 알 수 없거나 위 셋 중 어디에도 맞지 않으면 조용히 제외하지 않고 실패한다.</li>
+ *   <li>분류: PUBLIC(permitAll), JWT(JWT만, /me 예외 3개), JWT_SPECIAL(기존 특수: /api/v1/auth 아래이지만 JWT 필요한 인증 재요청),
+ *       EMAIL_VERIFIED(JWT + 이메일 인증, 금융 API 17개), ADMIN(관리자, X7 전이라 현재 0개).</li>
+ *   <li>확인: ① 열거 결과 = 분류표 ② 이메일 분류는 SecurityConfig의 실제 matcher로 판정(예외 3개·/me/** 기본 보호)
+ *       ③ 토큰 없이 실제 HTTP로 호출해 PUBLIC은 401이 아니고 나머지는 401(부작용 없는 거부)</li>
+ * </ul>
+ */
+class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
+
+    enum Access { PUBLIC, JWT, JWT_SPECIAL, EMAIL_VERIFIED, ADMIN }
+
+    /** "메서드 경로패턴" → 분류. 새 운영 엔드포인트는 여기에 명시적으로 분류해야 한다(미래의 비금융 /me API는 별도 결정, U2) */
+    private static final Map<String, Access> POLICY = new TreeMap<>(Map.ofEntries(
+            Map.entry("POST /api/v1/auth/signup", Access.PUBLIC),
+            Map.entry("POST /api/v1/auth/login", Access.PUBLIC),
+            Map.entry("POST /api/v1/auth/password-reset/request", Access.PUBLIC),
+            Map.entry("POST /api/v1/auth/password-reset/confirm", Access.PUBLIC),
+            Map.entry("POST /api/v1/auth/email-verification/confirm", Access.PUBLIC),
+            Map.entry("GET /api/health", Access.PUBLIC),
+            Map.entry("GET /api/v1/categories", Access.PUBLIC),
+            Map.entry("GET /api/v1/me", Access.JWT),
+            Map.entry("POST /api/v1/me/logout-all", Access.JWT),
+            Map.entry("PUT /api/v1/me/password", Access.JWT),
+            Map.entry("POST /api/v1/auth/email-verification/request", Access.JWT_SPECIAL),
+            Map.entry("GET /api/v1/me/financial-profile", Access.EMAIL_VERIFIED),
+            Map.entry("PUT /api/v1/me/financial-profile", Access.EMAIL_VERIFIED),
+            Map.entry("POST /api/v1/me/transactions", Access.EMAIL_VERIFIED),
+            Map.entry("GET /api/v1/me/transactions", Access.EMAIL_VERIFIED),
+            Map.entry("GET /api/v1/me/transactions/{transactionId}", Access.EMAIL_VERIFIED),
+            Map.entry("PATCH /api/v1/me/transactions/{transactionId}", Access.EMAIL_VERIFIED),
+            Map.entry("DELETE /api/v1/me/transactions/{transactionId}", Access.EMAIL_VERIFIED),
+            Map.entry("PATCH /api/v1/me/transactions/{transactionId}/expense-type", Access.EMAIL_VERIFIED),
+            Map.entry("POST /api/v1/me/imports", Access.EMAIL_VERIFIED),
+            Map.entry("GET /api/v1/me/imports", Access.EMAIL_VERIFIED),
+            Map.entry("GET /api/v1/me/imports/{importId}", Access.EMAIL_VERIFIED),
+            Map.entry("GET /api/v1/me/forecast", Access.EMAIL_VERIFIED),
+            Map.entry("GET /api/v1/me/runway", Access.EMAIL_VERIFIED),
+            Map.entry("POST /api/v1/me/runway/simulations", Access.EMAIL_VERIFIED),
+            Map.entry("POST /api/v1/me/income-simulations", Access.EMAIL_VERIFIED),
+            Map.entry("GET /api/v1/me/alerts", Access.EMAIL_VERIFIED),
+            Map.entry("PATCH /api/v1/me/alerts/{alertId}/read", Access.EMAIL_VERIFIED)));
+
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    private RequestMappingHandlerMapping handlerMapping;
+
+    enum Origin { PRODUCTION, TEST_SOURCE, FRAMEWORK }
+
+    /**
+     * 핸들러 클래스의 실제 로드 위치로 출처를 판정한다. 판정할 수 없으면 예외(조용한 제외 없음).
+     * {@link HandlerMethod#getBeanType()}은 프록시가 아닌 사용자 클래스를 돌려준다.
+     */
+    static Origin origin(Class<?> type) {
+        CodeSource source = type.getProtectionDomain() == null ? null : type.getProtectionDomain().getCodeSource();
+        if (source == null || source.getLocation() == null) {
+            throw new AssertionError("핸들러 로드 위치를 판정할 수 없다: " + type.getName());
+        }
+        String location = source.getLocation().toString().replace('\\', '/');
+        String name = type.getName();
+        if (location.endsWith("/build/classes/java/main/")) {
+            return Origin.PRODUCTION;
+        }
+        if (location.endsWith("/build/classes/java/test/")) {
+            return Origin.TEST_SOURCE;
+        }
+        if (location.endsWith(".jar") && (name.startsWith("org.springframework.") || name.startsWith("org.springdoc."))) {
+            return Origin.FRAMEWORK;
+        }
+        throw new AssertionError("운영·테스트·프레임워크 어디에도 속하지 않는 핸들러: " + name + " (" + location + ")");
+    }
+
+    /** 제외된(운영이 아닌) 핸들러 클래스 → 출처. 실행 기록에 남기고 단언한다 */
+    private TreeMap<String, Origin> excludedHandlers() {
+        TreeMap<String, Origin> excluded = new TreeMap<>();
+        for (HandlerMethod handler : handlerMapping.getHandlerMethods().values()) {
+            Origin o = origin(handler.getBeanType());
+            if (o != Origin.PRODUCTION) {
+                excluded.put(handler.getBeanType().getName(), o);
+            }
+        }
+        return excluded;
+    }
+
+    /** 실제 등록된 운영 엔드포인트 "메서드 경로패턴" 전체 */
+    private TreeSet<String> registeredEndpoints() {
+        TreeSet<String> endpoints = new TreeSet<>();
+        for (Map.Entry<RequestMappingInfo, HandlerMethod> e : handlerMapping.getHandlerMethods().entrySet()) {
+            if (origin(e.getValue().getBeanType()) != Origin.PRODUCTION) {
+                continue;
+            }
+            RequestMappingInfo info = e.getKey();
+            assertThat(info.getMethodsCondition().getMethods()).as("HTTP 메서드가 없는 운영 매핑: " + info).isNotEmpty();
+            for (String pattern : info.getPatternValues()) {
+                for (RequestMethod method : info.getMethodsCondition().getMethods()) {
+                    endpoints.add(method.name() + " " + pattern);
+                }
+            }
+        }
+        return endpoints;
+    }
+
+    private static String concrete(String pattern) {
+        return pattern.replaceAll("\\{[^}]+}", "1");
+    }
+
+    @Test
+    void everyRegisteredProductionEndpointHasExactlyOneAccessClassification() {
+        TreeSet<String> registered = registeredEndpoints();
+
+        assertThat(registered).as("분류표에 없는 운영 엔드포인트가 있거나 분류표 항목이 사라졌다").isEqualTo(new TreeSet<>(POLICY.keySet()));
+        assertThat(POLICY.values().stream().filter(a -> a == Access.EMAIL_VERIFIED).count()).isEqualTo(17);
+        assertThat(POLICY.values().stream().filter(a -> a == Access.JWT).count()).isEqualTo(3);
+        assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isZero();   // 관리자 API는 X7
+
+        // 제외 목록: 운영 패키지의 클래스는 test 출력에서 로드된 테스트 전용 핸들러일 때만 제외될 수 있다
+        TreeMap<String, Origin> excluded = excludedHandlers();
+        System.out.println("[x6-endpoint-policy] registered production endpoints=" + registered.size() + " excluded handlers=" + excluded);
+        excluded.forEach((name, o) -> {
+            if (name.startsWith("com.soloproject.")) {
+                assertThat(o).as("운영 패키지인데 제외된 핸들러: " + name).isEqualTo(Origin.TEST_SOURCE);
+            } else {
+                assertThat(o).as(name).isEqualTo(Origin.FRAMEWORK);
+            }
+        });
+    }
+
+    @Test
+    void emailVerificationClassificationMatchesTheRealSecurityMatchers() {
+        POLICY.forEach((endpoint, access) -> {
+            String[] mp = endpoint.split(" ", 2);
+            MockHttpServletRequest request = new MockHttpServletRequest(mp[0], concrete(mp[1]));
+            boolean exempt = SecurityConfig.EMAIL_VERIFICATION_EXEMPT.matches(request);
+            boolean required = SecurityConfig.EMAIL_VERIFICATION_REQUIRED.matches(request);
+            switch (access) {
+                case EMAIL_VERIFIED -> assertThat(required && !exempt).as(endpoint).isTrue();
+                case JWT -> assertThat(exempt).as(endpoint).isTrue();
+                case PUBLIC, JWT_SPECIAL, ADMIN -> assertThat(required || exempt).as(endpoint).isFalse();
+            }
+        });
+    }
+
+    @Test
+    void anonymousCallsAreRejectedWith401ExceptOnPublicEndpoints() {
+        POLICY.forEach((endpoint, access) -> {
+            String[] mp = endpoint.split(" ", 2);
+            String path = concrete(mp[1]);
+            if (access == Access.PUBLIC) {
+                return;   // 공개 API는 본문 검증·처리가 실행되므로 여기서는 부르지 않는다(각 API 통합 테스트가 담당)
+            }
+            Res r = switch (mp[0]) {
+                case "GET" -> get(path);
+                case "POST" -> postJson(path, "{}");
+                case "PUT" -> putJson(path, "{}");
+                case "PATCH" -> patchJson(path, "{}");
+                case "DELETE" -> delete(path);
+                default -> throw new IllegalStateException(endpoint);
+            };
+            assertThat(r.status()).as(endpoint).isEqualTo(401);
+            assertThat(r.json().get("code").asString()).as(endpoint).isEqualTo("UNAUTHORIZED");
+        });
+        assertThat(get("/api/health").status()).isEqualTo(200);
+        assertThat(get("/api/v1/categories").status()).isEqualTo(200);
+    }
+}
