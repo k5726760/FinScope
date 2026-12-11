@@ -58,10 +58,12 @@ class AuthServiceTokenVersionUnitTest {
     private final UserRepository users = mock(UserRepository.class);
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
     private final AccountLockTimeout lockTimeout = mock(AccountLockTimeout.class);
+    /** PX X5: AuthService의 필수 의존성(회원가입 최초 인증 토큰 발급). 이 클래스의 로그인·모든 기기 로그아웃은 쓰지 않는다 */
+    private final EmailVerificationWriter emailVerification = mock(EmailVerificationWriter.class);
 
     private AuthService service() {
         when(encoder.encode(anyString())).thenReturn("$2a$10$dummy");
-        return new AuthService(users, encoder, tokens, lockTimeout);
+        return new AuthService(users, encoder, tokens, lockTimeout, emailVerification);
     }
 
     private static User user(long id, String hash, long tokenVersion) {

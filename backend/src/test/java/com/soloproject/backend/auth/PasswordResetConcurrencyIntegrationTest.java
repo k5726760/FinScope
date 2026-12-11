@@ -102,6 +102,17 @@ class PasswordResetConcurrencyIntegrationTest extends HttpApiTest {
 
     // ------------------------------------------------------------------ 도우미
 
+    /**
+     * 기반 도우미 + X5 회원가입 인증 메일 격리: X5부터 회원가입은 이메일 인증 메일 1통을 보낸다. 그 메일이 도착할 때까지 기다려 확인하고 캡처를
+     * 비우므로, 이 클래스의 메일 건수 검증은 재설정 관련 메일만 센다({@link EmailVerificationSignupIntegrationTest#awaitSignupMailThenClear}).
+     */
+    @Override
+    protected String signupAndLogin(String email, String password) {
+        String jwt = super.signupAndLogin(email, password);
+        EmailVerificationSignupIntegrationTest.awaitSignupMailThenClear(capturedMail, email);
+        return jwt;
+    }
+
     private long userId() {
         return jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, EMAIL);
     }

@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -393,12 +392,18 @@ class PasswordResetSmtpVerification extends HttpApiTest {
         String email = "x4-smtp-" + UUID.randomUUID().toString().substring(0, 8) + "@example.test";
         String oldJwt = signupAndLogin(email, OLD);
 
+        // X5: 회원가입은 커밋 후 이메일 인증 메일 1통을 보낸다(같은 실제 SMTP 경로). 재설정 흐름 전에 그 1통이 도착했는지 확인한다
+        assertThat(SmtpServerHolder.waitForIncoming(RECEIVE_TIMEOUT_MS, 1)).as("signup verification mail received over SMTP").isTrue();
+        MimeMessage verification = only(email, EmailVerificationMails.SUBJECT);
+        assertThat(from(verification)).isEqualTo(TEST_MAIL_FROM);
+        assertPlainUtf8(verification);
+
         // 4. 재설정 요청 → 202
         Res accepted = postJson("/api/v1/auth/password-reset/request", json("email", email));
         assertThat(accepted.status()).isEqualTo(202);
 
         // 5·6·7. 실제 SMTP 수신, 받는 사람·보낸 사람·FinScope 제목, text/plain UTF-8
-        assertThat(SmtpServerHolder.waitForIncoming(RECEIVE_TIMEOUT_MS, 1)).as("reset mail received over SMTP").isTrue();
+        assertThat(SmtpServerHolder.waitForIncoming(RECEIVE_TIMEOUT_MS, 2)).as("reset mail received over SMTP").isTrue();
         MimeMessage reset = only(email, PasswordResetMails.RESET_SUBJECT);
         assertThat(from(reset)).isEqualTo(TEST_MAIL_FROM);
         assertPlainUtf8(reset);
@@ -419,7 +424,7 @@ class PasswordResetSmtpVerification extends HttpApiTest {
         assertThat(confirmed.status()).isEqualTo(204);
 
         // 13·14·15. 성공 안내 실제 SMTP 수신, FinScope 문구, 비밀번호·토큰·링크 없음
-        assertThat(SmtpServerHolder.waitForIncoming(RECEIVE_TIMEOUT_MS, 2)).as("success notice received over SMTP").isTrue();
+        assertThat(SmtpServerHolder.waitForIncoming(RECEIVE_TIMEOUT_MS, 3)).as("success notice received over SMTP").isTrue();
         MimeMessage notice = only(email, PasswordResetMails.SUCCESS_SUBJECT);
         assertThat(from(notice)).isEqualTo(TEST_MAIL_FROM);
         assertPlainUtf8(notice);
@@ -442,15 +447,18 @@ class PasswordResetSmtpVerification extends HttpApiTest {
         assertThat(postJson("/api/v1/auth/login", signupJson(email, OLD)).status()).isEqualTo(401);
         assertThat(postJson("/api/v1/auth/login", signupJson(email, NEW)).status()).isEqualTo(200);
 
-        // 3·정확히 두 통: 메일 작업자가 모두 끝난 뒤(관찰 범위는 이 테스트 끝까지) 받은 메일은 이 두 통뿐, 캡처 구현은 비어 있음
+        // 3·정확히 세 통 (X5: 회원가입 인증 안내 + 재설정 안내 + 재설정 성공 안내): 메일 작업자가 모두 끝난 뒤(관찰 범위는 이 테스트 끝까지)
+        // 받은 메일은 이 세 통뿐이고 목적별로 각 1통이다. 캡처 구현은 비어 있음
         assertThat(awaitDispatcherIdle()).as("account mail worker idle").isTrue();
         MimeMessage[] all = SmtpServerHolder.received();
-        assertThat(all.length).as("messages received over SMTP").isEqualTo(2);
-        Set<String> subjects = new java.util.TreeSet<>();
+        assertThat(all.length).as("messages received over SMTP").isEqualTo(3);
+        List<String> subjects = new ArrayList<>();
         for (MimeMessage m : all) {
             subjects.add(m.getSubject());
+            assertThat(recipients(m)).as("recipient").isEqualTo(List.of(email));
         }
-        assertThat(subjects).containsExactlyInAnyOrder(PasswordResetMails.RESET_SUBJECT, PasswordResetMails.SUCCESS_SUBJECT);
+        assertThat(subjects).containsExactlyInAnyOrder(EmailVerificationMails.SUBJECT, PasswordResetMails.RESET_SUBJECT,
+                PasswordResetMails.SUCCESS_SUBJECT);
         assertThat(capturedMail.sent().isEmpty()).as("capture sender unused").isTrue();
         // 20. 메일함 정리·서버 종료·소켓·스레드 해제는 ApprovalGate.afterAll에서 확인한다
     }

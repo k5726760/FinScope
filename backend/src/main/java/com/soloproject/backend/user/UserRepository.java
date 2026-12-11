@@ -97,6 +97,16 @@ public interface UserRepository extends JpaRepository<User, Long> {
     int resetPassword(@Param("id") long id, @Param("newHash") String newHash, @Param("now") Instant now);
 
     /** 재설정 성공 안내 메일의 수신 주소 (PX X4). users 잠금 뒤 같은 트랜잭션에서 읽는다. 값은 로그에 남기지 않는다 */
+    /**
+     * 이메일 인증 확인 (PX X5, SPEC §10.4 R12): users 잠금과 인증 토큰 소비 뒤, 인증 시각이 NULL일 때만 {@code :now}로 채운다. 이미 인증된
+     * 사용자(재설정 R13 등)의 기존 시각은 덮어쓰지 않는다. {@code token_version}·비밀번호·분석 버전·Outbox와 무관하다(SPEC §10.1).
+     *
+     * @return 갱신한 행 수 (호출자는 정확히 1인지 확인한다. 이미 인증돼 값이 그대로여도 1이다)
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = "UPDATE users SET email_verified_at = COALESCE(email_verified_at, :now) WHERE id = :id")
+    int markEmailVerified(@Param("id") long id, @Param("now") Instant now);
+
     @Query(nativeQuery = true, value = "SELECT email FROM users WHERE id = :id")
     Optional<String> findEmail(@Param("id") long id);
 

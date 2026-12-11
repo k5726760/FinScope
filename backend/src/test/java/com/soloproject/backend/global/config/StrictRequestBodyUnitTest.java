@@ -27,6 +27,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
 import com.soloproject.backend.auth.dto.PasswordChangeRequest;
+import com.soloproject.backend.auth.dto.EmailVerificationConfirmRequest;
 import com.soloproject.backend.auth.dto.PasswordResetConfirmRequest;
 import com.soloproject.backend.auth.dto.PasswordResetRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
@@ -62,6 +63,7 @@ class StrictRequestBodyUnitTest {
     private static final String PASSWORD_CHANGE = "{\"currentPassword\":\"Passw0rd!demo\",\"newPassword\":\"N3w-Passw0rd!\"}";
     private static final String PASSWORD_RESET_REQUEST = "{\"email\":\"x4@example.com\"}";
     private static final String PASSWORD_RESET_CONFIRM = "{\"token\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"newPassword\":\"N3w-Passw0rd!\"}";
+    private static final String EMAIL_VERIFICATION_CONFIRM = "{\"token\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}";
 
     /** 알 수 없는 필드를 무시하는 기존(Boot와 같은) 동작의 변환기 */
     private static JacksonJsonHttpMessageConverter lenientConverter() {
@@ -122,15 +124,16 @@ class StrictRequestBodyUnitTest {
     private static final Map<Class<?>, String> VALID = Map.of(SignupRequest.class, SIGNUP, LoginRequest.class, LOGIN,
             ProfileRequest.class, PROFILE, CreateTransactionRequest.class, TX, ExpenseTypeRequest.class, EXPENSE_TYPE,
             PasswordChangeRequest.class, PASSWORD_CHANGE, PasswordResetRequest.class, PASSWORD_RESET_REQUEST,
-            PasswordResetConfirmRequest.class, PASSWORD_RESET_CONFIRM);
+            PasswordResetConfirmRequest.class, PASSWORD_RESET_CONFIRM, EmailVerificationConfirmRequest.class, EMAIL_VERIFICATION_CONFIRM);
 
     // ------------------------------------------------------------------ 등록 범위
 
+    /** 메서드 이름은 기존 결과와 비교하려고 그대로 둔다. PX X5(2026-12-11)부터 승인된 엄격 본문은 9종이다(이메일 인증 확인 추가) */
     @Test
     void exactlyTheEightApprovedTypesAreStrict() {
         assertThat(WebConfig.STRICT_BODY_TYPES).containsExactlyInAnyOrder(SignupRequest.class, LoginRequest.class,
                 ProfileRequest.class, CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class,
-                PasswordResetRequest.class, PasswordResetConfirmRequest.class);
+                PasswordResetRequest.class, PasswordResetConfirmRequest.class, EmailVerificationConfirmRequest.class);
         JacksonJsonHttpMessageConverter c = strictConverter();
         for (Class<?> t : WebConfig.STRICT_BODY_TYPES) {
             assertThat(c.getMappersForType(t)).as(t.getSimpleName()).containsKeys(MediaType.APPLICATION_JSON);
@@ -249,6 +252,11 @@ class StrictRequestBodyUnitTest {
         for (String extra : new String[] {"userId", "currentPassword", "email"}) {
             assertUnsupportedField(readFails(PasswordResetConfirmRequest.class, plus(PASSWORD_RESET_CONFIRM, "\"" + extra + "\":1")),
                     extra);
+        }
+        // PX X5: 이메일 인증 확인도 사용자 ID·이메일·비밀번호 등 정의되지 않은 필드를 받지 않는다(대상은 토큰으로만)
+        for (String extra : new String[] {"userId", "email", "newPassword"}) {
+            assertUnsupportedField(readFails(EmailVerificationConfirmRequest.class,
+                    plus(EMAIL_VERIFICATION_CONFIRM, "\"" + extra + "\":1")), extra);
         }
         // 읽기 전용·응답 전용 필드도 요청에서는 알 수 없는 필드다
         assertUnsupportedField(readFails(CreateTransactionRequest.class, plus(TX, "\"source\":\"CSV\"")), "source");

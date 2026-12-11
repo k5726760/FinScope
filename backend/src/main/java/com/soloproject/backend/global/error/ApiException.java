@@ -37,10 +37,21 @@ public final class ApiException extends RuntimeException {
      * 기존 503 ANALYSIS_IN_PROGRESS에는 주지 않는다.
      */
     public static ApiException withRetryAfter(ErrorCode errorCode, long retryAfterSeconds) {
+        return withRetryAfter(errorCode, errorCode.defaultMessage(), retryAfterSeconds);
+    }
+
+    /**
+     * 사용자 안내 문구와 {@code Retry-After}를 함께 주는 오류 (PX X5, 2026-12-11 승인 A안). 코드·HTTP 상태·헤더 처리는 위와 같고 문구만 다르다.
+     * 지금은 이메일 인증 메일 재요청의 사용자별 발급 한도(429)만 쓴다. 공통 요청 제한·X4 오류는 기본 문구 그대로다.
+     */
+    public static ApiException withRetryAfter(ErrorCode errorCode, String message, long retryAfterSeconds) {
         if (retryAfterSeconds < 0) {
             throw new IllegalArgumentException("retryAfterSeconds must not be negative");
         }
-        return new ApiException(errorCode, errorCode.defaultMessage(), null, retryAfterSeconds);
+        if (message == null || message.isBlank()) {
+            throw new IllegalArgumentException("message must not be blank");
+        }
+        return new ApiException(errorCode, message, null, retryAfterSeconds);
     }
 
     /**

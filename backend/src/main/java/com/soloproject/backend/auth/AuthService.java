@@ -24,27 +24,41 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService tokens;
     private final AccountLockTimeout lockTimeout;
+    /** PX X5: 회원가입 최초 이메일 인증 토큰 발급·커밋 후 메일 등록 (같은 회원가입 트랜잭션) */
+    private final EmailVerificationWriter emailVerification;
     /** 없는 이메일로 로그인할 때도 BCrypt 비교를 한 번 해서 응답 시간으로 가입 여부가 드러나지 않게 한다. */
     private final String dummyHash;
 
     public AuthService(UserRepository users, PasswordEncoder passwordEncoder, JwtTokenService tokens,
-                       AccountLockTimeout lockTimeout) {
+                       AccountLockTimeout lockTimeout, EmailVerificationWriter emailVerification) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.tokens = tokens;
         this.lockTimeout = lockTimeout;
+        this.emailVerification = emailVerification;
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    /** 이미 있는 이메일(대소문자 무시)이면 409 EMAIL_ALREADY_EXISTS */
+    /**
+     * 회원가입 중복 이메일 안내 (2026-12-11 사용자 확정). 코드·상태는 기존 {@code 409 EMAIL_ALREADY_EXISTS} 그대로이고 이 응답의 문구만 정한다.
+     * {@code EMAIL_ALREADY_EXISTS}는 회원가입에서만 쓴다.
+     */
+    public static final String DUPLICATE_EMAIL_MESSAGE = "이미 등록된 이메일입니다. 다른 이메일을 입력해 주세요.";
+
+    /**
+     * 이미 있는 이메일(대소문자 무시)이면 409 EMAIL_ALREADY_EXISTS. PX X5(SPEC §10.4 R12): 같은 트랜잭션에서 새 사용자 행을 잠그고 최초
+     * 이메일 인증 토큰을 발급하며, 인증 메일은 커밋 후에만 큐에 넣는다. 토큰 발급 등 DB 오류는 가입 전체 롤백(공통 500, 메일 없음)이고
+     * 409로 바꾸지 않는다(409는 INSERT 0건일 때만). 커밋 후 메일 큐 등록·SMTP 실패는 가입 결과(201)를 바꾸지 않는다. 응답은 기존 그대로다.
+     */
     @Transactional
     public UserResponse signup(SignupRequest request) {
         String hash = passwordEncoder.encode(request.password());
         if (users.insertIfEmailAvailable(request.email(), hash) == 0) {
-            throw new ApiException(ErrorCode.EMAIL_ALREADY_EXISTS);
+            throw new ApiException(ErrorCode.EMAIL_ALREADY_EXISTS, DUPLICATE_EMAIL_MESSAGE);
         }
         User user = users.findByEmailIgnoringCase(request.email())
                 .orElseThrow(() -> new IllegalStateException("inserted user not found"));
+        emailVerification.issueAtSignup(user.getId(), user.getEmail());
         return UserResponse.from(user);
     }
 

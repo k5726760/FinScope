@@ -74,19 +74,33 @@ class PasswordResetRequestIntegrationTest extends HttpApiTest {
         return postJson(PATH, json("email", email), headers);
     }
 
+    /**
+     * X5부터 회원가입은 이메일 인증 토큰 1건과 인증 메일 1통을 만든다. 그 메일이 도착할 때까지 기다려 확인한 뒤 캡처를 비우므로, 아래 메일 건수
+     * 검증은 재설정 메일만 센다(X5 비동기 메일 격리, {@link EmailVerificationSignupIntegrationTest#awaitSignupMailThenClear}).
+     */
     private long signup(String email) {
         assertThat(postJson("/api/v1/auth/signup", signupJson(email, PASSWORD)).status()).isEqualTo(201);
+        EmailVerificationSignupIntegrationTest.awaitSignupMailThenClear(capturedMail, email);
         return jdbcTemplate.queryForObject("SELECT id FROM users WHERE lower(email) = lower(?)", Long.class, email);
     }
 
+    /** 재설정 토큰 수 (X5: 회원가입의 이메일 인증 토큰은 {@link #verificationTokens}로 따로 확인한다) */
     private int tokenCount() {
-        return jdbcTemplate.queryForObject("SELECT count(*) FROM account_tokens", Integer.class);
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM account_tokens WHERE purpose = 'PASSWORD_RESET'", Integer.class);
     }
 
+    /** 사용자의 재설정 토큰 (X5: 목적을 명시한다) */
     private List<Map<String, Object>> tokens(long userId) {
         return jdbcTemplate.queryForList("""
                 SELECT id, purpose, token_hash, created_at, expires_at, used_at, revoked_at
-                FROM account_tokens WHERE user_id = ? ORDER BY id
+                FROM account_tokens WHERE user_id = ? AND purpose = 'PASSWORD_RESET' ORDER BY id
+                """, userId);
+    }
+
+    /** 사용자의 이메일 인증 토큰 (X5: 회원가입 때 1건. 재설정 요청은 이 토큰을 바꾸지 않는다) */
+    private List<Map<String, Object>> verificationTokens(long userId) {
+        return jdbcTemplate.queryForList("""
+                SELECT id, used_at, revoked_at FROM account_tokens WHERE user_id = ? AND purpose = 'EMAIL_VERIFICATION' ORDER BY id
                 """, userId);
     }
 
@@ -150,6 +164,12 @@ class PasswordResetRequestIntegrationTest extends HttpApiTest {
         assertThat(tokens(existing)).hasSize(1);
         assertThat(tokens(limited)).isEqualTo(limitedBefore);                // 한도 초과: 발급·폐기 없음
         assertThat(tokenCount()).isEqualTo(4);
+        for (long id : List.of(existing, limited)) {                        // 재설정 요청은 이메일 인증 토큰을 바꾸지 않는다 (X5)
+            assertThat(verificationTokens(id)).singleElement().satisfies(t -> {
+                assertThat(t.get("used_at")).isNull();
+                assertThat(t.get("revoked_at")).isNull();
+            });
+        }
     }
 
     @Test
@@ -230,8 +250,14 @@ class PasswordResetRequestIntegrationTest extends HttpApiTest {
         assertThat(rows.get(0).get("revoked_at")).isNotNull();
         assertThat(rows.get(1).get("revoked_at")).isNull();
         assertThat(jdbcTemplate.queryForObject("""
-                SELECT count(*) FROM account_tokens WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL
-                """, Integer.class, userId)).isEqualTo(1);                     // 활성 토큰은 최대 1개
+                SELECT count(*) FROM account_tokens
+                WHERE user_id = ? AND purpose = 'PASSWORD_RESET' AND used_at IS NULL AND revoked_at IS NULL
+                """, Integer.class, userId)).isEqualTo(1);                     // 활성 재설정 토큰은 최대 1개
+        // 2026-12-11 재검증 수정 C: 회원가입(X5)의 활성 EMAIL_VERIFICATION 토큰 1개는 재설정 요청과 무관하게 그대로다
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM account_tokens
+                WHERE user_id = ? AND purpose = 'EMAIL_VERIFICATION' AND used_at IS NULL AND revoked_at IS NULL
+                """, Integer.class, userId)).isEqualTo(1);
 
         Res old = postJson(CONFIRM, json("token", first, "newPassword", "N3w-Passw0rd!"));
         assertThat(old.status()).isEqualTo(400);
@@ -306,6 +332,8 @@ class PasswordResetRequestIntegrationTest extends HttpApiTest {
         assertThat(r.json().get("traceId").asString()).isEqualTo("trace-x4-500");
         assertThat(r.body()).doesNotContain("x4 injected", "account_tokens", "Exception", "x4-500@example.com");
         assertThat(tokens(userId)).isEmpty();                                 // 폐기·INSERT 모두 롤백
+        List<Map<String, Object>> verificationBefore = verificationTokens(userId);
+        assertThat(verificationBefore).hasSize(1);                            // 회원가입의 인증 토큰은 그대로 (X5)
         assertThat(capturedMail.sent()).isEmpty();                            // 롤백 → 메일 등록 없음
 
         reset(spy());
@@ -315,7 +343,9 @@ class PasswordResetRequestIntegrationTest extends HttpApiTest {
         assertThat(capturedMail.sent()).hasSize(1);                           // 실패한 요청의 메일은 없었다(작업자 FIFO)
         assertThat(tokens(userId)).hasSize(1);
         Set<String> purposes = new TreeSet<>();
-        tokens(userId).forEach(t -> purposes.add((String) t.get("purpose")));
-        assertThat(purposes).containsExactly("PASSWORD_RESET");
+        jdbcTemplate.queryForList("SELECT purpose FROM account_tokens WHERE user_id = ?", String.class, userId).forEach(purposes::add);
+        // X5: 회원가입의 이메일 인증 토큰 + 이번 재설정 토큰. 재설정 쪽 실패·재시도는 인증 토큰을 바꾸지 않는다
+        assertThat(purposes).containsExactly("EMAIL_VERIFICATION", "PASSWORD_RESET");
+        assertThat(verificationTokens(userId)).isEqualTo(verificationBefore);
     }
 }

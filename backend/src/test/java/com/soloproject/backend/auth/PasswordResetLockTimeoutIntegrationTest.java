@@ -76,8 +76,21 @@ class PasswordResetLockTimeoutIntegrationTest extends HttpApiTest {
                 "SELECT password_hash, token_version, email_verified_at, ledger_version FROM users WHERE id = ?", id);
     }
 
+    /** 사용자의 재설정 토큰 (X5: 회원가입의 이메일 인증 토큰과 섞이지 않게 목적을 명시한다) */
     private List<Map<String, Object>> tokens(long id) {
-        return jdbcTemplate.queryForList("SELECT id, used_at, revoked_at FROM account_tokens WHERE user_id = ? ORDER BY id", id);
+        return jdbcTemplate.queryForList(
+                "SELECT id, used_at, revoked_at FROM account_tokens WHERE user_id = ? AND purpose = 'PASSWORD_RESET' ORDER BY id", id);
+    }
+
+    /**
+     * 기반 도우미 + X5 회원가입 인증 메일 격리: X5부터 회원가입은 이메일 인증 메일 1통을 보낸다. 그 메일이 도착할 때까지 기다려 확인하고 캡처를
+     * 비우므로, 이 클래스의 메일 건수 검증은 재설정 관련 메일만 센다({@link EmailVerificationSignupIntegrationTest#awaitSignupMailThenClear}).
+     */
+    @Override
+    protected String signupAndLogin(String email, String password) {
+        String jwt = super.signupAndLogin(email, password);
+        EmailVerificationSignupIntegrationTest.awaitSignupMailThenClear(capturedMail, email);
+        return jwt;
     }
 
     private long activeToken(long userId, String raw) {

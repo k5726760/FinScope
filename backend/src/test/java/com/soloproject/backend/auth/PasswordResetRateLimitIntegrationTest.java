@@ -61,8 +61,10 @@ class PasswordResetRateLimitIntegrationTest extends HttpApiTest {
         clock.set(WINDOW);
     }
 
+    /** X5: 회원가입의 이메일 인증 메일이 도착할 때까지 기다려 확인하고 캡처를 비운다(아래 메일 건수는 재설정 메일만 센다) */
     private long signup(String email) {
         assertThat(postJson("/api/v1/auth/signup", signupJson(email, PASSWORD)).status()).isEqualTo(201);
+        EmailVerificationSignupIntegrationTest.awaitSignupMailThenClear(capturedMail, email);
         return jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
     }
 
@@ -78,8 +80,10 @@ class PasswordResetRateLimitIntegrationTest extends HttpApiTest {
         return RateLimiterTestAccess.currentCount(rateLimiter, policy, key);
     }
 
+    /** 사용자의 재설정 토큰 (X5: 회원가입의 이메일 인증 토큰과 섞이지 않게 목적을 명시한다) */
     private List<Map<String, Object>> tokens(long userId) {
-        return jdbcTemplate.queryForList("SELECT id, created_at, used_at, revoked_at FROM account_tokens WHERE user_id = ? ORDER BY id",
+        return jdbcTemplate.queryForList("SELECT id, created_at, used_at, revoked_at FROM account_tokens WHERE user_id = ? "
+                        + "AND purpose = 'PASSWORD_RESET' ORDER BY id",
                 userId);
     }
 

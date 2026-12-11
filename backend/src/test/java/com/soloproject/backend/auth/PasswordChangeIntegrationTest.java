@@ -252,8 +252,9 @@ class PasswordChangeIntegrationTest extends HttpApiTest {
                 earlier.plusSeconds(30), null);
         long revokedReset = insertToken(userId, AccountTokenPurpose.PASSWORD_RESET, "c", earlier, earlier.plusSeconds(900),
                 null, earlier.plusSeconds(40));
-        long verification = insertToken(userId, AccountTokenPurpose.EMAIL_VERIFICATION, "d", now.minusSeconds(60),
-                now.plus(1, ChronoUnit.HOURS), null, null);
+        // X5(2026-12-11): 회원가입이 이미 활성 EMAIL_VERIFICATION 토큰 1개를 발급한다. 직접 INSERT하면 uq_account_tokens_active 위반이므로 그 토큰을 쓴다
+        long verification = jdbcTemplate.queryForObject(
+                "SELECT id FROM account_tokens WHERE user_id = ? AND purpose = 'EMAIL_VERIFICATION'", Long.class, userId);
         Map<String, Object> usedBefore = tokenRow(usedReset);
         Map<String, Object> revokedBefore = tokenRow(revokedReset);
         Map<String, Object> verificationBefore = tokenRow(verification);
@@ -265,7 +266,18 @@ class PasswordChangeIntegrationTest extends HttpApiTest {
         assertThat(tokenRow(usedReset)).isEqualTo(usedBefore);
         assertThat(tokenRow(revokedReset)).isEqualTo(revokedBefore);
         assertThat(tokenRow(verification)).isEqualTo(verificationBefore);     // 이메일 인증 토큰은 그대로
+        // 전체 4행 = 직접 넣은 재설정 3 + 회원가입 인증 1 (X5 이전: 재설정 3 + 직접 넣은 인증 1). 행 추가·삭제 없음
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM account_tokens", Integer.class)).isEqualTo(4);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM account_tokens WHERE purpose = 'PASSWORD_RESET'", Integer.class))
+                .isEqualTo(3);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM account_tokens WHERE purpose = 'EMAIL_VERIFICATION'", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM account_tokens WHERE purpose = 'PASSWORD_RESET' AND used_at IS NULL AND revoked_at IS NULL
+                """, Integer.class)).isZero();                                // 활성 재설정 토큰 없음
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM account_tokens WHERE purpose = 'EMAIL_VERIFICATION' AND used_at IS NULL AND revoked_at IS NULL
+                """, Integer.class)).isEqualTo(1);                           // 인증 토큰은 활성 그대로
     }
 
     @Test
@@ -329,8 +341,9 @@ class PasswordChangeIntegrationTest extends HttpApiTest {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         long activeReset = insertToken(userId, AccountTokenPurpose.PASSWORD_RESET, "f", now.minusSeconds(60),
                 now.plus(10, ChronoUnit.MINUTES), null, null);
-        long verification = insertToken(userId, AccountTokenPurpose.EMAIL_VERIFICATION, "0", now.minusSeconds(60),
-                now.plus(1, ChronoUnit.HOURS), null, null);
+        // X5(2026-12-11): 회원가입이 발급한 활성 EMAIL_VERIFICATION 토큰을 쓴다(직접 INSERT는 uq_account_tokens_active 위반)
+        long verification = jdbcTemplate.queryForObject(
+                "SELECT id FROM account_tokens WHERE user_id = ? AND purpose = 'EMAIL_VERIFICATION'", Long.class, userId);
         String hash = passwordHash();
         doThrow(new DataAccessResourceFailureException("x3 injected revoke failure"))
                 .when(spy()).revokeActive(anyLong(), eq(AccountTokenPurpose.PASSWORD_RESET), org.mockito.ArgumentMatchers.any());
@@ -344,6 +357,7 @@ class PasswordChangeIntegrationTest extends HttpApiTest {
         assertThat(tokenVersion()).isZero();                                 // 버전 롤백
         assertThat(tokenRow(activeReset).get("revoked_at")).isNull();
         assertThat(tokenRow(verification).get("revoked_at")).isNull();
+        assertThat(tokenRow(verification).get("used_at")).isNull();
         assertThat(get("/api/v1/me", "Authorization", bearer(token)).status()).isEqualTo(200);
 
         reset(spy());

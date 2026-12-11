@@ -60,8 +60,26 @@ class PasswordResetConfirmIntegrationTest extends HttpApiTest {
     }
 
     private long signup(String email) {
-        assertThat(postJson("/api/v1/auth/signup", signupJson(email, OLD)).status()).isEqualTo(201);
+        signupVerificationMail(email);
         return userId(email);
+    }
+
+    /**
+     * X5부터 회원가입은 이메일 인증 토큰 1건(활성)과 인증 메일 1통을 만든다. 그 메일이 도착할 때까지 기다려 확인하고 캡처를 비운 뒤 돌려준다
+     * (X5 비동기 메일 격리). 아래 메일 건수 검증은 재설정 메일만 센다. 활성 인증 토큰은 사용자당 1개(uq_account_tokens_active)이므로 이메일 인증
+     * 토큰이 필요한 테스트는 따로 만들지 않고 이 메일의 토큰을 쓴다.
+     */
+    private AccountMail signupVerificationMail(String email) {
+        assertThat(postJson("/api/v1/auth/signup", signupJson(email, OLD)).status()).isEqualTo(201);
+        return EmailVerificationSignupIntegrationTest.awaitSignupMailThenClear(capturedMail, email);
+    }
+
+    /** 기반 도우미 + X5 회원가입 인증 메일 격리 (위와 같은 이유) */
+    @Override
+    protected String signupAndLogin(String email, String password) {
+        String jwt = super.signupAndLogin(email, password);
+        EmailVerificationSignupIntegrationTest.awaitSignupMailThenClear(capturedMail, email);
+        return jwt;
     }
 
     private long userId(String email) {
@@ -208,7 +226,8 @@ class PasswordResetConfirmIntegrationTest extends HttpApiTest {
     @Test
     void anAlreadyVerifiedTimeIsKeptAndOtherTokensAndHistoryAreUntouched() {
         String email = "x4-verified@example.com";
-        long id = signup(email);
+        AccountMail signupMail = signupVerificationMail(email);
+        long id = userId(email);
         Instant verifiedAt = NOW.minus(Duration.ofDays(3));
         jdbcTemplate.update("UPDATE users SET email_verified_at = ? WHERE id = ?", Timestamp.from(verifiedAt), id);
         String raw = CODEC.newRawToken();
@@ -218,8 +237,7 @@ class PasswordResetConfirmIntegrationTest extends HttpApiTest {
                 earlier.plusSeconds(30), null);
         long revoked = insertToken(id, AccountTokenPurpose.PASSWORD_RESET, CODEC.newRawToken(), earlier, earlier.plusSeconds(900),
                 null, earlier.plusSeconds(40));
-        long verification = insertToken(id, AccountTokenPurpose.EMAIL_VERIFICATION, CODEC.newRawToken(), NOW.minusSeconds(60),
-                NOW.plus(Duration.ofHours(23)), null, null);
+        long verification = signupMail.tokenId();                           // X5: 회원가입이 발급한 활성 이메일 인증 토큰
         Map<String, Object> usedBefore = tokenRow(used);
         Map<String, Object> revokedBefore = tokenRow(revoked);
         Map<String, Object> verificationBefore = tokenRow(verification);
@@ -238,10 +256,10 @@ class PasswordResetConfirmIntegrationTest extends HttpApiTest {
 
     @Test
     void unknownForgedMalformedWrongPurposeAndDeletedUserTokensAreTheSameInvalidToken() {
-        long id = signup("x4-invalid-a@example.com");
-        String verificationRaw = CODEC.newRawToken();
-        long verification = insertToken(id, AccountTokenPurpose.EMAIL_VERIFICATION, verificationRaw, NOW.minusSeconds(60),
-                NOW.plus(Duration.ofHours(23)), null, null);
+        AccountMail signupMail = signupVerificationMail("x4-invalid-a@example.com");   // X5: 회원가입이 발급한 활성 이메일 인증 토큰
+        long id = userId("x4-invalid-a@example.com");
+        String verificationRaw = tokenFrom(signupMail);
+        long verification = signupMail.tokenId();
         long gone = signup("x4-invalid-gone@example.com");
         String goneRaw = CODEC.newRawToken();
         activeToken(gone, goneRaw);

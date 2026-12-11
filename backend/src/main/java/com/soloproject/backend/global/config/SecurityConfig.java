@@ -48,6 +48,10 @@ public class SecurityConfig {
     public static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/auth/password-reset/request";
     /** PX X4 비밀번호 재설정 확인 (인증 불필요, API §9.2) */
     public static final String PASSWORD_RESET_CONFIRM_PATH = "/api/v1/auth/password-reset/confirm";
+    /** PX X5 이메일 인증 메일 재요청 (<b>인증 필요</b>, API §9.2). permitAll 목록에 넣지 않는다(아래 anyRequest().authenticated()) */
+    public static final String EMAIL_VERIFICATION_REQUEST_PATH = "/api/v1/auth/email-verification/request";
+    /** PX X5 이메일 인증 확인 (인증 불필요, API §9.2) */
+    public static final String EMAIL_VERIFICATION_CONFIRM_PATH = "/api/v1/auth/email-verification/confirm";
 
     /**
      * H2 콘솔을 인증 없이 열지 (2026-12-04 P6-7d 개선 F3). h2 프로필이 켜져 있고 콘솔 설정도 true일 때만 연다.
@@ -77,6 +81,8 @@ public class SecurityConfig {
                 auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/signup", "/api/v1/auth/login").permitAll()
                     // PX X4: 비밀번호 재설정 요청·확인 POST 두 경로만 (와일드카드 없음)
                     .requestMatchers(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH, PASSWORD_RESET_CONFIRM_PATH).permitAll()
+                    // PX X5: 이메일 인증 확인 POST 한 경로만 (재요청은 인증된 본인만 하므로 열지 않는다)
+                    .requestMatchers(HttpMethod.POST, EMAIL_VERIFICATION_CONFIRM_PATH).permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/health", "/api/v1/categories").permitAll()
                     .requestMatchers("/error").permitAll();
                 if (h2Console) {
