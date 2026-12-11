@@ -598,4 +598,56 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertRejected("uq_alert_anomaly_tx", "alerts", alert("ANOMALY_DETECTED", txId));
         }
     }
+
+    // ===================================================================== admin_audit_logs (V9, PX X7, SCHEMA §12.3)
+
+    @Nested
+    class AdminAuditLogs {
+        private Map<String, Object> valid() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("actor_user_id", userId);
+            m.put("action", "ROLE_GRANT");
+            m.put("target_type", "USER");
+            m.put("target_id", userId);
+            m.put("created_at", java.sql.Timestamp.from(java.time.Instant.parse("2026-12-11T00:00:00Z")));
+            return m;
+        }
+
+        @Test
+        void acceptsEveryPxActionAndNullableColumns() {
+            for (String action : java.util.List.of("BOOTSTRAP_PROMOTE", "ROLE_GRANT", "ROLE_REVOKE", "NOTICE_CREATE", "NOTICE_UPDATE",
+                    "NOTICE_DELETE", "NOTICE_PUBLISH", "NOTICE_UNPUBLISH", "MAINTENANCE_WINDOW_CREATE", "MAINTENANCE_WINDOW_UPDATE",
+                    "MAINTENANCE_WINDOW_CANCEL", "SERVICE_MODE_ON", "SERVICE_MODE_OFF", "SERVICE_MODE_EMERGENCY_OFF")) {
+                assertAccepted("admin_audit_logs", with(valid(), "action", action));
+            }
+            for (String type : java.util.List.of("USER", "NOTICE", "MAINTENANCE_WINDOW", "SERVICE_MODE")) {
+                assertAccepted("admin_audit_logs", with(valid(), "target_type", type));
+            }
+            assertAccepted("admin_audit_logs", with(valid(), "actor_user_id", null, "target_id", null));   // 보호된 명령·대상 없음
+            assertThat(jdbcTemplate.update("INSERT INTO admin_audit_logs (action, target_type, detail, created_at) "
+                    + "VALUES ('BOOTSTRAP_PROMOTE', 'USER', ?::jsonb, now())", "{\"toRole\":\"ROLE_ADMIN\"}")).isOne();
+        }
+
+        @Test
+        void rejectsUnknownAndNullActionAndTargetType() {
+            assertRejected("ck_admin_audit_logs_action", "admin_audit_logs", with(valid(), "action", "ROLE_DELETE"));
+            assertRejected("ck_admin_audit_logs_action", "admin_audit_logs", with(valid(), "action", "role_grant"));
+            assertRejected("ck_admin_audit_logs_target_type", "admin_audit_logs", with(valid(), "target_type", "TRANSACTION"));
+            assertRejected("action", "admin_audit_logs", with(valid(), "action", null));
+            assertRejected("target_type", "admin_audit_logs", with(valid(), "target_type", null));
+            assertRejected("created_at", "admin_audit_logs", with(valid(), "created_at", null));
+            assertRejected("admin_audit_logs_actor_user_id_fkey", "admin_audit_logs", with(valid(), "actor_user_id", userId + 999_999));
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM admin_audit_logs", Long.class)).isZero();
+        }
+
+        @Test
+        void deletingTheActorKeepsTheRecordWithNullActor() {
+            long other = insertUser("actor@example.com");
+            long id = insert("admin_audit_logs", with(valid(), "actor_user_id", other, "target_id", other));
+            jdbcTemplate.update("DELETE FROM users WHERE id = ?", other);
+            Map<String, Object> row = jdbcTemplate.queryForMap("SELECT actor_user_id, target_id FROM admin_audit_logs WHERE id = ?", id);
+            assertThat(row.get("actor_user_id")).isNull();
+            assertThat(((Number) row.get("target_id")).longValue()).isEqualTo(other);   // 대상 id는 FK 없이 유지
+        }
+    }
 }

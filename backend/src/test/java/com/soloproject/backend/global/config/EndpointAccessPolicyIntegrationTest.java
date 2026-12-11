@@ -30,7 +30,9 @@ import com.soloproject.backend.support.HttpApiTest;
  *       {@code org.springdoc.}이면 프레임워크 핸들러(Spring Boot 오류 처리기·springdoc)로 제외하고 목록을 출력·단언한다.
  *       로드 위치를 알 수 없거나 위 셋 중 어디에도 맞지 않으면 조용히 제외하지 않고 실패한다.</li>
  *   <li>분류: PUBLIC(permitAll), JWT(JWT만, /me 예외 3개), JWT_SPECIAL(기존 특수: /api/v1/auth 아래이지만 JWT 필요한 인증 재요청),
- *       EMAIL_VERIFIED(JWT + 이메일 인증, 금융 API 17개), ADMIN(관리자, X7 전이라 현재 0개).</li>
+ *       EMAIL_VERIFIED(JWT + 이메일 인증, 금융 API 17개), ADMIN(관리자, X7부터 4개).</li>
+ *   <li>(2026-12-11 X7, 의도된 계약 변경) 관리자 API 4개가 생겨 운영 엔드포인트가 28개 → 32개, ADMIN이 0개 → 4개가 되었다.
+ *       ADMIN 경로는 {@code /api/v1/admin/} 아래이고 이메일 인증 matcher에 걸리지 않으며(역할로만 보호), 토큰 없이 호출하면 401이다.</li>
  *   <li>확인: ① 열거 결과 = 분류표 ② 이메일 분류는 SecurityConfig의 실제 matcher로 판정(예외 3개·/me/** 기본 보호)
  *       ③ 토큰 없이 실제 HTTP로 호출해 PUBLIC은 401이 아니고 나머지는 401(부작용 없는 거부)</li>
  * </ul>
@@ -68,7 +70,12 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
             Map.entry("POST /api/v1/me/runway/simulations", Access.EMAIL_VERIFIED),
             Map.entry("POST /api/v1/me/income-simulations", Access.EMAIL_VERIFIED),
             Map.entry("GET /api/v1/me/alerts", Access.EMAIL_VERIFIED),
-            Map.entry("PATCH /api/v1/me/alerts/{alertId}/read", Access.EMAIL_VERIFIED)));
+            Map.entry("PATCH /api/v1/me/alerts/{alertId}/read", Access.EMAIL_VERIFIED),
+            // 2026-12-11 PX X7: 관리자 API (ROLE_ADMIN, API §9.3)
+            Map.entry("PUT /api/v1/admin/users/{userId}/role", Access.ADMIN),
+            Map.entry("GET /api/v1/admin/admins", Access.ADMIN),
+            Map.entry("GET /api/v1/admin/audit-logs", Access.ADMIN),
+            Map.entry("GET /api/v1/admin/ops/summary", Access.ADMIN)));
 
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
@@ -140,7 +147,10 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
         assertThat(registered).as("분류표에 없는 운영 엔드포인트가 있거나 분류표 항목이 사라졌다").isEqualTo(new TreeSet<>(POLICY.keySet()));
         assertThat(POLICY.values().stream().filter(a -> a == Access.EMAIL_VERIFIED).count()).isEqualTo(17);
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT).count()).isEqualTo(3);
-        assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isZero();   // 관리자 API는 X7
+        assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isEqualTo(4);   // X7: 0 → 4 (의도된 변경)
+        assertThat(POLICY).hasSize(32);                                                               // X7: 28 → 32
+        POLICY.forEach((endpoint, access) -> assertThat(endpoint.split(" ", 2)[1].startsWith("/api/v1/admin/"))
+                .as(endpoint).isEqualTo(access == Access.ADMIN));
 
         // 제외 목록: 운영 패키지의 클래스는 test 출력에서 로드된 테스트 전용 핸들러일 때만 제외될 수 있다
         TreeMap<String, Origin> excluded = excludedHandlers();

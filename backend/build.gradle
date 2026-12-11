@@ -557,3 +557,87 @@ tasks.register('checkManualRunIsolation') {
 		logger.lifecycle("manual run isolation OK: dependencies=${seen*.path.sort()}")
 	}
 }
+
+// ===== 최초 관리자 지정 명령 (PX X7, SPEC §10.5 D6, 2026-12-11 승인 B. 실제 실행은 별도 승인) =====
+// 사용: .\gradlew.bat adminBootstrap -PadminBootstrap=<DB>:<userId>               → 미리보기만(아무것도 바꾸지 않음)
+//       .\gradlew.bat adminBootstrap -PadminBootstrap=<DB>:<userId> -PadminBootstrapConfirm=<DB>:<userId>   → 적용(두 값이 정확히 같아야 함)
+// - DB는 soloproject(DEVELOPMENT, 루트 .env의 DB_*) 또는 soloproject_manual(MANUAL, .env.manual의 MANUAL_DB_*)만. TEST·그 밖의 DB는 거부한다.
+// - 대상·확인 값은 이번 명령줄 -P로만 받는다(gradle.properties·ORG_GRADLE_PROJECT_*·-Dorg.gradle.project.* 등 상시 저장 경로 거부, 기본값 없음).
+// - 웹 서버·Spring 컨텍스트·스케줄러 없는 전용 메인 클래스(AdminBootstrapMain). 대기 마이그레이션이 있으면 거부하고 migrate·clean을 하지 않는다.
+// - 프로세스 환경을 상속하지 않고 OS 기본 변수 + DB 접속 변수 3개만 넘긴다. 비밀번호는 환경 변수로만 넘기고 출력하지 않는다.
+// - 서버(Java) 쪽이 인수 형식·확인 값 일치·모드·실제 DB 이름·계정·로컬 주소·포트를 다시 확인한다.
+def adminBootstrapMainClass = 'com.soloproject.backend.admin.bootstrap.AdminBootstrapMain'
+def adminBootstrapPropertyNames = ['adminBootstrap', 'adminBootstrapConfirm']
+def resolveAdminBootstrapCli = { ->
+	def cli = gradle.startParameter.projectProperties
+	adminBootstrapPropertyNames.each { n ->
+		if (project.hasProperty(n) && !cli.containsKey(n)) {
+			throw new GradleException("${n}는 실행할 때 명령줄 -P로만 넘깁니다(gradle.properties·환경 변수 등 상시 저장 금지).")
+		}
+	}
+	def target = cli['adminBootstrap']
+	if (target == null || target.isEmpty()) { throw new GradleException('-PadminBootstrap=<DB>:<userId>가 필요합니다.') }
+	if (!(target ==~ /^(soloproject|soloproject_manual):[1-9][0-9]{0,17}$/)) {
+		throw new GradleException('adminBootstrap 형식은 soloproject:<userId> 또는 soloproject_manual:<userId>입니다(다른 DB는 지원하지 않음).')
+	}
+	def confirm = cli['adminBootstrapConfirm']
+	if (confirm != null && confirm != target) { throw new GradleException('adminBootstrapConfirm 값이 adminBootstrap과 정확히 같지 않습니다.') }
+	return [target: target, confirm: confirm, database: target.substring(0, target.indexOf(':'))]
+}
+
+tasks.register('adminBootstrap', JavaExec) {
+	description = 'Designates the first admin on soloproject / soloproject_manual (preview unless confirmed; separately approved)'
+	group = 'application'
+	dependsOn 'classes'
+	mainClass.set(adminBootstrapMainClass)
+	classpath = sourceSets.main.runtimeClasspath
+	doFirst {
+		def c = resolveAdminBootstrapCli()
+		def osEnv = System.getenv()
+		def forbidden = osEnv.keySet().findAll { it ==~ manualForbiddenEnvPattern || it.startsWith('ADMIN_BOOTSTRAP_') }.sort()
+		if (forbidden) {
+			throw new GradleException("설정을 덮어쓸 수 있는 OS 환경 변수가 있습니다(이름만 표시): ${forbidden.join(', ')}. 새 PowerShell 세션에서 지운 뒤 실행하세요.")
+		}
+		def mode, url, username, password, expectedUser
+		if (c.database == 'soloproject_manual') {
+			def f = manualEnvFile()
+			if (!f.exists()) { throw new GradleException("수동 검증 환경 파일이 없습니다: ${f.name}") }
+			def v = readEnvFile(f.absolutePath)
+			mode = 'MANUAL'; url = v['MANUAL_DB_URL']; username = v['MANUAL_DB_USERNAME']; password = v['MANUAL_DB_PASSWORD']
+			expectedUser = 'soloproject_manual'
+		} else {
+			def f = rootProject.file('../.env')
+			if (!f.exists()) { throw new GradleException('개발 환경 파일(.env)이 없습니다.') }
+			def v = readEnvFile('../.env')
+			mode = 'DEVELOPMENT'; url = v['DB_URL']; username = v['DB_USERNAME']; password = v['DB_PASSWORD']
+			expectedUser = 'soloproject_app'
+		}
+		if (!url || !username || !password) { throw new GradleException("${mode} 모드 DB 접속 정보가 환경 파일에 없습니다(값은 출력하지 않음).") }
+		def m = (url =~ /^jdbc:postgresql:\/\/(localhost|127\.0\.0\.1)(:5432)?\/([a-z][a-z0-9_]*)$/)
+		if (!m.matches() || m.group(3) != c.database) { throw new GradleException("${mode} 모드 DB 주소가 로컬 ${c.database}가 아닙니다.") }
+		if (username != expectedUser) { throw new GradleException("${mode} 모드 DB 계정이 ${expectedUser}가 아닙니다.") }
+		if (args) { throw new GradleException('adminBootstrap은 --args 등 추가 실행 인수를 받지 않습니다.') }
+		if (systemProperties) { throw new GradleException('adminBootstrap은 추가 JVM 시스템 속성을 받지 않습니다.') }
+		def env = [:]
+		manualInheritedOsEnv.each { k -> if (osEnv.containsKey(k)) { env[k] = osEnv[k] } }
+		env['ADMIN_BOOTSTRAP_DB_URL'] = url
+		env['ADMIN_BOOTSTRAP_DB_USERNAME'] = username
+		env['ADMIN_BOOTSTRAP_DB_PASSWORD'] = password
+		setEnvironment(env)
+		def cmd = ["--mode=${mode}", "--target=${c.target}"]
+		if (c.confirm) { cmd << "--confirm=${c.confirm}" }
+		args(cmd)
+		logger.lifecycle("adminBootstrap: database=${c.database}, mode=${mode}, username=${username}, password=set, "
+				+ "confirm=${c.confirm ? 'yes' : 'no (preview only)'}")
+	}
+}
+
+// 실행 그래프 보호: adminBootstrap과 함께 다른 JavaExec(bootRun 등)·Test·check·build 작업이 실행되면 어떤 작업도 시작하기 전에 실패한다.
+gradle.taskGraph.whenReady { graph ->
+	if (graph.hasTask(':adminBootstrap')) {
+		def bad = graph.allTasks.findAll {
+			(it instanceof JavaExec && it.path != ':adminBootstrap') || it instanceof Test || it.name in ['check', 'build']
+		}*.path
+		if (bad) { throw new GradleException("adminBootstrap과 함께 실행할 수 없는 작업이 실행 그래프에 있습니다: ${bad}") }
+	}
+}

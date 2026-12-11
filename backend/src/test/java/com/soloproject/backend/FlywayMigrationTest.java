@@ -25,7 +25,8 @@ import com.soloproject.backend.support.TestDatabaseGuard;
 class FlywayMigrationTest extends PostgresIntegrationTest {
 
     // 2026-12-10 PX X2: V8 account_tokens 추가
-    private static final List<String> SCHEMA_TABLES = List.of("account_tokens", "alerts", "financial_profiles", "idempotency_keys",
+    // 2026-12-11 PX X7: V9 admin_audit_logs 추가
+    private static final List<String> SCHEMA_TABLES = List.of("account_tokens", "admin_audit_logs", "alerts", "financial_profiles", "idempotency_keys",
             "import_batches", "monthly_pattern_snapshots", "outbox_events", "outbox_recoveries", "processed_events", "transactions",
             "users");
 
@@ -45,13 +46,34 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
 
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(Arrays.stream(flyway.info().applied()).map(MigrationInfo::getVersion).map(Object::toString))
-                .contains("1", "2", "3", "4", "5");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
+                .contains("1", "2", "3", "4", "5", "9");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
         assertThat(Arrays.stream(flyway.info().applied()).allMatch(m -> m.getState().isApplied())).isTrue();
 
         List<String> tables = jdbcTemplate.queryForList(
                 "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history' "
                         + "ORDER BY tablename", String.class);
         assertThat(tables).containsExactlyElementsOf(SCHEMA_TABLES);
+    }
+
+    /**
+     * V9 admin_audit_logs (PX X7, SCHEMA §12.3): 테이블·컬럼·제약·인덱스가 있고, 기존 V8 체크섬은 그대로다(V1~V8 불변). clean 없이 현재 스키마만 읽는다.
+     */
+    @Test
+    void v9AddsAdminAuditLogsWithoutChangingEarlierMigrations() {
+        assertThat(jdbcTemplate.queryForList("SELECT column_name || ':' || data_type || ':' || is_nullable FROM information_schema.columns "
+                + "WHERE table_name = 'admin_audit_logs' ORDER BY ordinal_position", String.class)).containsExactly(
+                "id:bigint:NO", "actor_user_id:bigint:YES", "action:character varying:NO", "target_type:character varying:NO",
+                "target_id:bigint:YES", "detail:jsonb:YES", "created_at:timestamp with time zone:NO");
+        assertThat(jdbcTemplate.queryForObject("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_admin_audit_logs_created'",
+                String.class)).contains("admin_audit_logs", "(created_at DESC, id DESC)");
+        assertThat(jdbcTemplate.queryForList("SELECT conname FROM pg_constraint WHERE conrelid = 'admin_audit_logs'::regclass "
+                + "ORDER BY conname", String.class)).containsExactly("admin_audit_logs_actor_user_id_fkey", "admin_audit_logs_pkey",
+                "ck_admin_audit_logs_action", "ck_admin_audit_logs_target_type");
+        assertThat(jdbcTemplate.queryForObject("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                + "WHERE conname = 'admin_audit_logs_actor_user_id_fkey'", String.class)).contains("ON DELETE SET NULL");
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '8'", Integer.class))
+                .isEqualTo(-1580981439);   // V8 체크섬 그대로 (V1~V8 불변)
+        assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '9'", Boolean.class)).isTrue();
     }
 
     /**

@@ -19,6 +19,11 @@ public enum ErrorCode {
      * 문구는 2026-12-10 X3 사용자 확정.
      */
     CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
+    /**
+     * 관리자 승격 대상 사용자의 이메일 인증이 끝나지 않음 (PX X7, SPEC §6·§10.5, 2026-12-09 Q7 확정). 대상 상태 조건이라 입력 검증
+     * 실패({@link #INVALID_REQUEST})가 아니고 {@code errors}를 주지 않는다. 요청자 권한 부족(403)과 다르다.
+     */
+    TARGET_EMAIL_NOT_VERIFIED(HttpStatus.BAD_REQUEST, "이메일 인증을 완료한 사용자만 관리자로 지정할 수 있습니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     /** 토큰 없음·만료·위조 등 모든 미인증 (원인은 드러내지 않는다). 문구는 2026-12-04 P6-7d 개선 F1 */
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
@@ -44,6 +49,8 @@ public enum ErrorCode {
     /** CSV(파일로 가져온) 거래의 수정·삭제. 지출 분류 확정은 허용된다 (2026-12-04 P6-7d 개선 F13) */
     TRANSACTION_NOT_EDITABLE(HttpStatus.CONFLICT, "파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다."),
     IMPORT_IN_PROGRESS(HttpStatus.CONFLICT, "현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요."),
+    /** 마지막 관리자의 권한 회수 (PX X7, SPEC §6·§10.5). 역할·token_version·감사 기록 모두 그대로다 */
+    LAST_ADMIN_REQUIRED(HttpStatus.CONFLICT, "마지막 관리자의 권한은 회수할 수 없습니다. 다른 관리자를 먼저 지정해 주세요."),
     /** 예측·런웨이 계산 중 데이터(세 버전·프로필 기준일)가 바뀜 (SPEC §1.4 공개 오류 매핑, 2026-12-01 P6-0 결정 ①) */
     DATA_CHANGED(HttpStatus.CONFLICT, "조회하는 동안 데이터가 바뀌었습니다. 다시 조회해 주세요."),
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "CSV 파일은 최대 10MB까지 업로드할 수 있습니다."),

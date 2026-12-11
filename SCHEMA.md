@@ -430,6 +430,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `action` 값(V9에서 PX 전체 목록을 한 번에 정의해 V10·V11에서 CHECK를 다시 쓰지 않는다): `BOOTSTRAP_PROMOTE`, `ROLE_GRANT`, `ROLE_REVOKE`, `NOTICE_CREATE`, `NOTICE_UPDATE`, `NOTICE_DELETE`, `NOTICE_PUBLISH`, `NOTICE_UNPUBLISH`, `MAINTENANCE_WINDOW_CREATE`, `MAINTENANCE_WINDOW_UPDATE`, `MAINTENANCE_WINDOW_CANCEL`, `SERVICE_MODE_ON`, `SERVICE_MODE_OFF`, `SERVICE_MODE_EMERGENCY_OFF`.
 - `idx_admin_audit_logs_created`: `(created_at DESC, id DESC)` — 관리자 감사 조회 커서.
 - `users.role`은 V1 그대로다. 역할 변경은 이 테이블 INSERT와 같은 트랜잭션이다.
+- (X7 2026-12-11 구현, 최종 커밋 승인 대기) `V9__admin_audit_logs.sql`: 위 표 그대로이며 CHECK 이름은 `ck_admin_audit_logs_action`·`ck_admin_audit_logs_target_type`, FK는 `admin_audit_logs_actor_user_id_fkey`(ON DELETE SET NULL)다. `soloproject_test`에만 적용(Flyway 체크섬 -2098650743), V1~V8 체크섬 불변(V8 -1580981439). 개발·수동 DB 적용은 별도 승인이다.
 ### 12.4 V10 — `notices` (X8)
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|

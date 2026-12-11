@@ -15,6 +15,8 @@ import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+
+import com.soloproject.backend.global.db.AdvisoryLockKeys;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,10 +35,11 @@ import tools.jackson.databind.json.JsonMapper;
 public class OutboxRepository {
 
     /**
-     * 선점 트랜잭션을 줄 세우는 전역 advisory lock 키 ("outbox relay claim"). 이 프로젝트에서 advisory lock을 쓰는 곳은
-     * 이것뿐이다(다른 키와 충돌하지 않게 상수로 둔다). 트랜잭션 잠금이라 선점 커밋과 함께 풀리며 HTTP·저장까지 쥐지 않는다.
+     * 선점 트랜잭션을 줄 세우는 전역 advisory lock 키 ("outbox relay claim"). 모든 advisory 키는 {@link AdvisoryLockKeys}에 모여 있고
+     * 서로 다른 값인지 단위 테스트로 확인한다(PX X7, AGENTS §2). 값은 P5 그대로다. 트랜잭션 잠금이라 선점 커밋과 함께 풀리며
+     * HTTP·저장까지 쥐지 않는다.
      */
-    public static final long CLAIM_LOCK_KEY = 0x50_35_52_45_4C_41_59L;   // "P5RELAY"
+    public static final long CLAIM_LOCK_KEY = AdvisoryLockKeys.OUTBOX_CLAIM;   // "P5RELAY"
 
     /** 선점 결과 */
     public sealed interface ClaimResult permits Claimed, DeadOnReclaim, Empty {

@@ -971,6 +971,12 @@
 - 관리자 API도 점검 중 허용이며, 인증·권한 확인은 건너뛰지 않는다.
 - `grantedAt`은 마지막 `ROLE_GRANT`·`BOOTSTRAP_PROMOTE` 감사 기록 시각이다(감사 기록이 없으면 `null`).
 - 관리자용 사용자 검색·목록 API, 다른 사용자의 금융 데이터 API는 없다(D15, SPEC §10.5).
+- (X7 2026-12-11 구현·전체 검증 완료, 최종 커밋 승인 대기) 세부:
+  - 역할 변경 요청의 `role`이 없거나 두 값 밖이면 `400 INVALID_REQUEST`(`errors[].field = role`). 경로 `userId` 형식 오류도 `400`. 바뀐 경우에만 대상의 `token_version`이 오르고(기존 토큰 401) 감사 1건이 남는다. `503 RESOURCE_BUSY`는 `Retry-After: 5`, 자동 재시도 없음.
+  - `GET /api/v1/admin/admins`: `userId` 오름차순. `grantedAt`은 KST 초 단위이고 감사 기록이 없으면 `null`.
+  - `GET /api/v1/admin/audit-logs`: `limit` 1~100(기본 50), `cursor`는 알림 목록과 같은 형식(틀리면 `400`, `errors[].field = cursor`). `detail`은 JSON 객체 또는 `null`, `createdAt`은 KST 초 단위. 감사 수정·삭제 API는 없다.
+  - 감사 `detail.requestId`는 서버가 만든 요청 ID일 때만 있다(헤더 없음·형식 불일치로 생성된 값, 응답 `X-Request-Id`와 같음). 클라이언트가 보낸 `X-Request-Id`는 응답 헤더·`traceId`로는 그대로 돌아오지만 감사 기록에는 남지 않는다(SPEC §10.5 X7 구현 C, 2026-12-11 보안 보완).
+  - `GET /api/v1/admin/ops/summary`: 상태별 건수는 0건도 키를 준다. `serviceMode`는 X9 전까지 항상 `OFF`(SPEC §10.5 X7 구현 A).
 ### 9.4 공지·점검 (X8·X9)
 | 메서드·경로 | 인증 | 요청 → 응답 |
 |---|---|---|
