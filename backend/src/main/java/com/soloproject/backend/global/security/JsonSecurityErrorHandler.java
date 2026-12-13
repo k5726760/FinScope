@@ -4,6 +4,7 @@ import java.io.IOException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authorization.AuthorizationDeniedException;
@@ -84,6 +85,17 @@ public class JsonSecurityErrorHandler implements AuthenticationEntryPoint, Acces
         log.error("Authentication user lookup failed traceId={} type={}", body.traceId(),
                 cause == null ? e.getClass().getName() : cause.getClass().getName());
         write(response, body, ErrorCode.INTERNAL_ERROR);
+    }
+
+    /**
+     * 필터에서 직접 쓰는 오류 응답 (PX X9 점검 503). 공통 형식·traceId이고 {@code retryAfterSeconds}가 있으면 {@code Retry-After}를 준다.
+     */
+    public void writeError(HttpServletRequest request, HttpServletResponse response, ErrorCode code, Long retryAfterSeconds)
+            throws IOException {
+        if (retryAfterSeconds != null) {
+            response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds));
+        }
+        write(response, factory.create(code, request), code);
     }
 
     private void write(HttpServletResponse response, ErrorResponse body, ErrorCode code) throws IOException {

@@ -85,7 +85,17 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
             Map.entry("PUT /api/v1/admin/notices/{id}", Access.ADMIN),
             Map.entry("DELETE /api/v1/admin/notices/{id}", Access.ADMIN),
             Map.entry("POST /api/v1/admin/notices/{id}/publish", Access.ADMIN),
-            Map.entry("POST /api/v1/admin/notices/{id}/unpublish", Access.ADMIN)));
+            Map.entry("POST /api/v1/admin/notices/{id}/unpublish", Access.ADMIN),
+            // PX X9: 공개 점검 안내·서비스 상태 2개, 관리자 점검 안내 5개·점검 모드 2개
+            Map.entry("GET /api/v1/maintenance", Access.PUBLIC),
+            Map.entry("GET /api/v1/service-status", Access.PUBLIC),
+            Map.entry("GET /api/v1/admin/maintenance-windows", Access.ADMIN),
+            Map.entry("POST /api/v1/admin/maintenance-windows", Access.ADMIN),
+            Map.entry("GET /api/v1/admin/maintenance-windows/{id}", Access.ADMIN),
+            Map.entry("PUT /api/v1/admin/maintenance-windows/{id}", Access.ADMIN),
+            Map.entry("POST /api/v1/admin/maintenance-windows/{id}/cancel", Access.ADMIN),
+            Map.entry("GET /api/v1/admin/service-mode", Access.ADMIN),
+            Map.entry("PUT /api/v1/admin/service-mode", Access.ADMIN)));
 
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
@@ -157,9 +167,9 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
         assertThat(registered).as("분류표에 없는 운영 엔드포인트가 있거나 분류표 항목이 사라졌다").isEqualTo(new TreeSet<>(POLICY.keySet()));
         assertThat(POLICY.values().stream().filter(a -> a == Access.EMAIL_VERIFIED).count()).isEqualTo(17);
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT).count()).isEqualTo(3);
-        assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isEqualTo(11);  // X7: 0 → 4, X8: 4 → 11 (의도된 변경)
-        assertThat(POLICY.values().stream().filter(a -> a == Access.PUBLIC).count()).isEqualTo(9);  // X8: 7 → 9 (공개 공지 GET 2개)
-        assertThat(POLICY).hasSize(41);                                                               // X7: 28 → 32, X8: 32 → 41
+        assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isEqualTo(18);  // X7: 0 → 4, X8: 4 → 11, X9: 11 → 18 (의도된 변경)
+        assertThat(POLICY.values().stream().filter(a -> a == Access.PUBLIC).count()).isEqualTo(11); // X8: 7 → 9 (공개 공지 GET 2개), X9: 9 → 11 (점검 안내·서비스 상태 GET)
+        assertThat(POLICY).hasSize(50);                                                               // X7: 28 → 32, X8: 32 → 41, X9: 41 → 50
         POLICY.forEach((endpoint, access) -> assertThat(endpoint.split(" ", 2)[1].startsWith("/api/v1/admin/"))
                 .as(endpoint).isEqualTo(access == Access.ADMIN));
 
@@ -212,5 +222,27 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
         assertThat(get("/api/health").status()).isEqualTo(200);
         assertThat(get("/api/v1/categories").status()).isEqualTo(200);
         assertThat(get("/api/v1/notices").status()).isEqualTo(200);   // X8 공개 공지 목록
+        assertThat(get("/api/v1/maintenance").status()).isEqualTo(200);      // X9 공개 점검 안내
+        assertThat(get("/api/v1/service-status").status()).isEqualTo(200);   // X9 공개 서비스 상태
+    }
+
+    /**
+     * PX X9: 점검 차단 분류가 실제 SecurityConfig 매처와 같다(SPEC §10.7 접근표). 금융 API 17개(EMAIL_VERIFIED)만 인증 요청 차단 대상,
+     * 공개 API 중 회원가입 POST 하나만 익명 차단 대상이고 나머지(JWT 예외 3개·JWT_SPECIAL·관리자·다른 공개 API)는 차단하지 않는다.
+     */
+    @Test
+    void maintenanceBlockingClassificationMatchesTheRealSecurityMatchers() {
+        POLICY.forEach((endpoint, access) -> {
+            String[] mp = endpoint.split(" ", 2);
+            MockHttpServletRequest request = new MockHttpServletRequest(mp[0], concrete(mp[1]));
+            boolean anonymousBlocked = SecurityConfig.MAINTENANCE_ANONYMOUS_BLOCKED.matches(request);
+            boolean authenticatedBlocked = SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(request);
+            assertThat(authenticatedBlocked).as(endpoint).isEqualTo(access == Access.EMAIL_VERIFIED);
+            assertThat(anonymousBlocked).as(endpoint).isEqualTo("POST /api/v1/auth/signup".equals(endpoint));
+        });
+        // 앞으로 생길 /me 하위 업무 API도 자동으로 차단 대상이다(예외 3개는 정확한 메서드·경로만)
+        assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(new MockHttpServletRequest("GET", "/api/v1/me/future-api"))).isTrue();
+        assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(new MockHttpServletRequest("POST", "/api/v1/me"))).isTrue();
+        assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(new MockHttpServletRequest("GET", "/api/v1/me/password"))).isTrue();
     }
 }

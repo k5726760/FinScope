@@ -737,4 +737,113 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertThat(row.get("status")).isEqualTo("PUBLISHED");
         }
     }
+
+    // ===================================================================== maintenance_windows · service_mode (PX X9 V11)
+
+    @Nested
+    class MaintenanceWindows {
+        private final java.sql.Timestamp t0 = java.sql.Timestamp.from(java.time.Instant.parse("2026-12-13T00:00:00Z"));
+        private final java.sql.Timestamp t1 = java.sql.Timestamp.from(java.time.Instant.parse("2026-12-13T00:00:01Z"));
+        private final String emoji = new String(Character.toChars(0x1F600));
+
+        private Map<String, Object> valid() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("title", "점검");
+            m.put("body", "본문");
+            m.put("scheduled_start_at", t0);
+            m.put("scheduled_end_at", t1);
+            m.put("status", "SCHEDULED");
+            m.put("created_by", userId);
+            m.put("updated_by", userId);
+            m.put("created_at", t0);
+            m.put("updated_at", t0);
+            return m;
+        }
+
+        @Test
+        void acceptsBoundaryLengthsInCodePointsAndBothStatuses() {
+            assertAccepted("maintenance_windows", with(valid(), "title", "가".repeat(100), "body", "b".repeat(2000)));
+            assertAccepted("maintenance_windows", with(valid(), "title", emoji.repeat(100), "body", emoji.repeat(2000)));   // char_length = 코드 포인트
+            assertAccepted("maintenance_windows", with(valid(), "title", "t", "body", "b", "status", "CANCELLED"));
+            assertAccepted("maintenance_windows", with(valid(), "created_by", null, "updated_by", null));
+            assertThat(jdbcTemplate.queryForObject("SELECT version FROM maintenance_windows ORDER BY id LIMIT 1", Long.class)).isZero();
+        }
+
+        @Test
+        void rejectsLengthPeriodStatusAndNullViolations() {
+            assertRejected("ck_maintenance_windows_title_length", "maintenance_windows", with(valid(), "title", ""));
+            assertRejected("ck_maintenance_windows_body_length", "maintenance_windows", with(valid(), "body", ""));
+            assertRejected("ck_maintenance_windows_body_length", "maintenance_windows", with(valid(), "body", "b".repeat(2001)));
+            assertRejected("ck_maintenance_windows_body_length", "maintenance_windows", with(valid(), "body", emoji.repeat(2001)));
+            for (String title : new String[] {"가".repeat(101), emoji.repeat(101)}) {   // VARCHAR(100)이 먼저 거부(22001)
+                assertThatThrownBy(() -> insert("maintenance_windows", with(valid(), "title", title)))
+                        .isInstanceOf(DataAccessException.class).satisfies(e -> assertThat(sqlState(e)).isEqualTo("22001"));
+            }
+            assertRejected("ck_maintenance_windows_period", "maintenance_windows", with(valid(), "scheduled_end_at", t0));
+            assertRejected("ck_maintenance_windows_period", "maintenance_windows", with(valid(), "scheduled_start_at", t1, "scheduled_end_at", t0));
+            assertRejected("ck_maintenance_windows_status", "maintenance_windows", with(valid(), "status", "DONE"));
+            assertRejected("ck_maintenance_windows_status", "maintenance_windows", with(valid(), "status", "scheduled"));
+            for (String column : new String[] {"title", "body", "scheduled_start_at", "scheduled_end_at", "status", "created_at", "updated_at",
+                    "version"}) {
+                assertRejected(column, "maintenance_windows", with(valid(), column, null));
+            }
+            assertRejected("maintenance_windows_created_by_fkey", "maintenance_windows", with(valid(), "created_by", userId + 999_999));
+            assertRejected("maintenance_windows_updated_by_fkey", "maintenance_windows", with(valid(), "updated_by", userId + 999_999));
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM maintenance_windows", Long.class)).isZero();
+        }
+
+        @Test
+        void deletingTheAuthorKeepsTheWindowWithNullAuthor() {
+            long author = insertUser("mw-author@example.com");
+            long id = insert("maintenance_windows", with(valid(), "created_by", author, "updated_by", author));
+            jdbcTemplate.update("DELETE FROM users WHERE id = ?", author);
+            Map<String, Object> row = jdbcTemplate.queryForMap("SELECT created_by, updated_by, title FROM maintenance_windows WHERE id = ?", id);
+            assertThat(row.get("created_by")).isNull();
+            assertThat(row.get("updated_by")).isNull();
+            assertThat(row.get("title")).isEqualTo("점검");
+        }
+    }
+
+    @Nested
+    class ServiceModeTable {
+        private final java.sql.Timestamp t0 = java.sql.Timestamp.from(java.time.Instant.parse("2026-12-13T00:00:00Z"));
+
+        @Test
+        void defaultRowExistsAndOnlyIdOneIsAllowed() {
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM service_mode WHERE id = 1 AND enabled = FALSE", Long.class)).isEqualTo(1);
+            assertRejected("ck_service_mode_single_row", "service_mode", Map.of("id", 2, "enabled", true, "updated_at", t0));
+            assertRejected("service_mode_pkey", "service_mode", Map.of("id", 1, "enabled", true, "updated_at", t0));
+            Map<String, Object> nullId = new LinkedHashMap<>();
+            nullId.put("id", null);
+            nullId.put("enabled", true);
+            nullId.put("updated_at", t0);
+            assertRejected("id", "service_mode", nullId);
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM service_mode", Long.class)).isEqualTo(1);
+        }
+
+        @Test
+        void rejectsNullsAndTooLongMessageOnTheSingleRow() {
+            for (String column : new String[] {"enabled", "updated_at", "version"}) {
+                assertThatThrownBy(() -> jdbcTemplate.update("UPDATE service_mode SET " + column + " = NULL WHERE id = 1"))
+                        .as(column).isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining(column);
+            }
+            assertThatThrownBy(() -> jdbcTemplate.update("UPDATE service_mode SET message = ? WHERE id = 1", "m".repeat(501)))
+                    .isInstanceOf(DataAccessException.class).satisfies(e -> assertThat(sqlState(e)).isEqualTo("22001"));
+            assertThatThrownBy(() -> jdbcTemplate.update("UPDATE service_mode SET updated_by = ? WHERE id = 1", userId + 999_999))
+                    .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("service_mode_updated_by_fkey");
+            String emoji = new String(Character.toChars(0x1F600));
+            assertThat(jdbcTemplate.update("UPDATE service_mode SET message = ?, expected_end_at = NULL WHERE id = 1", emoji.repeat(500))).isEqualTo(1);
+            assertThat(jdbcTemplate.update("UPDATE service_mode SET message = NULL WHERE id = 1")).isEqualTo(1);
+        }
+
+        @Test
+        void deletingTheUpdaterKeepsTheRowWithNullUpdater() {
+            long admin = insertUser("sm-updater@example.com");
+            jdbcTemplate.update("UPDATE service_mode SET updated_by = ?, enabled = TRUE WHERE id = 1", admin);
+            jdbcTemplate.update("DELETE FROM users WHERE id = ?", admin);
+            Map<String, Object> row = jdbcTemplate.queryForMap("SELECT updated_by, enabled FROM service_mode WHERE id = 1");
+            assertThat(row.get("updated_by")).isNull();
+            assertThat(row.get("enabled")).isEqualTo(true);
+        }
+    }
 }

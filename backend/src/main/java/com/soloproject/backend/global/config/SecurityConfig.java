@@ -1,5 +1,7 @@
 package com.soloproject.backend.global.config;
 
+import java.time.Clock;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,13 +17,18 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import com.soloproject.backend.global.security.AuthenticatedUserConverter;
 import com.soloproject.backend.global.security.EmailVerifiedAuthorizationManager;
 import com.soloproject.backend.global.security.JsonSecurityErrorHandler;
+import com.soloproject.backend.maintenance.MaintenanceGateFilter;
+import com.soloproject.backend.maintenance.ServiceModeCache;
 
 /**
  * 보안 설정 (API §1.4, §2).
@@ -68,6 +75,12 @@ public class SecurityConfig {
     public static final String PUBLIC_NOTICE_LIST_PATH = "/api/v1/notices";
     public static final String PUBLIC_NOTICE_DETAIL_PATH = "/api/v1/notices/{id}";
 
+    /** PX X9 공개 점검 안내·서비스 상태 (API §9.4, 인증 불필요, GET만) */
+    public static final String PUBLIC_MAINTENANCE_PATH = "/api/v1/maintenance";
+    public static final String PUBLIC_SERVICE_STATUS_PATH = "/api/v1/service-status";
+    /** 회원가입 (인증 불필요, X9 점검 차단 대상) */
+    public static final String SIGNUP_PATH = "/api/v1/auth/signup";
+
     /** PX X6 이메일 인증이 기본으로 필요한 경로 (본인 데이터 API 전체, 금융 API 7개 그룹 포함) */
     public static final String ME_PATHS = "/api/v1/me/**";
     /** 내 정보 조회 (X6 이메일 인증 예외, JWT 필요) */
@@ -90,6 +103,14 @@ public class SecurityConfig {
     static final RequestMatcher EMAIL_VERIFICATION_REQUIRED = PathPatternRequestMatcher.withDefaults().matcher(ME_PATHS);
 
     /**
+     * PX X9 점검 차단 대상 (SPEC §10.7 접근표). 익명으로 들어오는 회원가입 POST 하나와, 인증된 요청의 {@value #ME_PATHS} 중 이메일 인증 예외 3개를 뺀
+     * 모든 경로(금융 API와 앞으로 생길 /me 하위 업무 API). 관리자·로그인·계정 복구·공개 조회는 대상이 아니다.
+     */
+    static final RequestMatcher MAINTENANCE_ANONYMOUS_BLOCKED = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, SIGNUP_PATH);
+    static final RequestMatcher MAINTENANCE_AUTHENTICATED_BLOCKED = new AndRequestMatcher(EMAIL_VERIFICATION_REQUIRED,
+            new NegatedRequestMatcher(EMAIL_VERIFICATION_EXEMPT));
+
+    /**
      * H2 콘솔을 인증 없이 열지 (2026-12-04 P6-7d 개선 F3). h2 프로필이 켜져 있고 콘솔 설정도 true일 때만 연다.
      * 다른 프로필에서 콘솔 설정만 true로 바꾸면 콘솔 경로는 일반 API처럼 인증이 필요하다(JWT가 없으면 401).
      */
@@ -102,6 +123,7 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JsonSecurityErrorHandler errorHandler,
                                                    AuthenticatedUserConverter authenticatedUserConverter,
                                                    EmailVerifiedAuthorizationManager emailVerified,
+                                                   ServiceModeCache serviceModeCache, Clock clock,
                                                    @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled,
                                                    Environment env)
             throws Exception {
@@ -115,7 +137,7 @@ public class SecurityConfig {
             .httpBasic(basic -> basic.disable())
             .logout(logout -> logout.disable())
             .authorizeHttpRequests(auth -> {
-                auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/signup", "/api/v1/auth/login").permitAll()
+                auth.requestMatchers(HttpMethod.POST, SIGNUP_PATH, "/api/v1/auth/login").permitAll()
                     // PX X4: 비밀번호 재설정 요청·확인 POST 두 경로만 (와일드카드 없음)
                     .requestMatchers(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH, PASSWORD_RESET_CONFIRM_PATH).permitAll()
                     // PX X5: 이메일 인증 확인 POST 한 경로만 (재요청은 인증된 본인만 하므로 열지 않는다)
@@ -123,6 +145,8 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/api/health", "/api/v1/categories").permitAll()
                     // PX X8: 공개 공지 조회 GET 두 경로만 (관리자 공지 경로·다른 메서드는 열지 않는다)
                     .requestMatchers(HttpMethod.GET, PUBLIC_NOTICE_LIST_PATH, PUBLIC_NOTICE_DETAIL_PATH).permitAll()
+                    // PX X9: 공개 점검 안내·서비스 상태 GET 두 경로만
+                    .requestMatchers(HttpMethod.GET, PUBLIC_MAINTENANCE_PATH, PUBLIC_SERVICE_STATUS_PATH).permitAll()
                     .requestMatchers("/error").permitAll();
                 if (h2Console) {
                     auth.requestMatchers(H2_CONSOLE_PATH).permitAll(); // h2 프로필 + 콘솔 설정 true일 때만 (F3)
@@ -151,7 +175,10 @@ public class SecurityConfig {
                 }))
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint(errorHandler)
-                .accessDeniedHandler(errorHandler));
+                .accessDeniedHandler(errorHandler))
+            // PX X9: JWT 인증 뒤·인가 앞의 점검 차단 (401 → 503 → 403 → 404, SPEC §10.1). 빈으로 등록하지 않는다
+            .addFilterBefore(new MaintenanceGateFilter(MAINTENANCE_ANONYMOUS_BLOCKED, MAINTENANCE_AUTHENTICATED_BLOCKED,
+                    serviceModeCache, errorHandler, clock), AuthorizationFilter.class);
         return http.build();
     }
 

@@ -75,7 +75,12 @@ public enum ErrorCode {
      * 계정·역할 트랜잭션이 사용자 행 잠금을 5초 안에 얻지 못해 전체 롤백됨 (PX X1·X3~X7, SPEC §6·§10.8). 원인 사슬 SQLSTATE 55P03일 때만.
      * 아무것도 반영되지 않았고 자동 재시도하지 않는다. 응답에 {@code Retry-After: 5}를 준다(API §1.3).
      */
-    RESOURCE_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "다른 작업이 진행 중이라 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    RESOURCE_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "다른 작업이 진행 중이라 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    /** PX X9 점검 모드 ON: 회원가입·/me 차단 대상 API (SPEC §10.7). 종료 예정이 미래면 Retry-After */
+    SERVICE_MAINTENANCE(HttpStatus.SERVICE_UNAVAILABLE, "서비스 점검 중입니다. 점검이 끝난 뒤 다시 이용해 주세요."),
+    /** PX X9 점검 상태 조회 실패(UNKNOWN, OFF가 아님): 차단 대상 API (SPEC §10.7 Q4). Retry-After 30 */
+    SERVICE_STATUS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
+            "서비스 상태를 확인할 수 없어 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String defaultMessage;

@@ -24,6 +24,8 @@ import com.soloproject.backend.auth.dto.PasswordResetConfirmRequest;
 import com.soloproject.backend.auth.dto.PasswordResetRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.global.ratelimit.RateLimitInterceptor;
+import com.soloproject.backend.maintenance.dto.MaintenanceWindowRequest;
+import com.soloproject.backend.maintenance.dto.ServiceModeRequest;
 import com.soloproject.backend.notice.dto.NoticeRequest;
 import com.soloproject.backend.profile.dto.ProfileRequest;
 import com.soloproject.backend.transaction.dto.CreateTransactionRequest;
@@ -53,11 +55,12 @@ public class WebConfig implements WebMvcConfigurer {
      * PX X3에서 비밀번호 변경 요청을 추가했다(API §9 새 요청 DTO는 엄격).
      * PX X8(2026-12-11 D7): X7 역할 변경 요청(등록 누락 보완)과 공지 생성·수정 요청을 추가했다. 운영 Controller의 모든 {@code @RequestBody}
      * 타입이 여기 있거나 JsonNode 예외인지 {@code StrictRequestBodyCompletenessUnitTest}가 확인한다.
+     * PX X9: 점검 안내 등록·수정 요청과 점검 모드 변경 요청을 추가했다.
      */
     static final List<Class<?>> STRICT_BODY_TYPES = List.of(SignupRequest.class, LoginRequest.class, ProfileRequest.class,
             CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class,
             PasswordResetRequest.class, PasswordResetConfirmRequest.class, EmailVerificationConfirmRequest.class,
-            RoleChangeRequest.class, NoticeRequest.class);
+            RoleChangeRequest.class, NoticeRequest.class, MaintenanceWindowRequest.class, ServiceModeRequest.class);
 
     /** JSON 변환기의 기본 지원 형식과 같게 둔다. 등록한 타입은 여기 없는 형식이면 이 변환기로 읽지 않는다 */
     static final List<MediaType> STRICT_MEDIA_TYPES = List.of(MediaType.APPLICATION_JSON, new MediaType("application", "*+json"));

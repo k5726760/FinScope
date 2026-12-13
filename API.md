@@ -18,7 +18,7 @@
 ### 1.1 주소와 형식
 - 외부 API 기본 경로: `/api/v1`. 내부 Analytics API: `/internal/v1`(§7).
 - 사용자 데이터는 **`/api/v1/me/...`** 경로로만 접근한다. 경로·쿼리·본문에 `userId`를 받지 않는다(AGENTS.md §5).
-  - **예외 (PX X7, 2026-12-09 X0 반영, 미구현):** 관리자 API(`/api/v1/admin/**`, §9.3)는 대상 리소스 id로 `userId`를 경로에 받는다(`PUT /api/v1/admin/users/{userId}/role`). 이 값은 **행위자가 아니라 대상**이며, 행위자는 항상 인증 주체(JWT)다. 관리자 API로 다른 사용자의 금융 데이터를 조회·수정하지 않는다(SPEC §10.1).
+  - **예외 (PX X7, 2026-12-09 X0 반영, 2026-12-11 DONE):** 관리자 API(`/api/v1/admin/**`, §9.3)는 대상 리소스 id로 `userId`를 경로에 받는다(`PUT /api/v1/admin/users/{userId}/role`). 이 값은 **행위자가 아니라 대상**이며, 행위자는 항상 인증 주체(JWT)다. 관리자 API로 다른 사용자의 금융 데이터를 조회·수정하지 않는다(SPEC §10.1).
 - 요청·응답 본문: `application/json; charset=UTF-8`. 파일 업로드만 `multipart/form-data`.
 - 모든 응답에 `X-Request-Id` 헤더를 준다. 요청에 있으면 그 값을 쓰고, 없으면 서버가 만든다. 에러 응답의 `traceId`와 같은 값이다.
 ### 1.2 값 표현
@@ -55,7 +55,7 @@
 | `If-Match` | 요청 | 낙관적 락. 조회 때 받은 `ETag` 값을 큰따옴표까지 그대로 보낸다(예: `"3"`). Swagger 문서에는 고정 예시를 두지 않는다(2026-12-03, 예시 값이 입력 칸에 미리 채워져 실제 버전과 다른 값이 전송되던 문제) |
 | `ETag` | 응답 | 리소스 버전. 형식 `"<version>"` (예: `"3"`) |
 | `X-Request-Id` | 요청·응답 | 요청 추적 |
-| `Retry-After` | 응답 | (PX, 미구현) `429 TOO_MANY_REQUESTS`·`503 SERVICE_MAINTENANCE`·`503 SERVICE_STATUS_UNAVAILABLE`·`503 RESOURCE_BUSY`에서 다시 시도할 때까지의 초(정수). 계산 규칙은 SPEC §10.3·§10.7·§10.8. 기존 `503 ANALYSIS_IN_PROGRESS`에는 주지 않는다 |
+| `Retry-After` | 응답 | (PX, `429`·`RESOURCE_BUSY`는 X2·X3~X7 구현, 점검 `503` 두 개는 X9 구현) `429 TOO_MANY_REQUESTS`·`503 SERVICE_MAINTENANCE`·`503 SERVICE_STATUS_UNAVAILABLE`·`503 RESOURCE_BUSY`에서 다시 시도할 때까지의 초(정수). 계산 규칙은 SPEC §10.3·§10.7·§10.8. 기존 `503 ANALYSIS_IN_PROGRESS`에는 주지 않는다 |
 ### 1.4 CORS (Vue 프론트엔드)
 - 허용 출처: 환경 변수 `APP_CORS_ALLOWED_ORIGINS` (개발 기본값 `http://localhost:5173`). `*`은 쓰지 않는다.
 - 허용 메서드: `GET, POST, PUT, PATCH, DELETE, OPTIONS`
@@ -148,9 +148,9 @@
 ### 2.1 방식
 - **JWT Access 토큰만** 쓴다. 서명 `HS256`, 비밀키는 환경 변수 `APP_JWT_SECRET`(32바이트 이상).
 - 유효 기간 **60분**. 클레임: `sub`(사용자 ID), `iat`, `exp`. 이메일 등 개인정보는 넣지 않는다.
-  - **(PX X1, 2026-12-09 X0 반영, 미구현)** 클레임 `ver`(정수, 발급 시점의 `users.token_version`)를 추가한다. 역할·이메일·인증 상태는 토큰에 넣지 않는다.
+  - **(PX X1, 2026-12-09 X0 반영, 2026-12-10 구현)** 클레임 `ver`(정수, 발급 시점의 `users.token_version`)를 추가한다. 역할·이메일·인증 상태는 토큰에 넣지 않는다.
 - 서버는 토큰을 저장하지 않는다(stateless).
-  - **(PX X1, 미구현)** 토큰은 계속 저장하지 않지만, 서버는 인증할 때마다 `users` 행을 1회 읽어 사용자 존재·`ver` 일치·역할·이메일 인증 상태를 확인한다. `ver`가 없거나 다르면 `401`. 인증 조회 중 DB 오류는 `500`이며 클라이언트는 이때 토큰을 버리지 않는다(SPEC §10.1).
+  - **(PX X1, 2026-12-10 구현)** 토큰은 계속 저장하지 않지만, 서버는 인증할 때마다 `users` 행을 1회 읽어 사용자 존재·`ver` 일치·역할·이메일 인증 상태를 확인한다. `ver`가 없거나 다르면 `401`. 인증 조회 중 DB 오류는 `500`이며 클라이언트는 이때 토큰을 버리지 않는다(SPEC §10.1).
 - 비밀번호는 BCrypt(cost 10)로 저장한다.
 ### 2.2 Vue에서의 토큰 보관
 - 토큰은 **메모리(Pinia store)에 두고 `sessionStorage`에 복사**한다. 새로고침해도 유지되고, 탭을 닫으면 지워진다.
@@ -159,7 +159,7 @@
 - XSS로 토큰이 탈취될 수 있으므로: 사용자 데이터(거래 설명 등)를 `v-html`로 출력하지 않는다. 배포 시 `Content-Security-Policy` 헤더를 둔다.
 ### 2.3 Access 토큰만 쓸 때의 한계 (README에 명시)
 - 로그아웃은 클라이언트가 토큰을 버리는 것이다. 이미 발급된 토큰은 만료(최대 60분)까지 서버가 막을 수 없다.
-  - **(PX X1 이후, 미구현)** 개별 토큰 하나만 서버에서 막는 기능은 여전히 없다. 대신 모든 기기 로그아웃·비밀번호 변경·재설정·역할 변경 때 `token_version`이 올라 그 사용자의 기존 토큰이 **모두** 다음 요청부터 401이 된다. 이미 인증을 통과해 처리 중인 요청은 끝까지 처리된다(SPEC §10.1).
+  - **(PX X1 이후, 구현)** 개별 토큰 하나만 서버에서 막는 기능은 여전히 없다. 대신 모든 기기 로그아웃·비밀번호 변경·재설정·역할 변경 때 `token_version`이 올라 그 사용자의 기존 토큰이 **모두** 다음 요청부터 401이 된다. 이미 인증을 통과해 처리 중인 요청은 끝까지 처리된다(SPEC §10.1).
 - 60분이 지나면 작업 중이라도 다시 로그인해야 한다.
 - 확장할 때는 Refresh 토큰(재발급 시 교체)과 `refresh_tokens` 테이블을 추가한다.
 ### 2.4 엔드포인트
@@ -196,7 +196,7 @@
 ```json
 {"userId":1,"email":"demo@example.com","createdAt":"2026-11-24T15:31:00+09:00"}
 ```
-- **(PX X1, 미구현)** 응답에 `role`(`"ROLE_USER"`·`"ROLE_ADMIN"`)과 `emailVerified`(boolean)를 추가한다(추가형). 계정 관련 PX API는 §9.2.
+- **(PX X1, 2026-12-10 구현)** 응답에 `role`(`"ROLE_USER"`·`"ROLE_ADMIN"`)과 `emailVerified`(boolean)를 추가한다(추가형). 계정 관련 PX API는 §9.2.
 ## 3. 재무 프로필
 #### `GET /api/v1/me/financial-profile`
 - `200 OK`, `ETag: "3"`
@@ -923,13 +923,13 @@
   - Python: Pydantic 모델(`extra="forbid"`)로 §7 예시 JSON을 그대로 파싱하는 pytest를 둔다.
   - Java: `AnalyticsClient` 테스트에서 WireMock이 §7 예시 응답을 돌려주게 하고, 내부 DTO로 파싱되는지 확인한다. 요청 본문이 snake_case인지 검사한다.
 - 이 문서의 JSON 예시를 바꾸면 위 테스트의 fixture도 함께 바꾼다.
-## 9. PX 추가 API (2026-12-09 X0 명세 반영, **X1~X8 DONE, X9~ 미구현**)
-> 이 절의 엔드포인트는 아직 구현되지 않았다. 정책은 SPEC §10, DB는 SCHEMA §12가 기준이다. 모든 새 요청 DTO는 알 수 없는 필드를 거부하는 엄격 DTO(§1.5 F7 방식)로 등록한다. 오류는 SPEC §6 코드만 쓴다. 이메일·토큰·비밀번호는 로그와 오류 메시지에 남기지 않는다. 표의 "점검"은 실제 점검 모드(`ON`·`UNKNOWN`)에서 허용(○)·차단(×)이다(SPEC §10.7). "인증 메일"은 X6 이후 이메일 미인증 사용자 허용 여부다.
+## 9. PX 추가 API (2026-12-09 X0 명세 반영, **X1~X9 DONE, X10~ 미구현**)
+> X1~X8 엔드포인트는 구현됐고(DONE), X9 엔드포인트도 2026-12-13 구현됐다(DONE·로컬 커밋). X10 이후 항목은 아직 구현되지 않았다. 정책은 SPEC §10, DB는 SCHEMA §12가 기준이다. 모든 새 요청 DTO는 알 수 없는 필드를 거부하는 엄격 DTO(§1.5 F7 방식)로 등록한다. 오류는 SPEC §6 코드만 쓴다. 이메일·토큰·비밀번호는 로그와 오류 메시지에 남기지 않는다. 표의 "점검"은 실제 점검 모드(`ON`·`UNKNOWN`)에서 허용(○)·차단(×)이다(SPEC §10.7). "인증 메일"은 X6 이후 이메일 미인증 사용자 허용 여부다.
 ### 9.1 공통
 - 인증: 기존 JWT + `ver` 클레임(§2.1). 응답 구분 401 → 점검 503 → 403 → 404는 SPEC §10.1.
 - 새 오류 응답: `403 FORBIDDEN`, `403 EMAIL_NOT_VERIFIED`, `429 TOO_MANY_REQUESTS`(`Retry-After`), `503 SERVICE_MAINTENANCE`(조건부 `Retry-After`), `503 SERVICE_STATUS_UNAVAILABLE`(`Retry-After: 30`), `503 RESOURCE_BUSY`(`Retry-After: 5`), `400 INVALID_TOKEN`, `400 CURRENT_PASSWORD_MISMATCH`, `400 TARGET_EMAIL_NOT_VERIFIED`, `409 LAST_ADMIN_REQUIRED`, `409 NOTICE_PIN_LIMIT_EXCEEDED` (2026-12-09 Q1~Q8·U1 확정, SPEC §6). 본문은 기존 공통 형식이고 `errors`는 입력 검증 실패에만 있다.
 - 목록은 §1.6 커서 방식(`limit` 1~100, 기본 50).
-- **X6 이메일 인증 보호 (2026-12-11 확정·구현, 관련 통합 검증 대기, SPEC §10.4 "X6 세부"):** 기존 금융 API 17개 조합(`GET`·`PUT /api/v1/me/financial-profile`, `POST`·`GET /api/v1/me/transactions`, `GET`·`PATCH`·`DELETE /api/v1/me/transactions/{transactionId}`, `PATCH /api/v1/me/transactions/{transactionId}/expense-type`, `POST`·`GET /api/v1/me/imports`, `GET /api/v1/me/imports/{importId}`, `GET /api/v1/me/forecast`, `GET /api/v1/me/runway`, `POST /api/v1/me/runway/simulations`, `POST /api/v1/me/income-simulations`, `GET /api/v1/me/alerts`, `PATCH /api/v1/me/alerts/{alertId}/read`)은 JWT와 이메일 인증이 모두 필요하다. 이메일 미인증이면 `403 EMAIL_NOT_VERIFIED`("이메일 인증이 필요합니다. 이메일 인증을 완료한 후 다시 이용해 주세요.", 공통 오류 형식)다. `/api/v1/me/**`에서 JWT만 필요한 예외는 `GET /api/v1/me`, `POST /api/v1/me/logout-all`, `PUT /api/v1/me/password` 3개뿐이다. 토큰 문제는 기존대로 `401`이 먼저이고, 관리자 경로의 권한 거부는 `403 FORBIDDEN`이다. 미인증이면 없는 `/me` 하위 경로·지원하지 않는 메서드도 `404`·`405` 대신 `403`이다. 요청·응답 본문은 바뀌지 않았고 각 API의 OpenAPI 응답에 `403`을 추가했다. 인증 확인 뒤에는 같은 JWT를 그대로 쓴다.
+- **X6 이메일 인증 보호 (2026-12-11 확정·구현·검증 완료, X6 DONE, SPEC §10.4 "X6 세부"):** 기존 금융 API 17개 조합(`GET`·`PUT /api/v1/me/financial-profile`, `POST`·`GET /api/v1/me/transactions`, `GET`·`PATCH`·`DELETE /api/v1/me/transactions/{transactionId}`, `PATCH /api/v1/me/transactions/{transactionId}/expense-type`, `POST`·`GET /api/v1/me/imports`, `GET /api/v1/me/imports/{importId}`, `GET /api/v1/me/forecast`, `GET /api/v1/me/runway`, `POST /api/v1/me/runway/simulations`, `POST /api/v1/me/income-simulations`, `GET /api/v1/me/alerts`, `PATCH /api/v1/me/alerts/{alertId}/read`)은 JWT와 이메일 인증이 모두 필요하다. 이메일 미인증이면 `403 EMAIL_NOT_VERIFIED`("이메일 인증이 필요합니다. 이메일 인증을 완료한 후 다시 이용해 주세요.", 공통 오류 형식)다. `/api/v1/me/**`에서 JWT만 필요한 예외는 `GET /api/v1/me`, `POST /api/v1/me/logout-all`, `PUT /api/v1/me/password` 3개뿐이다. 토큰 문제는 기존대로 `401`이 먼저이고, 관리자 경로의 권한 거부는 `403 FORBIDDEN`이다. 미인증이면 없는 `/me` 하위 경로·지원하지 않는 메서드도 `404`·`405` 대신 `403`이다. 요청·응답 본문은 바뀌지 않았고 각 API의 OpenAPI 응답에 `403`을 추가했다. 인증 확인 뒤에는 같은 JWT를 그대로 쓴다.
 - 요청 제한(U1·Q2 확정): 엔드포인트 전체 한도는 로그인 1분 120회, 재설정 요청 1시간 120회, 재설정 확인 1분 120회, 인증 확인 1분 120회, 인증 메일 재요청 1분 60회, 비밀번호 변경 1분 60회이고 IP·이메일·사용자 한도와 함께 항상 적용한다. 검사 순서·창·`Retry-After`·포화 처리는 SPEC §10.3. 문자열 길이는 유니코드 코드 포인트 수로 센다(SPEC §10.7).
 - 관리자 쓰기 요청 중 수정 대상에 `version`이 있는 것(공지·점검 일정·점검 모드)은 `If-Match` 필수(없으면 `400`, 다르면 `409 CONCURRENT_MODIFICATION`)이고 응답에 새 `ETag`를 준다.
 ### 9.2 계정 (X1·X3~X5)
@@ -940,10 +940,10 @@
 | `GET /api/v1/me` (기존) | 필요 | + `role`, `emailVerified`(X1) | `401` | ○ | ○ |
 | `POST /api/v1/me/logout-all` (X1) | 필요 | 본문 없음 → `204` | `401`, `503 RESOURCE_BUSY` | ○ | ○ |
 | `PUT /api/v1/me/password` (X3, 2026-12-10 구현·검증 완료(unitTest·전체 integrationTest)) | 필요 | `{"currentPassword","newPassword"}` → `204`(현재 토큰도 무효) | `400 CURRENT_PASSWORD_MISMATCH`, `400 INVALID_REQUEST`(형식·같은 비밀번호), `409 CONCURRENT_MODIFICATION`, `429`, `503 RESOURCE_BUSY` | ○ | ○ |
-| `POST /api/v1/auth/password-reset/request` (X4, 2026-12-10 구현·단위 검증 완료, 관련 통합 검증 대기) | 없음 | `{"email"}` → 항상 `202` + 같은 본문 `{"message":"입력한 이메일로 안내를 보냈습니다. 메일이 오지 않으면 잠시 후 다시 요청해 주세요."}` (계정 한도 초과·잠금 대기 초과도 `202`, `Retry-After` 없음) | `400`(이메일 형식·알 수 없는 필드만), `429`(전체·IP), `500`(실제 내부 오류는 숨기지 않음) | ○ | — |
-| `POST /api/v1/auth/password-reset/confirm` (X4, 2026-12-10 구현·단위 검증 완료, 관련 통합 검증 대기) | 없음 | `{"token","newPassword"}` → `204`(본문·새 토큰 없음, 기존 토큰 모두 무효) | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`, `503 RESOURCE_BUSY` | ○ | — |
-| `POST /api/v1/auth/email-verification/request` (X5, 2026-12-11 구현·단위 검증 완료, 관련 통합 검증 대기) | 필요 | 본문 없음 → 미인증이면 `202` + `{"message":"인증 메일 발송을 요청했습니다. 메일이 오지 않으면 스팸 메일함을 확인하거나 1분 후 다시 요청해 주세요. 인증 메일은 1시간 이내 최대 3회 발급할 수 있습니다."}`, 이미 인증이면 `204`(본문 없음) | `401`(인증 없음·삭제된 사용자), `429`(전체 60/1분·사용자 60초 간격·1시간 3회, `Retry-After`), `503 RESOURCE_BUSY`(`Retry-After: 5`) | ○ | ○ |
-| `POST /api/v1/auth/email-verification/confirm` (X5, 2026-12-11 구현·단위 검증 완료, 관련 통합 검증 대기) | 없음 | `{"token"}` → `204`(본문·새 토큰 없음, 기존 JWT 유효) | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`(전체 120/1분·토큰 확인 IP 10/15분), `503 RESOURCE_BUSY` | ○ | — |
+| `POST /api/v1/auth/password-reset/request` (X4, 2026-12-10 DONE) | 없음 | `{"email"}` → 항상 `202` + 같은 본문 `{"message":"입력한 이메일로 안내를 보냈습니다. 메일이 오지 않으면 잠시 후 다시 요청해 주세요."}` (계정 한도 초과·잠금 대기 초과도 `202`, `Retry-After` 없음) | `400`(이메일 형식·알 수 없는 필드만), `429`(전체·IP), `500`(실제 내부 오류는 숨기지 않음) | ○ | — |
+| `POST /api/v1/auth/password-reset/confirm` (X4, 2026-12-10 DONE) | 없음 | `{"token","newPassword"}` → `204`(본문·새 토큰 없음, 기존 토큰 모두 무효) | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`, `503 RESOURCE_BUSY` | ○ | — |
+| `POST /api/v1/auth/email-verification/request` (X5, 2026-12-11 DONE) | 필요 | 본문 없음 → 미인증이면 `202` + `{"message":"인증 메일 발송을 요청했습니다. 메일이 오지 않으면 스팸 메일함을 확인하거나 1분 후 다시 요청해 주세요. 인증 메일은 1시간 이내 최대 3회 발급할 수 있습니다."}`, 이미 인증이면 `204`(본문 없음) | `401`(인증 없음·삭제된 사용자), `429`(전체 60/1분·사용자 60초 간격·1시간 3회, `Retry-After`), `503 RESOURCE_BUSY`(`Retry-After: 5`) | ○ | ○ |
+| `POST /api/v1/auth/email-verification/confirm` (X5, 2026-12-11 DONE) | 없음 | `{"token"}` → `204`(본문·새 토큰 없음, 기존 JWT 유효) | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`(전체 120/1분·토큰 확인 IP 10/15분), `503 RESOURCE_BUSY` | ○ | — |
 - 재설정 요청의 `202` 문구는 메일 발송을 보장하지 않는다(SPEC §10.2 Q1: 메일 실패에도 응답 유지, 자동 재발송 없음, 재요청은 이전 토큰 폐기 후 새 발급이며 요청 제한 그대로). 문구는 `message`라 바뀔 수 있다.
 - 재설정·인증 링크는 `{app.frontend.base-url}/password-reset#token=…`, `{…}/email-verification#token=…`이고 프론트엔드가 프래그먼트의 토큰을 본문으로 POST한다. 해당 화면은 `Referrer-Policy: no-referrer`를 둔다(P7).
 - `newPassword` 규칙은 회원가입 비밀번호(§2.4)와 같다.
@@ -976,7 +976,7 @@
   - `GET /api/v1/admin/admins`: `userId` 오름차순. `grantedAt`은 KST 초 단위이고 감사 기록이 없으면 `null`.
   - `GET /api/v1/admin/audit-logs`: `limit` 1~100(기본 50), `cursor`는 알림 목록과 같은 형식(틀리면 `400`, `errors[].field = cursor`). `detail`은 JSON 객체 또는 `null`, `createdAt`은 KST 초 단위. 감사 수정·삭제 API는 없다.
   - 감사 `detail.requestId`는 서버가 만든 요청 ID일 때만 있다(헤더 없음·형식 불일치로 생성된 값, 응답 `X-Request-Id`와 같음). 클라이언트가 보낸 `X-Request-Id`는 응답 헤더·`traceId`로는 그대로 돌아오지만 감사 기록에는 남지 않는다(SPEC §10.5 X7 구현 C, 2026-12-11 보안 보완).
-  - `GET /api/v1/admin/ops/summary`: 상태별 건수는 0건도 키를 준다. `serviceMode`는 X9 전까지 항상 `OFF`(SPEC §10.5 X7 구현 A).
+  - `GET /api/v1/admin/ops/summary`: 상태별 건수는 0건도 키를 준다. `serviceMode`는 X9 전까지 항상 `OFF`였다(SPEC §10.5 X7 구현 A). X9(2026-12-13)부터 실제 판정 상태 `ON`·`OFF`·`UNKNOWN`을 준다.
 ### 9.4 공지·점검 (X8·X9)
 | 메서드·경로 | 인증 | 요청 → 응답 |
 |---|---|---|
@@ -1004,6 +1004,14 @@
   - no-op(같은 값 PUT, 게시 중 publish, 초안 unpublish)은 `200`과 같은 `ETag`이고 아무것도 바뀌지 않는다. 이미 삭제된 공지의 DELETE는 버전과 관계없이 `204`(If-Match 누락은 `400`), 그 밖 요청은 `404`.
   - 공지 생성·수정·게시·게시 취소·삭제의 감사 `detail`에는 제목·본문·기간 원문이 없다(SPEC §10.6 D3). `requestId`는 서버 생성 값만.
   - (X7 보완, D7) `PUT /api/v1/admin/users/{userId}/role`도 엄격 DTO다: 알 수 없는 필드는 `400 INVALID_REQUEST`(`errors[].reason = unknown or not allowed field`), 아무것도 바뀌지 않는다.
+- (X9 2026-12-13 DONE·로컬 커밋, SPEC §10.7 "X9 구현" E1~E9) 점검 세부:
+  - 공개 2개(`GET /api/v1/maintenance`·`GET /api/v1/service-status`)는 GET만 공개한다. 관리자 7개(점검 모드 GET·PUT, 점검 안내 목록·생성·상세·수정·취소)는 `/api/v1/admin/**` `ROLE_ADMIN` 규칙이고, 변경 트랜잭션 안에서 `ROLE_CHANGE` 공유 잠금 뒤 행위자 역할을 다시 확인해 아니면 `403 FORBIDDEN`이다.
+  - `GET /api/v1/service-status`: `{"mode","message","expectedEndAt","checkedAt"}`. `message`·`expectedEndAt`은 `ON`일 때만, `OFF`·`UNKNOWN`은 `null`. 시각은 `+09:00` 초 단위.
+  - `GET·PUT /api/v1/admin/service-mode`: 응답 `{"enabled","message","expectedEndAt","updatedAt"}` + `ETag`. PUT은 `ServiceModeRequest`(엄격 DTO, `enabled` 필수) 전체 교체, `If-Match` 필수(누락 `400`, 불일치 `409 CONCURRENT_MODIFICATION`). 같은 값은 no-op `200`(같은 `ETag`, 감사 없음). `message` 1~500 코드 포인트(공백만·NUL·서로게이트 `400`), `expectedEndAt` 과거 허용·초 단위 버림.
+  - 점검 안내: 요청 `MaintenanceWindowRequest`(엄격 DTO) `{"title","body","scheduledStartAt","scheduledEndAt"}`, 응답 `{"id","title","body","scheduledStartAt","scheduledEndAt","status","createdBy","updatedBy","createdAt","updatedAt","version"}` + `ETag`(목록은 `{"items","nextCursor","hasNext"}`). 생성 `201`(`SCHEDULED`). PUT·cancel은 `If-Match` 필수, 취소된 안내의 PUT은 `409 CONCURRENT_MODIFICATION`, 재취소는 `200` no-op. 목록 `limit` 1~100(기본 20), `cursor = base64url({"k":[id]})`(틀리면 `400`, `field = cursor`), `id` 내림차순. 삭제 API 없음.
+  - `GET /api/v1/maintenance`: `current`(시작 ≤ 지금 < 종료)와 `upcoming`(시작 > 지금), 둘 다 `SCHEDULED`이고 시작 시각·id 순. 항목 `{"id","title","body","scheduledStartAt","scheduledEndAt"}`.
+  - 점검 차단 응답: `ON` → `503 SERVICE_MAINTENANCE`(`expectedEndAt`이 미래면 `Retry-After` = 남은 초 올림·최대 86,400), `UNKNOWN` → `503 SERVICE_STATUS_UNAVAILABLE` + `Retry-After: 30`. 공통 오류 형식 그대로.
+  - 감사 `detail`에 점검 문구·안내 제목·본문 원문은 없다. `requestId`는 서버 생성 값만.
 ### 9.5 소득 유형 필드 (X11·X12)
 | 필드 (외부) | 저장 컬럼 | 타입 | 규칙 |
 |---|---|---|---|

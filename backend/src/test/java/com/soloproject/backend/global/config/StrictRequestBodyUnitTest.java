@@ -27,6 +27,8 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 import com.soloproject.backend.admin.dto.RoleChangeRequest;
 import com.soloproject.backend.auth.dto.LoginRequest;
+import com.soloproject.backend.maintenance.dto.MaintenanceWindowRequest;
+import com.soloproject.backend.maintenance.dto.ServiceModeRequest;
 import com.soloproject.backend.notice.dto.NoticeRequest;
 import com.soloproject.backend.auth.dto.PasswordChangeRequest;
 import com.soloproject.backend.auth.dto.EmailVerificationConfirmRequest;
@@ -133,13 +135,14 @@ class StrictRequestBodyUnitTest {
     /**
      * 메서드 이름은 기존 결과와 비교하려고 그대로 둔다. PX X5(2026-12-11)부터 승인된 엄격 본문은 9종이었고(이메일 인증 확인 추가),
      * PX X8(2026-12-11 D7, 의도된 변경)에서 X7 역할 변경 요청(등록 누락 보완)과 공지 요청을 더해 11종이다.
+     * PX X9(2026-12-13, 의도된 변경)에서 점검 안내 요청과 점검 모드 요청을 더해 13종이다.
      */
     @Test
     void exactlyTheEightApprovedTypesAreStrict() {
         assertThat(WebConfig.STRICT_BODY_TYPES).containsExactlyInAnyOrder(SignupRequest.class, LoginRequest.class,
                 ProfileRequest.class, CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class,
                 PasswordResetRequest.class, PasswordResetConfirmRequest.class, EmailVerificationConfirmRequest.class,
-                RoleChangeRequest.class, NoticeRequest.class);
+                RoleChangeRequest.class, NoticeRequest.class, MaintenanceWindowRequest.class, ServiceModeRequest.class);
         JacksonJsonHttpMessageConverter c = strictConverter();
         for (Class<?> t : WebConfig.STRICT_BODY_TYPES) {
             assertThat(c.getMappersForType(t)).as(t.getSimpleName()).containsKeys(MediaType.APPLICATION_JSON);
@@ -223,6 +226,21 @@ class StrictRequestBodyUnitTest {
         for (Map.Entry<Class<?>, String> e : VALID.entrySet()) {
             assertUnsupportedField(readFails(e.getKey(), plus(e.getValue(), "\"role\":\"ADMIN\"")), "role");
         }
+    }
+
+    /** PX X9: 점검 안내·점검 모드 요청도 알 수 없는 필드(값이 null이어도)를 거부하고, 정상 본문은 관대한 변환기와 같게 읽는다 */
+    @Test
+    void maintenanceRequestsAreStrict() throws Exception {
+        String window = "{\"title\":\"t\",\"body\":\"b\",\"scheduledStartAt\":\"2026-12-20T02:00:00+09:00\","
+                + "\"scheduledEndAt\":\"2026-12-20T04:00:00+09:00\"}";
+        String mode = "{\"enabled\":true,\"message\":null,\"expectedEndAt\":\"2026-12-20T04:00:00+09:00\"}";
+        assertThat(read(strictConverter(), MaintenanceWindowRequest.class, window))
+                .isEqualTo(read(lenientConverter(), MaintenanceWindowRequest.class, window));
+        assertThat(read(strictConverter(), ServiceModeRequest.class, mode)).isEqualTo(read(lenientConverter(), ServiceModeRequest.class, mode));
+        assertUnsupportedField(readFails(MaintenanceWindowRequest.class, plus(window, "\"status\":\"CANCELLED\"")), "status");
+        assertUnsupportedField(readFails(MaintenanceWindowRequest.class, plus(window, "\"extra\":null")), "extra");
+        assertUnsupportedField(readFails(ServiceModeRequest.class, plus(mode, "\"version\":3")), "version");
+        assertUnsupportedField(readFails(ServiceModeRequest.class, plus(mode, "\"updatedBy\":null")), "updatedBy");
     }
 
     @Test

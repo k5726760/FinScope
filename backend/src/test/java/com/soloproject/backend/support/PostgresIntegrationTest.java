@@ -16,6 +16,8 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import com.soloproject.backend.global.ratelimit.FixedWindowRateLimiter;
 import com.soloproject.backend.global.ratelimit.RateLimiterTestAccess;
+import com.soloproject.backend.maintenance.ServiceModeCache;
+import com.soloproject.backend.maintenance.ServiceModeCacheTestAccess;
 import com.soloproject.backend.support.TestDatabaseGuard.TestDbSettings;
 
 /**
@@ -92,6 +94,9 @@ public abstract class PostgresIntegrationTest {
     @Autowired
     protected CapturingAccountMailSender capturedMail;
 
+    @Autowired
+    protected ServiceModeCache serviceModeCache;
+
     /**
      * 각 테스트 전 초기화. 2026-12-08부터 {@link GuardedDatabaseReset}이 연결 하나로 세션 검사·파괴적 작업 검사
      * ({@link TestDatabaseGuard#assertDestructiveAllowed}: soloproject_test 한정·보존 표식·수동 DB·unitTest 금지)를 한 뒤
@@ -102,6 +107,21 @@ public abstract class PostgresIntegrationTest {
     @BeforeEach
     void guardAndCleanDatabase() throws SQLException {
         GuardedDatabaseReset.truncateAllExceptFlywayHistory(dataSource);
+        restoreServiceModeDefaultRow();
+    }
+
+    /**
+     * PX X9 E4 (테스트 전용): 공통 TRUNCATE가 V11의 service_mode 기본 행(id = 1, OFF)까지 비우므로 같은 초기화 안에서 되돌린다.
+     * V11이 아직 적용되지 않은 상태(V1~V10 마이그레이션 테스트가 target으로 되돌린 직후)에는 테이블이 없으므로 아무것도 하지 않는다.
+     * 운영 코드는 행이 없으면 UNKNOWN으로 판정하고 행을 만들지 않는다. 새 파괴적 경로가 아니다(INSERT ... ON CONFLICT DO NOTHING 하나).
+     * 이어서 이 컨텍스트의 점검 상태 캐시를 비워 이전 테스트의 ON·UNKNOWN·과거 값이 넘어가지 않게 한다.
+     */
+    private void restoreServiceModeDefaultRow() {
+        String table = jdbcTemplate.queryForObject("SELECT to_regclass('public.service_mode')::text", String.class);
+        if (table != null) {
+            jdbcTemplate.update("INSERT INTO service_mode (id, enabled, updated_at) VALUES (1, FALSE, now()) ON CONFLICT (id) DO NOTHING");
+        }
+        ServiceModeCacheTestAccess.reset(serviceModeCache);
     }
 
     /**

@@ -27,9 +27,10 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
     // 2026-12-10 PX X2: V8 account_tokens 추가
     // 2026-12-11 PX X7: V9 admin_audit_logs 추가
     // 2026-12-11 PX X8: V10 notices 추가
+    // 2026-12-13 PX X9: V11 maintenance_windows·service_mode 추가
     private static final List<String> SCHEMA_TABLES = List.of("account_tokens", "admin_audit_logs", "alerts", "financial_profiles", "idempotency_keys",
-            "import_batches", "monthly_pattern_snapshots", "notices", "outbox_events", "outbox_recoveries", "processed_events", "transactions",
-            "users");
+            "import_batches", "maintenance_windows", "monthly_pattern_snapshots", "notices", "outbox_events", "outbox_recoveries",
+            "processed_events", "service_mode", "transactions", "users");
 
     @Autowired
     private Flyway flyway;
@@ -47,7 +48,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
 
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(Arrays.stream(flyway.info().applied()).map(MigrationInfo::getVersion).map(Object::toString))
-                .contains("1", "2", "3", "4", "5", "9", "10");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
+                .contains("1", "2", "3", "4", "5", "9", "10", "11");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
         assertThat(Arrays.stream(flyway.info().applied()).allMatch(m -> m.getState().isApplied())).isTrue();
 
         List<String> tables = jdbcTemplate.queryForList(
@@ -127,6 +128,72 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         assertThat(statements).hasSize(2);   // 문장은 새 테이블·새 인덱스 2개뿐 (ALTER·UPDATE·DELETE·DROP·TRUNCATE·INSERT 문장 없음)
         assertThat(statements.get(0)).startsWith("CREATE TABLE NOTICES (");
         assertThat(statements.get(1)).startsWith("CREATE INDEX IDX_NOTICES_VISIBLE ON NOTICES");
+    }
+
+    /**
+     * V11 maintenance_windows·service_mode (PX X9, SCHEMA §12.5): 테이블·컬럼·제약·인덱스와 기본 행(id = 1, OFF)이 있고, V8~V10 체크섬은 그대로다
+     * (V1~V10 불변). V11 파일은 새 테이블 2개·인덱스 1개와 기본 행 INSERT 하나만 있다(기존 테이블·데이터를 바꾸는 ALTER·UPDATE·DELETE·DROP·TRUNCATE
+     * 없음). clean 없이 현재 스키마와 클래스패스의 파일만 읽는다.
+     */
+    @Test
+    void v11AddsMaintenanceTablesWithoutChangingEarlierMigrations() throws Exception {
+        assertThat(jdbcTemplate.queryForList("SELECT column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-') "
+                + "FROM information_schema.columns WHERE table_name = 'maintenance_windows' ORDER BY ordinal_position", String.class)).containsExactly(
+                "id:bigint:NO:-", "title:character varying:NO:-", "body:text:NO:-", "scheduled_start_at:timestamp with time zone:NO:-",
+                "scheduled_end_at:timestamp with time zone:NO:-", "status:character varying:NO:-", "created_by:bigint:YES:-",
+                "updated_by:bigint:YES:-", "created_at:timestamp with time zone:NO:-", "updated_at:timestamp with time zone:NO:-",
+                "version:bigint:NO:0");
+        assertThat(jdbcTemplate.queryForObject("SELECT is_identity FROM information_schema.columns WHERE table_name = 'maintenance_windows' "
+                + "AND column_name = 'id'", String.class)).isEqualTo("YES");
+        assertThat(jdbcTemplate.queryForList("SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint "
+                + "WHERE conrelid = 'maintenance_windows'::regclass ORDER BY conname", String.class)).satisfiesExactly(
+                c -> assertThat(c).startsWith("ck_maintenance_windows_body_length CHECK").contains("char_length(body)", "1", "2000"),
+                c -> assertThat(c).startsWith("ck_maintenance_windows_period CHECK").contains("scheduled_end_at > scheduled_start_at"),
+                c -> assertThat(c).startsWith("ck_maintenance_windows_status CHECK").contains("SCHEDULED", "CANCELLED"),
+                c -> assertThat(c).startsWith("ck_maintenance_windows_title_length CHECK").contains("char_length", "title", "1", "100"),
+                c -> assertThat(c).isEqualTo("maintenance_windows_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL"),
+                c -> assertThat(c).startsWith("maintenance_windows_pkey PRIMARY KEY (id)"),
+                c -> assertThat(c).isEqualTo("maintenance_windows_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL"));
+        assertThat(jdbcTemplate.queryForObject("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_maintenance_windows_upcoming'", String.class))
+                .contains("(scheduled_end_at, id)", "WHERE", "status", "'SCHEDULED'");
+
+        assertThat(jdbcTemplate.queryForList("SELECT column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-') "
+                + "FROM information_schema.columns WHERE table_name = 'service_mode' ORDER BY ordinal_position", String.class)).containsExactly(
+                "id:smallint:NO:-", "enabled:boolean:NO:-", "message:character varying:YES:-", "expected_end_at:timestamp with time zone:YES:-",
+                "updated_by:bigint:YES:-", "updated_at:timestamp with time zone:NO:-", "version:bigint:NO:0");
+        assertThat(jdbcTemplate.queryForObject("SELECT character_maximum_length FROM information_schema.columns WHERE table_name = 'service_mode' "
+                + "AND column_name = 'message'", Integer.class)).isEqualTo(500);
+        assertThat(jdbcTemplate.queryForList("SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint "
+                + "WHERE conrelid = 'service_mode'::regclass ORDER BY conname", String.class)).satisfiesExactly(
+                c -> assertThat(c).startsWith("ck_service_mode_single_row CHECK").contains("id = 1"),
+                c -> assertThat(c).startsWith("service_mode_pkey PRIMARY KEY (id)"),
+                c -> assertThat(c).isEqualTo("service_mode_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL"));
+        // 기본 행: 마이그레이션이 넣고, 공통 초기화(TRUNCATE) 뒤에는 테스트 전용 복원이 되돌린다(E4)
+        assertThat(jdbcTemplate.queryForList("SELECT id || ':' || enabled || ':' || coalesce(message, '-') || ':' || coalesce(expected_end_at::text, '-') "
+                + "|| ':' || coalesce(updated_by::text, '-') || ':' || version FROM service_mode", String.class)).containsExactly("1:false:-:-:-:0");
+
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '8'", Integer.class))
+                .isEqualTo(-1580981439);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '9'", Integer.class))
+                .isEqualTo(-2098650743);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '10'", Integer.class))
+                .isEqualTo(1807263998);   // V10 체크섬 그대로 (V1~V10 불변)
+        assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '11'", Boolean.class)).isTrue();
+        assertThat(flyway.info().pending()).isEmpty();
+
+        String sql;
+        try (java.io.InputStream in = getClass().getResourceAsStream("/db/migration/V11__maintenance.sql")) {
+            assertThat(in).isNotNull();
+            sql = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String code = sql.lines().map(l -> l.replaceAll("--.*$", "")).collect(java.util.stream.Collectors.joining("\n"))
+                .toUpperCase(java.util.Locale.ROOT);
+        List<String> statements = Arrays.stream(code.split(";")).map(String::strip).filter(st -> !st.isEmpty()).toList();
+        assertThat(statements).hasSize(4);   // 새 테이블 2개·새 인덱스 1개·기본 행 INSERT 1개 (ALTER·UPDATE·DELETE·DROP·TRUNCATE 없음)
+        assertThat(statements.get(0)).startsWith("CREATE TABLE MAINTENANCE_WINDOWS (");
+        assertThat(statements.get(1)).startsWith("CREATE INDEX IDX_MAINTENANCE_WINDOWS_UPCOMING ON MAINTENANCE_WINDOWS");
+        assertThat(statements.get(2)).startsWith("CREATE TABLE SERVICE_MODE (");
+        assertThat(statements.get(3)).startsWith("INSERT INTO SERVICE_MODE (ID, ENABLED, UPDATED_AT) VALUES (1, FALSE, NOW())");
     }
 
     /**

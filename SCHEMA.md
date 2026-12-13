@@ -7,11 +7,11 @@
 - 금액: 원 단위 `BIGINT`. 소수가 생기는 계산 결과만 `NUMERIC`.
 - 상태값: `VARCHAR` + `CHECK` 제약 (PostgreSQL `ENUM` 타입은 값 추가·삭제가 번거로워서 쓰지 않음).
 - 사용자 데이터 FK는 `ON DELETE CASCADE` (회원 탈퇴 시 함께 삭제).
-  - **예외 (PX, 2026-12-09 X0 반영, 미구현, §12):** 운영 데이터의 작성자·행위자 FK(`notices.created_by`·`updated_by`, `maintenance_windows.created_by`·`updated_by`, `service_mode.updated_by`, `admin_audit_logs.actor_user_id`)는 `ON DELETE SET NULL`이다. 관리자가 탈퇴해도 공지·점검 기록·감사 기록은 남아야 하기 때문이다. 사용자 소유 데이터(`account_tokens` 포함)는 계속 CASCADE다.
+  - **예외 (PX, 2026-12-09 X0 반영, V8~V11 구현, §12):** 운영 데이터의 작성자·행위자 FK(`notices.created_by`·`updated_by`, `maintenance_windows.created_by`·`updated_by`, `service_mode.updated_by`, `admin_audit_logs.actor_user_id`)는 `ON DELETE SET NULL`이다. 관리자가 탈퇴해도 공지·점검 기록·감사 기록은 남아야 하기 때문이다. 사용자 소유 데이터(`account_tokens` 포함)는 계속 CASCADE다.
 - 마이그레이션은 Flyway로 관리한다 (`V1__init.sql`부터).
 - `WHERE`가 붙은 UNIQUE(부분 유니크)는 테이블 제약이 아니라 `CREATE UNIQUE INDEX ... WHERE ...`로 만든다. PostgreSQL 테이블 제약 문법은 `WHERE`를 지원하지 않는다.
 - **잠금 순서**: ⓪ 작업 선점·멱등성 확인(`idempotency_keys` INSERT, 아웃박스 행·`import_batches` 행의 `claim_token` 확인) → ① `users` → ② `financial_profiles` → ③ `transactions` → ④ 그 밖의 테이블. 트랜잭션별 순서는 SPEC §3.0 표가 기준이다. 순서를 거꾸로 하면 교착 상태가 생긴다. ⓪에서 이미 처리됐거나 선점을 잃었으면 ①로 가기 전에 롤백한다.
-  - (PX, 2026-12-09 X0 반영, 미구현) 역할 변경·최초 관리자 지정은 ⓪ 앞에 역할 advisory 잠금 단계를 둔다. advisory 키 목록은 AGENTS §2가 기준이다.
+  - (PX, 2026-12-09 X0 반영, X7 구현 완료) 역할 변경·최초 관리자 지정은 ⓪ 앞에 역할 advisory 잠금 단계를 둔다. advisory 키 목록은 AGENTS §2가 기준이다.
 ## 1. `users` (회원 및 인증)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -24,7 +24,7 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 가입 일시 |
 
 - **인덱스:** `uq_users_email_lower`: `UNIQUE (lower(email))` — 대소문자만 다른 이메일 중복 가입 방지
-- (PX, 2026-12-09 X0 반영, 미구현) V7에서 `token_version`·`email_verified_at`을 추가할 예정이다(§12.1). `role` 컬럼과 `ck_users_role`은 V1에 이미 있어 바꾸지 않는다. 회원가입은 계속 `ROLE_USER`만 넣는다.
+- (PX, 2026-12-09 X0 반영, X1·X5 구현 완료) V7에서 `token_version`·`email_verified_at`을 추가했다(§12.1). `role` 컬럼과 `ck_users_role`은 V1에 이미 있어 바꾸지 않는다. 회원가입은 계속 `ROLE_USER`만 넣는다.
 ## 2. `financial_profiles` (자산·급여 설정, 사용자와 1:1)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -381,7 +381,7 @@ users 1 ─ N idempotency_keys
 users 1 ─ N monthly_pattern_snapshots
 outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 ```
-- (PX 예정, 미구현) `users 1 ─ N account_tokens`(CASCADE), `users 0..1 ─ N admin_audit_logs·notices·maintenance_windows`(작성자·행위자, SET NULL), `service_mode`(단일 행).
+- (PX, V8~V11 구현) `users 1 ─ N account_tokens`(CASCADE), `users 0..1 ─ N admin_audit_logs·notices·maintenance_windows`(작성자·행위자, SET NULL), `service_mode`(단일 행).
 ## 11. 문서 간 합의 사항
 - 급여 정보는 `users`가 아니라 `financial_profiles`에 저장한다. 저장 컬럼은 `pay_cycle`, `pay_amount`, `payday`, `pay_anchor_date`이며, **환산 월급(`monthly_income`)은 저장하지 않는 계산값**이다. (SPEC §3.D)
 - 알림 테이블 이름은 `alerts`다. (SPEC §3.C, §3.F, §5)
@@ -389,7 +389,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - 스냅샷은 대상 월마다 1건 upsert, 12개월 보관한다. (SPEC §4)
 - `balance_as_of`는 런웨이 시뮬레이션 시작일이자 분석 기준일이다. **`balance_as_of` 이전(당일 포함)의 거래는 `current_balance`에 이미 반영된 것으로 보고**, 시뮬레이션은 그다음 날부터 차감·가산한다. (SPEC §3.0, §3.D)
 - 이 문서는 **DB 테이블, 컬럼, 제약조건, 인덱스, 쿼리 패턴**의 기준이다. 다른 문서의 요약과 다르면 이 문서를 따르고, 정책 자체가 충돌하면 AGENTS.md §0의 절차를 따른다.
-## 12. PX 예정 스키마 V7~V13 (2026-12-09 X0 명세 반영, **V7~V9 작성·TEST DB 적용(DONE), V10 작성·TEST DB 적용(X8 DONE), V11~V13 SQL 미작성**)
+## 12. PX 예정 스키마 V7~V13 (2026-12-09 X0 명세 반영, **V7~V9 작성·TEST DB 적용(DONE), V10 작성·TEST DB 적용(X8 DONE), V11 작성·TEST DB 적용(X9 DONE), V12~V13 SQL 미작성**)
 > 이 절은 PX 구현 때 만들 마이그레이션의 **명세**다. 실제 SQL 파일은 아직 없고 어떤 DB에도 적용하지 않았다. V1~V6은 수정하지 않는다. 모두 추가형 변경이며, 실패하면 다음 버전에서 고친다(forward fix, Flyway 커뮤니티판 undo 없음).
 > **적용 순서:** 각 버전마다 테스트 DB(`FlywayMigrationTest`) → 수동 DB(`pg_dump -Fc` 백업 후 `-PmanualMigrationApproval=soloproject_manual:<버전>`) → 개발 DB(백업 후 별도 승인). **세 DB 적용은 각각 따로 승인한다**(일괄 승인으로 보지 않는다). DB 대상 보호(`DatabaseGuardMode`)·미승인 마이그레이션 차단·`TestDatabaseGuard`·파괴적 작업 보호는 그대로 둔다(AGENTS §9.4).
 > **코드와 같은 빌드:** 각 마이그레이션은 그 컬럼·값을 처리하는 코드와 같은 커밋에 넣는다. 마이그레이션이 적용된 DB에서는 그 빌드 이상만 기동한다. 특히 V12는 X11 코드, V13은 X12 코드와 함께 나간다(SPEC §10.10).
@@ -479,6 +479,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 | `version` | `BIGINT` | `NOT NULL DEFAULT 0` | `If-Match` |
 - V11은 행 하나(`id = 1, enabled = false`)를 INSERT한다. 따라서 적용 직후 점검 모드는 꺼져 있다. 행을 지우는 경로는 만들지 않는다.
 - `UNKNOWN`은 저장 값이 아니라 조회 실패 시의 판정 상태다(SPEC §10.7).
+- (X9 2026-12-13) `V11__maintenance.sql` 작성, `soloproject_test`에만 적용(체크섬 871991750, 개발·수동 DB 미적용). 문장은 새 테이블 2개·인덱스 1개·기본 행 INSERT 1개이고 기존 테이블·데이터를 바꾸지 않는다(V1~V10 불변). 제약 이름: `ck_maintenance_windows_title_length`·`ck_maintenance_windows_body_length`·`ck_maintenance_windows_period`·`ck_maintenance_windows_status`·`ck_service_mode_single_row`. `maintenance_windows.id`는 `GENERATED ALWAYS AS IDENTITY`. `service_mode.message`의 1~500 코드 포인트·공백만 거부는 API 검증이고 DB는 `VARCHAR(500)` 길이만 막는다. NULL·잘못된 값 거부는 `SchemaConstraintTest`의 `MaintenanceWindows`·`ServiceModeTable`이 확인한다.
 ### 12.6 V12 — `financial_profiles` 소득 유형 1차 (X11: `WEEKLY`·`DAILY`·`NONE`)
 - `work_days SMALLINT NULL`, `ck_fp_work_days`: `CHECK (work_days BETWEEN 1 AND 127)` (월 = 1, 화 = 2, 수 = 4, 목 = 8, 금 = 16, 토 = 32, 일 = 64).
 - `ck_fp_pay_cycle`을 지우고 다시 만든다: `CHECK (pay_cycle IN ('MONTHLY','BIWEEKLY','WEEKLY','DAILY','NONE'))`. `VARCHAR(10)`은 그대로(`IRREGULAR` 9자).
