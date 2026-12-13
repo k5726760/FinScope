@@ -923,7 +923,7 @@
   - Python: Pydantic 모델(`extra="forbid"`)로 §7 예시 JSON을 그대로 파싱하는 pytest를 둔다.
   - Java: `AnalyticsClient` 테스트에서 WireMock이 §7 예시 응답을 돌려주게 하고, 내부 DTO로 파싱되는지 확인한다. 요청 본문이 snake_case인지 검사한다.
 - 이 문서의 JSON 예시를 바꾸면 위 테스트의 fixture도 함께 바꾼다.
-## 9. PX 추가 API (2026-12-09 X0 명세 반영, **미구현**)
+## 9. PX 추가 API (2026-12-09 X0 명세 반영, **X1~X8 DONE, X9~ 미구현**)
 > 이 절의 엔드포인트는 아직 구현되지 않았다. 정책은 SPEC §10, DB는 SCHEMA §12가 기준이다. 모든 새 요청 DTO는 알 수 없는 필드를 거부하는 엄격 DTO(§1.5 F7 방식)로 등록한다. 오류는 SPEC §6 코드만 쓴다. 이메일·토큰·비밀번호는 로그와 오류 메시지에 남기지 않는다. 표의 "점검"은 실제 점검 모드(`ON`·`UNKNOWN`)에서 허용(○)·차단(×)이다(SPEC §10.7). "인증 메일"은 X6 이후 이메일 미인증 사용자 허용 여부다.
 ### 9.1 공통
 - 인증: 기존 JWT + `ver` 클레임(§2.1). 응답 구분 401 → 점검 503 → 403 → 404는 SPEC §10.1.
@@ -971,7 +971,7 @@
 - 관리자 API도 점검 중 허용이며, 인증·권한 확인은 건너뛰지 않는다.
 - `grantedAt`은 마지막 `ROLE_GRANT`·`BOOTSTRAP_PROMOTE` 감사 기록 시각이다(감사 기록이 없으면 `null`).
 - 관리자용 사용자 검색·목록 API, 다른 사용자의 금융 데이터 API는 없다(D15, SPEC §10.5).
-- (X7 2026-12-11 구현·전체 검증 완료, 최종 커밋 승인 대기) 세부:
+- (X7 2026-12-11 DONE) 세부:
   - 역할 변경 요청의 `role`이 없거나 두 값 밖이면 `400 INVALID_REQUEST`(`errors[].field = role`). 경로 `userId` 형식 오류도 `400`. 바뀐 경우에만 대상의 `token_version`이 오르고(기존 토큰 401) 감사 1건이 남는다. `503 RESOURCE_BUSY`는 `Retry-After: 5`, 자동 재시도 없음.
   - `GET /api/v1/admin/admins`: `userId` 오름차순. `grantedAt`은 KST 초 단위이고 감사 기록이 없으면 `null`.
   - `GET /api/v1/admin/audit-logs`: `limit` 1~100(기본 50), `cursor`는 알림 목록과 같은 형식(틀리면 `400`, `errors[].field = cursor`). `detail`은 JSON 객체 또는 `null`, `createdAt`은 KST 초 단위. 감사 수정·삭제 API는 없다.
@@ -996,6 +996,14 @@
 - 점검 안내 제목 1~100자·본문 1~2,000자(Q6 확정), 넘으면 `400 INVALID_REQUEST`.
 - 점검 중(`ON`·`UNKNOWN`)에도 `GET /api/v1/categories`(§4.5, 인증 불필요, 표준 카테고리 읽기 전용)는 허용한다(Q8 확정).
 - 공지·점검 문구는 일반 텍스트이고 프론트엔드에서 `v-html`로 출력하지 않는다.
+- (X8 2026-12-11 DONE·로컬 커밋, SPEC §10.6 "X8 구현" D1~D7) 공지 세부:
+  - 공개 2개는 `SecurityConfig`에 GET 두 경로만 공개한다(다른 메서드는 401). 관리자 7개는 기존 `/api/v1/admin/**` `ROLE_ADMIN` 규칙이고, 변경 트랜잭션 안에서 행위자 역할을 다시 확인해 아니면 `403 FORBIDDEN`이다.
+  - 공개 목록: `limit` 1~100(기본 50), `cursor`는 `base64url({"k":["<sortAt UTC>", id]})`(틀리면 `400`, `field = cursor`). `pinned`는 첫 페이지에만 있고 노출 중인 고정 공지(최대 5개)이며 `items`에는 고정 공지가 없다. 항목 모양은 상세와 같다. 시각은 KST 초 단위.
+  - 관리자 목록: 초안·게시·기간 밖 포함, 삭제 제외, `id` 내림차순, `cursor = base64url({"k":[id]})`. 항목·상세·변경 응답 `{"id","title","body","status","pinned","publishedAt","publishStartsAt","publishEndsAt","createdBy","updatedBy","createdAt","updatedAt","version"}` + `ETag`(`"<version>"`).
+  - 요청 본문 `NoticeRequest`는 엄격 DTO(알 수 없는 필드 `400`). `title`·`body` 필수(공백만 `400`, 코드 포인트 길이), `pinned` 생략·null은 false, 시각은 오프셋 포함 ISO-8601(초 미만 버림, 종료 > 시작, 연도 1970~9999). PUT은 전체 교체다.
+  - no-op(같은 값 PUT, 게시 중 publish, 초안 unpublish)은 `200`과 같은 `ETag`이고 아무것도 바뀌지 않는다. 이미 삭제된 공지의 DELETE는 버전과 관계없이 `204`(If-Match 누락은 `400`), 그 밖 요청은 `404`.
+  - 공지 생성·수정·게시·게시 취소·삭제의 감사 `detail`에는 제목·본문·기간 원문이 없다(SPEC §10.6 D3). `requestId`는 서버 생성 값만.
+  - (X7 보완, D7) `PUT /api/v1/admin/users/{userId}/role`도 엄격 DTO다: 알 수 없는 필드는 `400 INVALID_REQUEST`(`errors[].reason = unknown or not allowed field`), 아무것도 바뀌지 않는다.
 ### 9.5 소득 유형 필드 (X11·X12)
 | 필드 (외부) | 저장 컬럼 | 타입 | 규칙 |
 |---|---|---|---|

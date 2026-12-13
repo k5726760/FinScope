@@ -75,7 +75,17 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
             Map.entry("PUT /api/v1/admin/users/{userId}/role", Access.ADMIN),
             Map.entry("GET /api/v1/admin/admins", Access.ADMIN),
             Map.entry("GET /api/v1/admin/audit-logs", Access.ADMIN),
-            Map.entry("GET /api/v1/admin/ops/summary", Access.ADMIN)));
+            Map.entry("GET /api/v1/admin/ops/summary", Access.ADMIN),
+            // 2026-12-11 PX X8: 공개 공지 조회 2개(인증 없음)와 관리자 공지 7개 (API §9.4)
+            Map.entry("GET /api/v1/notices", Access.PUBLIC),
+            Map.entry("GET /api/v1/notices/{id}", Access.PUBLIC),
+            Map.entry("GET /api/v1/admin/notices", Access.ADMIN),
+            Map.entry("POST /api/v1/admin/notices", Access.ADMIN),
+            Map.entry("GET /api/v1/admin/notices/{id}", Access.ADMIN),
+            Map.entry("PUT /api/v1/admin/notices/{id}", Access.ADMIN),
+            Map.entry("DELETE /api/v1/admin/notices/{id}", Access.ADMIN),
+            Map.entry("POST /api/v1/admin/notices/{id}/publish", Access.ADMIN),
+            Map.entry("POST /api/v1/admin/notices/{id}/unpublish", Access.ADMIN)));
 
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
@@ -147,8 +157,9 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
         assertThat(registered).as("분류표에 없는 운영 엔드포인트가 있거나 분류표 항목이 사라졌다").isEqualTo(new TreeSet<>(POLICY.keySet()));
         assertThat(POLICY.values().stream().filter(a -> a == Access.EMAIL_VERIFIED).count()).isEqualTo(17);
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT).count()).isEqualTo(3);
-        assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isEqualTo(4);   // X7: 0 → 4 (의도된 변경)
-        assertThat(POLICY).hasSize(32);                                                               // X7: 28 → 32
+        assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isEqualTo(11);  // X7: 0 → 4, X8: 4 → 11 (의도된 변경)
+        assertThat(POLICY.values().stream().filter(a -> a == Access.PUBLIC).count()).isEqualTo(9);  // X8: 7 → 9 (공개 공지 GET 2개)
+        assertThat(POLICY).hasSize(41);                                                               // X7: 28 → 32, X8: 32 → 41
         POLICY.forEach((endpoint, access) -> assertThat(endpoint.split(" ", 2)[1].startsWith("/api/v1/admin/"))
                 .as(endpoint).isEqualTo(access == Access.ADMIN));
 
@@ -200,5 +211,6 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
         });
         assertThat(get("/api/health").status()).isEqualTo(200);
         assertThat(get("/api/v1/categories").status()).isEqualTo(200);
+        assertThat(get("/api/v1/notices").status()).isEqualTo(200);   // X8 공개 공지 목록
     }
 }

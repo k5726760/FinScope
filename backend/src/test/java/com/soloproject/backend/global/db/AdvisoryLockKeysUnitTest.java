@@ -42,7 +42,7 @@ class AdvisoryLockKeysUnitTest {
     @Test
     void allKeysAreDistinctAndRegisteredHere() throws Exception {
         List<Long> keys = allKeys();
-        assertThat(keys).hasSize(2);   // X7 시점: OUTBOX_CLAIM, ROLE_CHANGE (NOTICE_PIN은 X8)
+        assertThat(keys).hasSize(3);   // X8(2026-12-11 의도된 변경): OUTBOX_CLAIM, ROLE_CHANGE, NOTICE_PIN (X7 시점 2개)
         Set<Long> unique = new HashSet<>(keys);
         assertThat(unique).hasSameSizeAs(keys);
     }
@@ -60,5 +60,13 @@ class AdvisoryLockKeysUnitTest {
                 .isEqualTo(ascii("PXROLE"));
         assertThat(AdvisoryLockKeys.ROLE_CHANGE).isNotEqualTo(AdvisoryLockKeys.OUTBOX_CLAIM)
                 .isNotEqualTo(OutboxRepository.CLAIM_LOCK_KEY);
+    }
+
+    /** PX X8 D1: NOTICE_PIN은 "PXNPIN"의 ASCII 값이고 다른 두 키와 다르다(기존 두 키 값은 위 테스트가 그대로 확인) */
+    @Test
+    void noticePinKeyIsPxnpinAsciiAndDiffersFromOtherKeys() {
+        assertThat(AdvisoryLockKeys.NOTICE_PIN).isEqualTo(0x50_58_4E_50_49_4EL).isEqualTo(88340201228622L)
+                .isEqualTo(ascii("PXNPIN"));
+        assertThat(AdvisoryLockKeys.NOTICE_PIN).isNotEqualTo(AdvisoryLockKeys.ROLE_CHANGE).isNotEqualTo(AdvisoryLockKeys.OUTBOX_CLAIM);
     }
 }

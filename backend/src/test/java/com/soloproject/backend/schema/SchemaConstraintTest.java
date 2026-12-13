@@ -650,4 +650,91 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertThat(((Number) row.get("target_id")).longValue()).isEqualTo(other);   // 대상 id는 FK 없이 유지
         }
     }
+
+    // ===================================================================== notices (V10, PX X8, SCHEMA §12.4)
+
+    @Nested
+    class Notices {
+        private final java.sql.Timestamp t0 = java.sql.Timestamp.from(java.time.Instant.parse("2026-12-11T00:00:00Z"));
+        private final java.sql.Timestamp t1 = java.sql.Timestamp.from(java.time.Instant.parse("2026-12-11T00:00:01Z"));
+        private final String emoji = new String(Character.toChars(0x1F600));
+
+        private Map<String, Object> valid() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("title", "공지");
+            m.put("body", "본문");
+            m.put("status", "DRAFT");
+            m.put("created_by", userId);
+            m.put("updated_by", userId);
+            m.put("created_at", t0);
+            m.put("updated_at", t0);
+            return m;
+        }
+
+        private Map<String, Object> published() {
+            return with(valid(), "status", "PUBLISHED", "published_at", t0, "sort_at", t0);
+        }
+
+        @Test
+        void acceptsBoundaryLengthsInCodePointsAndOptionalColumns() {
+            assertAccepted("notices", with(valid(), "title", "가".repeat(100), "body", "b".repeat(5000)));
+            assertAccepted("notices", with(valid(), "title", emoji.repeat(100), "body", emoji.repeat(5000)));   // char_length = 코드 포인트
+            assertAccepted("notices", with(valid(), "title", "t", "body", "b"));
+            assertAccepted("notices", with(valid(), "title", " ", "body", " "));   // 공백만 거부는 API 규칙(DB는 길이만)
+            assertAccepted("notices", with(valid(), "created_by", null, "updated_by", null));
+            assertAccepted("notices", published());
+            assertAccepted("notices", with(published(), "publish_starts_at", t0, "publish_ends_at", t1, "pinned", true));
+            assertAccepted("notices", with(valid(), "publish_starts_at", t1, "publish_ends_at", null));
+            assertAccepted("notices", with(valid(), "publish_starts_at", null, "publish_ends_at", t0));
+            assertAccepted("notices", with(valid(), "published_at", t0, "sort_at", null));   // DRAFT는 게시 시각 조건 없음(게시 취소)
+            Map<String, Object> d = jdbcTemplate.queryForMap("SELECT pinned, version, deleted_at FROM notices ORDER BY id LIMIT 1");
+            assertThat(d.get("pinned")).isEqualTo(false);
+            assertThat(((Number) d.get("version")).longValue()).isZero();
+            assertThat(d.get("deleted_at")).isNull();
+        }
+
+        @Test
+        void rejectsLengthStatusAndNullViolations() {
+            assertRejected("ck_notices_title_length", "notices", with(valid(), "title", ""));
+            assertRejected("ck_notices_body_length", "notices", with(valid(), "body", ""));
+            assertRejected("ck_notices_body_length", "notices", with(valid(), "body", "b".repeat(5001)));
+            assertRejected("ck_notices_body_length", "notices", with(valid(), "body", emoji.repeat(5001)));
+            for (String title : new String[] {"가".repeat(101), emoji.repeat(101)}) {   // VARCHAR(100)이 먼저 거부(22001)
+                assertThatThrownBy(() -> insert("notices", with(valid(), "title", title)))
+                        .isInstanceOf(DataAccessException.class).satisfies(e -> assertThat(sqlState(e)).isEqualTo("22001"));
+            }
+            assertRejected("ck_notices_status", "notices", with(valid(), "status", "ARCHIVED"));
+            assertRejected("ck_notices_status", "notices", with(valid(), "status", "draft"));
+            for (String column : new String[] {"title", "body", "status", "created_at", "updated_at"}) {
+                assertRejected(column, "notices", with(valid(), column, null));
+            }
+            assertRejected("pinned", "notices", with(valid(), "pinned", null));
+            assertRejected("version", "notices", with(valid(), "version", null));
+            assertRejected("notices_created_by_fkey", "notices", with(valid(), "created_by", userId + 999_999));
+            assertRejected("notices_updated_by_fkey", "notices", with(valid(), "updated_by", userId + 999_999));
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notices", Long.class)).isZero();
+        }
+
+        @Test
+        void rejectsInvalidPeriodAndPublishedWithoutTimesIncludingNulls() {
+            assertRejected("ck_notices_period", "notices", with(valid(), "publish_starts_at", t0, "publish_ends_at", t0));
+            assertRejected("ck_notices_period", "notices", with(valid(), "publish_starts_at", t1, "publish_ends_at", t0));
+            assertRejected("ck_notices_published", "notices", with(published(), "published_at", null));
+            assertRejected("ck_notices_published", "notices", with(published(), "sort_at", null));
+            assertRejected("ck_notices_published", "notices", with(published(), "published_at", null, "sort_at", null));
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notices", Long.class)).isZero();
+        }
+
+        @Test
+        void deletingTheAuthorKeepsTheNoticeWithNullAuthor() {
+            long author = insertUser("author@example.com");
+            long id = insert("notices", with(published(), "created_by", author, "updated_by", author));
+            jdbcTemplate.update("DELETE FROM users WHERE id = ?", author);
+            Map<String, Object> row = jdbcTemplate.queryForMap("SELECT created_by, updated_by, title, status FROM notices WHERE id = ?", id);
+            assertThat(row.get("created_by")).isNull();
+            assertThat(row.get("updated_by")).isNull();
+            assertThat(row.get("title")).isEqualTo("공지");
+            assertThat(row.get("status")).isEqualTo("PUBLISHED");
+        }
+    }
 }

@@ -64,6 +64,10 @@ public class SecurityConfig {
     /** PX X5 이메일 인증 확인 (인증 불필요, API §9.2) */
     public static final String EMAIL_VERIFICATION_CONFIRM_PATH = "/api/v1/auth/email-verification/confirm";
 
+    /** PX X8 공개 공지 목록·상세 (API §9.4, 인증 불필요, GET만) */
+    public static final String PUBLIC_NOTICE_LIST_PATH = "/api/v1/notices";
+    public static final String PUBLIC_NOTICE_DETAIL_PATH = "/api/v1/notices/{id}";
+
     /** PX X6 이메일 인증이 기본으로 필요한 경로 (본인 데이터 API 전체, 금융 API 7개 그룹 포함) */
     public static final String ME_PATHS = "/api/v1/me/**";
     /** 내 정보 조회 (X6 이메일 인증 예외, JWT 필요) */
@@ -117,6 +121,8 @@ public class SecurityConfig {
                     // PX X5: 이메일 인증 확인 POST 한 경로만 (재요청은 인증된 본인만 하므로 열지 않는다)
                     .requestMatchers(HttpMethod.POST, EMAIL_VERIFICATION_CONFIRM_PATH).permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/health", "/api/v1/categories").permitAll()
+                    // PX X8: 공개 공지 조회 GET 두 경로만 (관리자 공지 경로·다른 메서드는 열지 않는다)
+                    .requestMatchers(HttpMethod.GET, PUBLIC_NOTICE_LIST_PATH, PUBLIC_NOTICE_DETAIL_PATH).permitAll()
                     .requestMatchers("/error").permitAll();
                 if (h2Console) {
                     auth.requestMatchers(H2_CONSOLE_PATH).permitAll(); // h2 프로필 + 콘솔 설정 true일 때만 (F3)

@@ -26,8 +26,9 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
 
     // 2026-12-10 PX X2: V8 account_tokens 추가
     // 2026-12-11 PX X7: V9 admin_audit_logs 추가
+    // 2026-12-11 PX X8: V10 notices 추가
     private static final List<String> SCHEMA_TABLES = List.of("account_tokens", "admin_audit_logs", "alerts", "financial_profiles", "idempotency_keys",
-            "import_batches", "monthly_pattern_snapshots", "outbox_events", "outbox_recoveries", "processed_events", "transactions",
+            "import_batches", "monthly_pattern_snapshots", "notices", "outbox_events", "outbox_recoveries", "processed_events", "transactions",
             "users");
 
     @Autowired
@@ -46,7 +47,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
 
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(Arrays.stream(flyway.info().applied()).map(MigrationInfo::getVersion).map(Object::toString))
-                .contains("1", "2", "3", "4", "5", "9");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
+                .contains("1", "2", "3", "4", "5", "9", "10");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
         assertThat(Arrays.stream(flyway.info().applied()).allMatch(m -> m.getState().isApplied())).isTrue();
 
         List<String> tables = jdbcTemplate.queryForList(
@@ -74,6 +75,58 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '8'", Integer.class))
                 .isEqualTo(-1580981439);   // V8 체크섬 그대로 (V1~V8 불변)
         assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '9'", Boolean.class)).isTrue();
+    }
+
+    /**
+     * V10 notices (PX X8, SCHEMA §12.4): 테이블·컬럼·제약·인덱스가 있고, V8·V9 체크섬은 그대로다(V1~V9 불변). V10 파일은 새 테이블·인덱스만 만든다
+     * (기존 테이블·데이터를 바꾸는 ALTER·UPDATE·DELETE·DROP·TRUNCATE 없음). clean 없이 현재 스키마와 클래스패스의 파일만 읽는다.
+     */
+    @Test
+    void v10AddsNoticesWithoutChangingEarlierMigrations() throws Exception {
+        assertThat(jdbcTemplate.queryForList("SELECT column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-') "
+                + "FROM information_schema.columns WHERE table_name = 'notices' ORDER BY ordinal_position", String.class)).containsExactly(
+                "id:bigint:NO:-", "title:character varying:NO:-", "body:text:NO:-", "status:character varying:NO:-",
+                "pinned:boolean:NO:false", "publish_starts_at:timestamp with time zone:YES:-", "publish_ends_at:timestamp with time zone:YES:-",
+                "published_at:timestamp with time zone:YES:-", "sort_at:timestamp with time zone:YES:-", "created_by:bigint:YES:-",
+                "updated_by:bigint:YES:-", "created_at:timestamp with time zone:NO:-", "updated_at:timestamp with time zone:NO:-",
+                "deleted_at:timestamp with time zone:YES:-", "version:bigint:NO:0");
+        assertThat(jdbcTemplate.queryForObject("SELECT is_identity FROM information_schema.columns WHERE table_name = 'notices' "
+                + "AND column_name = 'id'", String.class)).isEqualTo("YES");
+        assertThat(jdbcTemplate.queryForObject("SELECT character_maximum_length FROM information_schema.columns WHERE table_name = 'notices' "
+                + "AND column_name = 'title'", Integer.class)).isEqualTo(100);
+        assertThat(jdbcTemplate.queryForList("SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint "
+                + "WHERE conrelid = 'notices'::regclass ORDER BY conname", String.class)).satisfiesExactly(
+                c -> assertThat(c).startsWith("ck_notices_body_length CHECK").contains("char_length(body)", "1", "5000"),
+                c -> assertThat(c).startsWith("ck_notices_period CHECK").contains("publish_starts_at IS NULL", "publish_ends_at IS NULL",
+                        "publish_ends_at > publish_starts_at"),
+                c -> assertThat(c).startsWith("ck_notices_published CHECK").contains("published_at IS NOT NULL", "sort_at IS NOT NULL"),
+                c -> assertThat(c).startsWith("ck_notices_status CHECK").contains("DRAFT", "PUBLISHED"),
+                c -> assertThat(c).startsWith("ck_notices_title_length CHECK").contains("char_length", "title", "1", "100"),
+                c -> assertThat(c).isEqualTo("notices_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL"),
+                c -> assertThat(c).startsWith("notices_pkey PRIMARY KEY (id)"),
+                c -> assertThat(c).isEqualTo("notices_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL"));
+        assertThat(jdbcTemplate.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'notices' ORDER BY indexname", String.class))
+                .containsExactly("idx_notices_visible", "notices_pkey");
+        assertThat(jdbcTemplate.queryForObject("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_notices_visible'", String.class))
+                .contains("(pinned, sort_at DESC, id DESC)", "WHERE", "status", "'PUBLISHED'", "deleted_at IS NULL");
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '8'", Integer.class))
+                .isEqualTo(-1580981439);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '9'", Integer.class))
+                .isEqualTo(-2098650743);   // V9 체크섬 그대로 (V1~V9 불변)
+        assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '10'", Boolean.class)).isTrue();
+        assertThat(flyway.info().pending()).isEmpty();
+
+        String sql;
+        try (java.io.InputStream in = getClass().getResourceAsStream("/db/migration/V10__notices.sql")) {
+            assertThat(in).isNotNull();
+            sql = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String code = sql.lines().map(l -> l.replaceAll("--.*$", "")).collect(java.util.stream.Collectors.joining("\n"))
+                .toUpperCase(java.util.Locale.ROOT);
+        List<String> statements = Arrays.stream(code.split(";")).map(String::strip).filter(st -> !st.isEmpty()).toList();
+        assertThat(statements).hasSize(2);   // 문장은 새 테이블·새 인덱스 2개뿐 (ALTER·UPDATE·DELETE·DROP·TRUNCATE·INSERT 문장 없음)
+        assertThat(statements.get(0)).startsWith("CREATE TABLE NOTICES (");
+        assertThat(statements.get(1)).startsWith("CREATE INDEX IDX_NOTICES_VISIBLE ON NOTICES");
     }
 
     /**

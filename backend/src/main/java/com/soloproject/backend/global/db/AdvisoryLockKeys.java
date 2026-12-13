@@ -7,7 +7,8 @@ package com.soloproject.backend.global.db;
  *   <li>트랜잭션 범위 잠금({@code pg_advisory_xact_lock})만 쓴다. 세션 범위 잠금은 쓰지 않는다.</li>
  *   <li>값은 이름의 ASCII 바이트를 big-endian 정수로 읽은 고정값이다. 이미 쓰는 값은 바꾸지 않는다.</li>
  * </ul>
- * {@code NOTICE_PIN}은 X8에서 값을 정해 이 목록에 등록한다.
+ * PX X8(2026-12-11 D1)에서 {@code NOTICE_PIN}을 등록했다. 공지 변경 트랜잭션은 {@code ROLE_CHANGE}를 <b>공유</b> 모드
+ * ({@code pg_advisory_xact_lock_shared})로 먼저 잡는다(D2). 역할을 바꾸는 경로는 같은 키를 배타 모드로 잡으므로 서로 줄을 선다.
  */
 public final class AdvisoryLockKeys {
 
@@ -19,6 +20,12 @@ public final class AdvisoryLockKeys {
      * 명령)가 트랜잭션 첫 잠금으로 잡는다(SPEC §10.5).
      */
     public static final long ROLE_CHANGE = 0x50_58_52_4F_4C_45L;
+
+    /**
+     * 공지 상태·고정·삭제 변경 직렬화 ("PXNPIN" = 0x50_58_4E_50_49_4E = 88340201228622, PX X8). 공지 PUT·publish·unpublish·DELETE가
+     * {@code ROLE_CHANGE} 공유 잠금 다음에 배타 모드로 잡는다. 고정 최대 5개를 이 잠금 안의 애플리케이션 검사로 보장한다(SPEC §10.6).
+     */
+    public static final long NOTICE_PIN = 0x50_58_4E_50_49_4EL;
 
     private AdvisoryLockKeys() {
     }

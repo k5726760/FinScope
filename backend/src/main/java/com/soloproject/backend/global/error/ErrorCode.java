@@ -51,6 +51,8 @@ public enum ErrorCode {
     IMPORT_IN_PROGRESS(HttpStatus.CONFLICT, "현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요."),
     /** 마지막 관리자의 권한 회수 (PX X7, SPEC §6·§10.5). 역할·token_version·감사 기록 모두 그대로다 */
     LAST_ADMIN_REQUIRED(HttpStatus.CONFLICT, "마지막 관리자의 권한은 회수할 수 없습니다. 다른 관리자를 먼저 지정해 주세요."),
+    /** 게시 중 고정 공지가 이미 5개 (PX X8, SPEC §6·§10.6 Q5). 공지·version·감사 기록 모두 그대로이고 기존 고정을 자동 해제하지 않는다 */
+    NOTICE_PIN_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "고정 공지는 최대 5개까지 게시할 수 있습니다. 다른 공지의 고정을 먼저 해제해 주세요."),
     /** 예측·런웨이 계산 중 데이터(세 버전·프로필 기준일)가 바뀜 (SPEC §1.4 공개 오류 매핑, 2026-12-01 P6-0 결정 ①) */
     DATA_CHANGED(HttpStatus.CONFLICT, "조회하는 동안 데이터가 바뀌었습니다. 다시 조회해 주세요."),
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "CSV 파일은 최대 10MB까지 업로드할 수 있습니다."),

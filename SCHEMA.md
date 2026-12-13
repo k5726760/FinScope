@@ -389,7 +389,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - 스냅샷은 대상 월마다 1건 upsert, 12개월 보관한다. (SPEC §4)
 - `balance_as_of`는 런웨이 시뮬레이션 시작일이자 분석 기준일이다. **`balance_as_of` 이전(당일 포함)의 거래는 `current_balance`에 이미 반영된 것으로 보고**, 시뮬레이션은 그다음 날부터 차감·가산한다. (SPEC §3.0, §3.D)
 - 이 문서는 **DB 테이블, 컬럼, 제약조건, 인덱스, 쿼리 패턴**의 기준이다. 다른 문서의 요약과 다르면 이 문서를 따르고, 정책 자체가 충돌하면 AGENTS.md §0의 절차를 따른다.
-## 12. PX 예정 스키마 V7~V13 (2026-12-09 X0 명세 반영, **SQL 미작성·미적용**)
+## 12. PX 예정 스키마 V7~V13 (2026-12-09 X0 명세 반영, **V7~V9 작성·TEST DB 적용(DONE), V10 작성·TEST DB 적용(X8 DONE), V11~V13 SQL 미작성**)
 > 이 절은 PX 구현 때 만들 마이그레이션의 **명세**다. 실제 SQL 파일은 아직 없고 어떤 DB에도 적용하지 않았다. V1~V6은 수정하지 않는다. 모두 추가형 변경이며, 실패하면 다음 버전에서 고친다(forward fix, Flyway 커뮤니티판 undo 없음).
 > **적용 순서:** 각 버전마다 테스트 DB(`FlywayMigrationTest`) → 수동 DB(`pg_dump -Fc` 백업 후 `-PmanualMigrationApproval=soloproject_manual:<버전>`) → 개발 DB(백업 후 별도 승인). **세 DB 적용은 각각 따로 승인한다**(일괄 승인으로 보지 않는다). DB 대상 보호(`DatabaseGuardMode`)·미승인 마이그레이션 차단·`TestDatabaseGuard`·파괴적 작업 보호는 그대로 둔다(AGENTS §9.4).
 > **코드와 같은 빌드:** 각 마이그레이션은 그 컬럼·값을 처리하는 코드와 같은 커밋에 넣는다. 마이그레이션이 적용된 DB에서는 그 빌드 이상만 기동한다. 특히 V12는 X11 코드, V13은 X12 코드와 함께 나간다(SPEC §10.10).
@@ -430,7 +430,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `action` 값(V9에서 PX 전체 목록을 한 번에 정의해 V10·V11에서 CHECK를 다시 쓰지 않는다): `BOOTSTRAP_PROMOTE`, `ROLE_GRANT`, `ROLE_REVOKE`, `NOTICE_CREATE`, `NOTICE_UPDATE`, `NOTICE_DELETE`, `NOTICE_PUBLISH`, `NOTICE_UNPUBLISH`, `MAINTENANCE_WINDOW_CREATE`, `MAINTENANCE_WINDOW_UPDATE`, `MAINTENANCE_WINDOW_CANCEL`, `SERVICE_MODE_ON`, `SERVICE_MODE_OFF`, `SERVICE_MODE_EMERGENCY_OFF`.
 - `idx_admin_audit_logs_created`: `(created_at DESC, id DESC)` — 관리자 감사 조회 커서.
 - `users.role`은 V1 그대로다. 역할 변경은 이 테이블 INSERT와 같은 트랜잭션이다.
-- (X7 2026-12-11 구현, 최종 커밋 승인 대기) `V9__admin_audit_logs.sql`: 위 표 그대로이며 CHECK 이름은 `ck_admin_audit_logs_action`·`ck_admin_audit_logs_target_type`, FK는 `admin_audit_logs_actor_user_id_fkey`(ON DELETE SET NULL)다. `soloproject_test`에만 적용(Flyway 체크섬 -2098650743), V1~V8 체크섬 불변(V8 -1580981439). 개발·수동 DB 적용은 별도 승인이다.
+- (X7 2026-12-11 DONE) `V9__admin_audit_logs.sql`: 위 표 그대로이며 CHECK 이름은 `ck_admin_audit_logs_action`·`ck_admin_audit_logs_target_type`, FK는 `admin_audit_logs_actor_user_id_fkey`(ON DELETE SET NULL)다. `soloproject_test`에만 적용(Flyway 체크섬 -2098650743), V1~V8 체크섬 불변(V8 -1580981439). 개발·수동 DB 적용은 별도 승인이다.
 ### 12.4 V10 — `notices` (X8)
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -451,6 +451,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `ck_notices_published`: `CHECK (status <> 'PUBLISHED' OR (published_at IS NOT NULL AND sort_at IS NOT NULL))` (`status`는 NOT NULL).
 - `idx_notices_visible`: `(pinned, sort_at DESC, id DESC) WHERE status = 'PUBLISHED' AND deleted_at IS NULL` — 공개 목록·고정 배열, 고정 개수 셈(`pinned = TRUE`)에도 쓴다.
 - 고정 최대 5개(SPEC §10.6 Q5)는 여러 행에 걸친 조건이라 CHECK 제약으로 보장할 수 없다. `AdvisoryLockKeys.NOTICE_PIN` 잠금 안의 애플리케이션 검사로 보장한다.
+- (X8 2026-12-11 DONE·로컬 커밋) `V10__notices.sql`: 위 표 그대로이며 길이·상태 CHECK 이름은 `ck_notices_title_length`·`ck_notices_body_length`·`ck_notices_status`, FK는 `notices_created_by_fkey`·`notices_updated_by_fkey`(ON DELETE SET NULL)다. 파일은 `CREATE TABLE`·`CREATE INDEX` 두 문장뿐이고 기존 테이블·데이터를 바꾸지 않는다. `soloproject_test`에만 적용(Flyway 체크섬 1807263998), V1~V9 체크섬 불변(V8 -1580981439, V9 -2098650743). 개발·수동 DB 적용은 별도 승인. 제목은 `VARCHAR(100)`이 101자를 먼저 거부(SQLSTATE 22001)하고 빈 문자열은 CHECK가 거부한다. 공백만인 값은 DB가 허용하고 API가 거부한다.
 ### 12.5 V11 — `maintenance_windows`, `service_mode` (X9)
 `maintenance_windows` (점검 안내, 차단과 무관)
 | 컬럼 | 타입 | 제약조건 | 설명 |
