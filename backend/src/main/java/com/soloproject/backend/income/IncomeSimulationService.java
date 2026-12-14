@@ -10,7 +10,11 @@ import com.soloproject.backend.forecast.ForecastViewMapper;
 import com.soloproject.backend.global.config.TimeConfig;
 import com.soloproject.backend.global.error.ApiException;
 import com.soloproject.backend.global.error.ErrorCode;
+import com.soloproject.backend.global.error.ErrorResponse.FieldErrorDetail;
+import com.soloproject.backend.global.error.InputErrorKind;
+import com.soloproject.backend.global.error.InputErrorMessages;
 import com.soloproject.backend.income.dto.IncomeSimulationResponseView;
+import com.soloproject.backend.profile.domain.PayCycle;
 import com.soloproject.backend.runway.RunwayInputs;
 import com.soloproject.backend.runway.RunwayProfile;
 import com.soloproject.backend.runway.RunwayResponses;
@@ -41,6 +45,12 @@ public class IncomeSimulationService {
         RunwayService.Consistent c = runwayService.consistentForecast(userId);
         ForecastView view = c.view();
         RunwayProfile profile = c.profile();
+        if (profile.payCycle() == PayCycle.NONE && request.requestedMonthlyIncome() > 0) {
+            // PX X11 U2: 지급 일정이 없는 프로필에서는 유형 전환 없이 0보다 큰 소득을 계산할 수 없다(유형 전환 필드는 X12)
+            throw ApiException.invalid(FieldErrorDetail.of("payCycle",
+                    "must be provided when current payCycle is NONE and requestedMonthlyIncome is greater than 0",
+                    InputErrorKind.REQUIRED, InputErrorMessages.payScheduleRequired()));
+        }
         IncomeSimulation.Result r;
         try {
             r = IncomeSimulation.calculate(new IncomeSimulation.Input(profile.currentBalance(), profile.balanceAsOf(),

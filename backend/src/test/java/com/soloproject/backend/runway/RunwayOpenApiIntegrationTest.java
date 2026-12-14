@@ -30,7 +30,7 @@ class RunwayOpenApiIntegrationTest extends HttpApiTest {
 
         JsonNode schemas = docs.get("components").get("schemas");
         assertThat(schemas.get("RunwaySimulationRequest").get("properties").propertyNames())
-                .containsExactlyInAnyOrder("currentBalance", "payCycle", "payAmount", "payday", "payAnchorDate");
+                .containsExactlyInAnyOrder("currentBalance", "payCycle", "payAmount", "payday", "payAnchorDate", "workDays");   // X11 workDays 추가
         JsonNode props = schemas.get("RunwayResponseView").get("properties");
         assertThat(props.propertyNames()).containsExactlyInAnyOrder("status", "monthlyIncome", "longTermMonthlyExpense",
                 "netCashflow", "startDate", "depletionDate", "depletionMonth", "depletesBeyondHorizon", "shortageDate",

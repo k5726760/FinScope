@@ -45,7 +45,7 @@ public class RunwayController {
     }
 
     @Operation(summary = "가정값으로 런웨이 계산 (저장 안 함)",
-            description = "currentBalance·payCycle·payAmount·payday·payAnchorDate 중 바꿀 값만 보낸다. {}는 GET /runway와 같다. "
+            description = "currentBalance·payCycle·payAmount·payday·payAnchorDate·workDays 중 바꿀 값만 보낸다. {}는 GET /runway와 같다. "
                     + "가정값은 잔액·급여에만 적용하며 소비 예측은 현재 데이터의 결과 그대로다")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
             content = @Content(schema = @Schema(implementation = RunwaySimulationRequest.class)))

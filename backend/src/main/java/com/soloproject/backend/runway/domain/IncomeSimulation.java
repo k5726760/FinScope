@@ -12,9 +12,13 @@ import java.util.Objects;
  * <pre>
  * C = 현재 환산 월 소득 (현재 회당 급여 · 기존 PayCycle 규칙)
  * N = 요청 월 소득 (월 환산 금액, 0 ~ 999,999,999,999)
- * P = 시뮬레이션 회당 지급액: MONTHLY N, BIWEEKLY는 N = C이면 현재 회당 지급액 그대로, 그 밖은 ⌊N × 12 ÷ 26⌋
+ * P = 시뮬레이션 회당 지급액 (현재 주기·지급 일정 그대로, X11까지 유형 전환 없음):
+ *     MONTHLY N
+ *     BIWEEKLY·WEEKLY·DAILY는 N = C이면 현재 회당 지급액 그대로, 그 밖은
+ *       BIWEEKLY ⌊N × 12 ÷ 26⌋, WEEKLY ⌊N × 12 ÷ 52⌋, DAILY ⌊N × 12 ÷ (52 × k)⌋ (k = 근무 요일 수)
+ *     NONE은 N = 0만 (P = 0, 지급 일정 없음 그대로). N &gt; 0은 API 계층이 400으로 거부한다(PX X11 U2)
  *     (2026-12-03 WU-C 보완: 현재와 같은 월 소득 요청이 역산·버림으로 지급액을 줄이지 않게 한다)
- * E = 유효 환산 월 소득 = PayCycle.monthlyIncome(P)       (BIWEEKLY는 N − E가 0~2원)
+ * E = 유효 환산 월 소득 = PayCycle.monthlyIncome(P, 근무 요일)   (BIWEEKLY·WEEKLY·DAILY는 N보다 작을 수 있다)
  * L = 장기 월 지출, S = 적용 목표 저축액
  *
  * changeType: E = C → UNCHANGED, E = 0 → STOPPED, E &gt; C → INCREASE, 그 밖 DECREASE (순서대로)
@@ -75,11 +79,18 @@ public final class IncomeSimulation {
     public static Result calculate(Input in) {
         long c = in.currentPay().monthlyIncome();
         long n = in.requestedMonthlyIncome();
-        long simulatedPay = switch (in.currentPay().cycle()) {   // default 없음: 주기를 추가하면 컴파일 오류 (X10)
+        PaySchedule current = in.currentPay();
+        long simulatedPay = switch (current.cycle()) {   // default 없음: 주기를 추가하면 컴파일 오류 (X10)
             case MONTHLY -> n;
-            case BIWEEKLY -> n == c
-                    ? in.currentPay().payAmount()        // 현재와 같은 월 소득 요청: 기존 회당 지급액 유지 (E = C)
-                    : Math.multiplyExact(n, 12L) / 26L;  // 0 이상 정수 나눗셈 = 버림
+            case BIWEEKLY -> reverse(n, c, current.payAmount(), 26L);
+            case WEEKLY -> reverse(n, c, current.payAmount(), 52L);
+            case DAILY -> reverse(n, c, current.payAmount(), Math.multiplyExact(52L, current.workDays().count()));
+            case NONE -> {
+                if (n != 0) {
+                    throw new IllegalArgumentException("NONE supports only requestedMonthlyIncome 0");
+                }
+                yield 0L;
+            }
         };
         PaySchedule newPay = in.currentPay().withPayAmount(simulatedPay);
         long e = newPay.monthlyIncome();
@@ -115,5 +126,13 @@ public final class IncomeSimulation {
         return new Result(c, n, e, simulatedPay, changeType, incomeChange, currentNet, newNet, existingDeficit, newDeficit,
                 s, savingsStatus, shortfall, surplusAfterSavings, toBreakEven, toMeetSavings, extraMonthly, extraDaily,
                 runway);
+    }
+
+    /**
+     * 월 소득 N → 회당 지급액. N = C(현재 환산 월 소득)이면 현재 회당 지급액 그대로(E = C), 그 밖은 ⌊N × 12 ÷ 연간 지급 횟수⌋
+     * (0 이상 정수 나눗셈 = 버림).
+     */
+    private static long reverse(long n, long c, long currentPayAmount, long paymentsPerYear) {
+        return n == c ? currentPayAmount : Math.multiplyExact(n, 12L) / paymentsPerYear;
     }
 }

@@ -89,7 +89,7 @@
   | 범위 | 입력값이 허용 범위를 벗어났습니다. | 금액 최솟값 미만·최댓값 초과·Long 범위 밖 정수, 길이·바이트 한도, 미래 날짜, `limit` 1~100 밖 |
   | 필수 | 필수 입력값이 누락되었습니다. 다시 입력해 주세요. | 필수 필드 생략·null·빈 문자열·공백만 |
   | 지원하지 않는 필드 | 지원하지 않는 입력 항목입니다. | 시뮬레이션·거래 수정의 알 수 없는 필드, 회원가입·로그인·프로필·수동 거래 등록·분류 확정 본문의 알 수 없는 필드(아래 F7) |
-  | 지원하지 않는 값 | 지원하지 않는 입력값입니다. | `payCycle: "YEARLY"`, 목록 밖 카테고리, 주기에 맞지 않는 필드 값 (2026-12-09 X0: 예시를 `WEEKLY`에서 바꿨다. `WEEKLY`는 PX X11에서 지원 값이 된다. 현재 코드는 `MONTHLY`·`BIWEEKLY` 외의 값을 모두 같은 유형으로 거부한다) |
+  | 지원하지 않는 값 | 지원하지 않는 입력값입니다. | `payCycle: "YEARLY"`, 목록 밖 카테고리, 주기에 맞지 않는 필드 값 (2026-12-09 X0: 예시를 `WEEKLY`에서 바꿨다. 2026-12-14 X11 구현으로 `WEEKLY`·`DAILY`·`NONE`이 지원 값이 되었고, 그 밖의 값은 같은 유형으로 거부한다) |
   | 서로 다른 유형이 함께 | 입력값을 확인해 주세요. | |
   | 분류할 수 없음 | 입력값이 올바르지 않습니다. (기존 일반 문구) | |
   - 이미 승인된 고유 문구는 유지한다: 업로드 입력 오류(§4.1 표, 이 경우 `errors[].message`는 같은 고유 문구), `Idempotency-Key`·`If-Match` 헤더 오류(최상위 기존 문구, `errors[].message` 없음), 인증·업무 오류(`INVALID_CREDENTIALS` 등, `errors` 없음).
@@ -107,7 +107,7 @@
   | 버전(ETag) 불일치·동시 최초 생성·낙관적 락 충돌(수정) | 409 `CONCURRENT_MODIFICATION` | 최신 데이터와 일치하지 않아 수정할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요. |
   | 거래 삭제의 `If-Match` 불일치 | 409 `CONCURRENT_MODIFICATION` | 최신 데이터와 일치하지 않아 삭제할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요. |
   | CSV 거래 수정·삭제 | 409 `TRANSACTION_NOT_EDITABLE` | 파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다. |
-  | `payCycle` 지원하지 않는 값(프로필·런웨이 시뮬레이션) | 400 `INVALID_REQUEST` | `errors[].message` 급여 주기는 매월 지급 또는 2주마다 지급 중 하나를 선택해 주세요. (PX X11·X12에서 선택지 안내만 새 유형에 맞게 바꾼다. `code`·`field`·`reason`은 그대로, §9.5) |
+  | `payCycle` 지원하지 않는 값(프로필·런웨이 시뮬레이션) | 400 `INVALID_REQUEST` | `errors[].message` (2026-12-14 X11) 급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음 중 하나를 선택해 주세요. (이전: 매월 지급 또는 2주마다 지급 중 하나. `code`·`field`·`reason`은 그대로이며 reason `must be MONTHLY or BIWEEKLY`는 실제 허용 값을 나열하지 않는 호환용 값이다. 화면 선택지·안내에 쓰지 않는다. P8 계약 정리 후보, §9.5) |
   | 급여 주기 조합 | 400 `INVALID_REQUEST` | `errors[].message` 예: 급여 주기가 매월 지급이면 급여일을 입력해 주세요. / 급여를 2주마다 받는 경우 급여일을 비워 주세요. (2026-12-08 F14 문구 변경, 요청값·enum은 `MONTHLY`·`BIWEEKLY` 그대로) |
   | 금액·날짜 형식 | 400 `INVALID_REQUEST` | `errors[].message` 끝의 예시를 괄호로: "… 숫자만 입력해 주세요. (예: 3200000)", "… YYYY-MM-DD 형식의 날짜로 입력해 주세요. (예: 2026-12-03)" |
   | 소득 시뮬레이션 금액 필드 표시명 | 400 `INVALID_REQUEST` | "변경 후 월 소득" → "변경할 월 소득" |
@@ -215,7 +215,7 @@
 }
 ```
 - `monthlyIncome`은 저장값이 아니라 환산 월급 계산값이다(SPEC §3.D).
-- **(PX X11·X12, 미구현)** `payCycle`에 `WEEKLY`·`DAILY`·`NONE`(X11)·`IRREGULAR`(X12)을 추가하고, 필드 `workDays`(X11)·`expectedMonthlyIncome`(X12)을 요청·응답에 추가한다(응답은 값이 없어도 `null`로 항상 포함). 필드 조합·환산식은 SPEC §10.9, 상세는 §9.5.
+- **(PX X11 DONE 2026-12-14 로컬 커밋 / X12 미구현)** `payCycle`이 `WEEKLY`·`DAILY`·`NONE`을 받고, `workDays`를 요청·응답에 추가했다(응답은 값이 없어도 `null`로 항상 포함, 월→일 순서). `IRREGULAR`·`expectedMonthlyIncome`은 X12다. 필드 조합·환산식은 SPEC §10.9, 상세는 §9.5.
 - `staleBalance`: `balanceAsOf`가 오늘보다 35일 넘게 지났으면 `true` (SPEC §3.0).
 - 프로필이 아직 없으면 `404 RESOURCE_NOT_FOUND`(프로필 리소스 자체가 없음). Vue는 이때 프로필 입력 화면을 보여준다.
 #### `PUT /api/v1/me/financial-profile` — 생성 또는 전체 교체
@@ -702,7 +702,7 @@
 - 알 수 없는 필드 거부는 이 요청 DTO 범위에서만 엄격하게 한다. 전역 Jackson 설정은 바꾸지 않는다. 생략과 명시적 `null`을 구분해서 읽는다.
 - 가정값은 저장하지 않는다. 프로필·원장·분석 버전·이벤트·스냅샷·알림이 바뀌지 않는다.
 - 오류는 §5.0 표에 위 `400`을 더한 것이다.
-- **(PX X11·X12, 미구현)** 새 `payCycle` 값과 `workDays`(X11), `expectedMonthlyIncome`(X12, `IRREGULAR`만)을 받는다. 조합 규칙은 프로필과 같다(§9.5).
+- **(PX X11 구현 2026-12-14 / X12 미구현)** 새 `payCycle` 값 `WEEKLY`·`DAILY`·`NONE`과 `workDays`를 받는다(X11 DONE). 조합 규칙은 프로필과 같다(§9.5). 유형을 바꾸면 그 유형의 필수 필드가 필요하고(없으면 `400`, reason `is required when payCycle changes`), 새 유형이 허용하지 않는 저장 필드는 물려받지 않는다. `NONE`으로 바꾸면 회당 금액은 0이고 0이 아닌 `payAmount`는 `400`이다. `expectedMonthlyIncome`(`IRREGULAR`만)은 X12다.
 ### 5.4 `POST /api/v1/me/income-simulations` — 소득 증가·유지·감소·중단 시뮬레이션 (저장 안 함)
 - **계약 변경 (2026-12-03 P6-7d 개선 WU-C, 결정 D8·D9, 사용자 승인)**: 이전 `POST /api/v1/me/salary-simulations`(급여 인상 전용, 현재 이하면 `400 INVALID_INCOME_INCREASE`)를 이 API로 **교체·제거**했다. 외부 소비자가 없고 P7 착수 전에 의도적으로 한 계약 개선이며 하위 호환 변경이 아니다. `INVALID_INCOME_INCREASE`는 오류 코드 목록에서 삭제했다. P6-7d 수동 검증 기록(`docs/manual-test/p6/README.md`)은 당시 계약의 증거로 그대로 둔다. 설계 `docs/design/P6-7D_IMPROVEMENTS.md` §4.
 ```json
@@ -1022,5 +1022,7 @@
 | `incomeBasis` (§5.2) | — | enum | 항상 `CONFIRMED` |
 | `expectedNetCashflow` (§5.2) | — | 정수(원) 또는 null | 예상 월평균 − 장기 월 지출, 예상값이 null이면 null |
 - 유형별 필수·NULL 필드, `payAmount = 0` 조건, 환산식·역산식은 SPEC §10.9 표가 기준이다. `MONTHLY`·`BIWEEKLY` 요청·응답·오류는 바뀌지 않는다.
-- 소득 시뮬레이션(§5.4) 추가 필드의 오류: 현재 유형이 `NONE`·`IRREGULAR`인데 `requestedMonthlyIncome > 0`이고 `payCycle`이 없으면 `400`(`field = payCycle`), 대상 `NONE`인데 `requestedMonthlyIncome > 0`이면 `400`(`field = requestedMonthlyIncome`).
+- (X11 구현 2026-12-14) `workDays` 오류: DAILY에서 생략·null → `REQUIRED`(reason `must not be null when payCycle is DAILY`), 빈 배열·중복·소문자·목록 밖 값 → reason `must be 1 to 7 distinct values of MON, TUE, WED, THU, FRI, SAT, SUN`, 배열이 아니거나 문자열이 아닌 요소(null·숫자·객체) → 형식 오류(reason `invalid value`), 다른 유형에서 값이 있으면 reason `must be null when payCycle is {유형}`. `NONE`의 0이 아닌 `payAmount` → reason `must be 0 when payCycle is NONE`. 이름 매핑 `work_days` ↔ `workDays`.
+- (X11) 소득 시뮬레이션은 현재 유형만 다룬다. 현재 `NONE`이고 `requestedMonthlyIncome > 0`이면 `400`(`field = payCycle`, reason `must be provided when current payCycle is NONE and requestedMonthlyIncome is greater than 0`, 문구 "정기 소득 유형을 먼저 등록해 주세요."). 이 오류는 X11에서 프로필의 소득 유형을 먼저 등록하라는 뜻이며, 아래 전환 필드는 X12이고 X11에서는 알 수 없는 필드(`400`)다. P7 화면은 존재하지 않는 요청 필드 입력을 안내하지 않는다. X12에서 이 reason·`field` 계약을 다시 검토한다.
+- 소득 시뮬레이션(§5.4) 추가 필드의 오류 (X12): 현재 유형이 `NONE`·`IRREGULAR`인데 `requestedMonthlyIncome > 0`이고 `payCycle`이 없으면 `400`(`field = payCycle`), 대상 `NONE`인데 `requestedMonthlyIncome > 0`이면 `400`(`field = requestedMonthlyIncome`).
 - 새 이름 매핑(§8.1에 구현 때 추가): `work_days` ↔ `workDays`, `expected_monthly_income` ↔ `expectedMonthlyIncome`, `budget_basis` ↔ `budgetBasis`, `email_verified_at` → `emailVerified`(boolean으로 변환), `token_version` → JWT `ver`.

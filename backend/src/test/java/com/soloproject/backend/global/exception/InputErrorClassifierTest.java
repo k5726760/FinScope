@@ -107,10 +107,10 @@ class InputErrorClassifierTest {
 
     @Test
     void enumerationPatternsAreUnsupportedValuesListingTheAllowedValues() {
-        FieldErrorDetail cycle = only(profile(1L, "WEEKLY", 1L, 25, 0L), "payCycle");
+        FieldErrorDetail cycle = only(profile(1L, "YEARLY", 1L, 25, 0L), "payCycle");
         assertThat(cycle.kind()).isEqualTo(InputErrorKind.UNSUPPORTED_VALUE);
         assertThat(cycle.reason()).isEqualTo("must be MONTHLY or BIWEEKLY");
-        assertThat(cycle.message()).isEqualTo("급여 주기는 매월 지급 또는 2주마다 지급 중 하나를 선택해 주세요.");
+        assertThat(cycle.message()).isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음 중 하나를 선택해 주세요.");
 
         FieldErrorDetail txType = only(new CreateTransactionRequest(D, "시장", 1L, "TRANSFER", "Groceries", null), "txType");
         assertThat(txType.message()).isEqualTo("거래 유형은 INCOME, EXPENSE 중 하나로 입력해 주세요.");
@@ -131,7 +131,7 @@ class InputErrorClassifierTest {
             }
         }
         // 같은 Pattern 위반이라도 표에 없는 소유 클래스면 분류하지 않는다 (임의 분류 금지)
-        ConstraintViolation<ProfileRequest> v = VALIDATOR.validate(profile(1L, "WEEKLY", 1L, 25, 0L)).iterator().next();
+        ConstraintViolation<ProfileRequest> v = VALIDATOR.validate(profile(1L, "YEARLY", 1L, 25, 0L)).iterator().next();
         FieldErrorDetail unknownOwner = InputErrorClassifier.fromViolation(Object.class, "payCycle", v, v.getMessage());
         assertThat(unknownOwner.kind()).isNull();
         assertThat(unknownOwner.message()).isNull();

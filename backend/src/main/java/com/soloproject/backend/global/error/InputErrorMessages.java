@@ -44,6 +44,7 @@ public final class InputErrorMessages {
             Map.entry("payCycle", "급여 주기"),
             Map.entry("payday", "급여일"),
             Map.entry("payAnchorDate", "기준 지급일"),
+            Map.entry("workDays", "근무 요일"),   // PX X11 (DAILY)
             Map.entry("targetSavings", "목표 저축액"),
             Map.entry("amount", "거래 금액"),
             Map.entry("category", "거래 카테고리"),
@@ -228,20 +229,40 @@ public final class InputErrorMessages {
     }
 
     /**
-     * 급여 주기 지원하지 않는 값 (2026-12-04 P6-7d 개선 F6). 요청값·DB·enum·Swagger 스키마는 MONTHLY·BIWEEKLY 그대로이고
-     * 사용자 문구에만 한국어 이름을 쓴다. 다른 enum 필드는 {@link #allowedValues}를 그대로 쓴다.
+     * 급여 주기 지원하지 않는 값 (2026-12-04 P6-7d 개선 F6, PX X11 U1에서 선택지를 다섯 유형으로 바꿨다). 요청값·DB·enum은
+     * 영문 값 그대로이고 사용자 문구에만 한국어 이름을 쓴다. 기계 판독용 reason("must be MONTHLY or BIWEEKLY")은 기존 호환용
+     * 계약이라 바꾸지 않는다(실제 허용값 목록이 아니다). 다른 enum 필드는 {@link #allowedValues}를 그대로 쓴다.
      */
     public static String payCycleValues() {
-        return "급여 주기는 " + payCycleName("MONTHLY") + " 또는 " + payCycleName("BIWEEKLY") + " 중 하나를 선택해 주세요.";
+        return "급여 주기는 " + payCycleName("MONTHLY") + ", " + payCycleName("BIWEEKLY") + ", " + payCycleName("WEEKLY")
+                + ", " + payCycleName("DAILY") + ", " + payCycleName("NONE") + " 중 하나를 선택해 주세요.";
     }
 
-    /** 급여 주기 요청값의 사용자 표시 이름 (F6). 모르는 값은 그대로 돌려준다(호출하는 곳은 검증을 통과한 값만 넘긴다) */
+    /** 급여 주기 요청값의 사용자 표시 이름 (F6, X11 U1). 모르는 값은 그대로 돌려준다(호출하는 곳은 검증을 통과한 값만 넘긴다) */
     static String payCycleName(String cycle) {
         return switch (cycle) {
             case "MONTHLY" -> "매월 지급";
             case "BIWEEKLY" -> "2주마다 지급";
+            case "WEEKLY" -> "매주 지급";
+            case "DAILY" -> "근무일마다 지급";
+            case "NONE" -> "정기 소득 없음";
             default -> cycle;
         };
+    }
+
+    /** 근무 요일 값 오류 (PX X11 U6): 목록 밖 값·중복·빈 배열·8개 이상 */
+    public static String workDaysValues() {
+        return "근무 요일은 MON, TUE, WED, THU, FRI, SAT, SUN 중에서 겹치지 않게 1~7개를 선택해 주세요.";
+    }
+
+    /** 급여 주기 조합: 이 주기에서는 금액이 0이어야 함 (PX X11 U3, NONE의 payAmount) */
+    public static String mustBeZeroForCycle(String label, String cycle) {
+        return "급여 주기가 " + payCycleName(cycle) + "이면 " + object(label) + " 0으로 입력해 주세요.";
+    }
+
+    /** 소득 시뮬레이션: 현재 지급 일정이 없는(NONE) 프로필에서 0보다 큰 월 소득을 요청함 (PX X11 U2) */
+    public static String payScheduleRequired() {
+        return "정기 소득 유형을 먼저 등록해 주세요.";
     }
 
     /** 급여 주기 조합: 이 주기에서 필요한 필드가 없음 (주기는 한국어 이름으로 안내, F6) */

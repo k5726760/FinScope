@@ -139,7 +139,73 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertRejected("ck_fp_current_balance", "financial_profiles", with(monthly(), "current_balance", -1L));
             assertRejected("ck_fp_pay_amount", "financial_profiles", with(monthly(), "pay_amount", -1L));
             assertRejected("ck_fp_payday", "financial_profiles", with(monthly(), "payday", 29));
-            assertRejected("ck_fp_pay_cycle", "financial_profiles", with(monthly(), "pay_cycle", "WEEKLY"));
+            assertRejected("ck_fp_pay_cycle", "financial_profiles", with(monthly(), "pay_cycle", "IRREGULAR"));
+        }
+
+        // ------------------------------------------------------------- V12 소득 유형 (PX X11, SCHEMA §12.6, AGENTS §8 NULL 규칙)
+
+        private Map<String, Object> weekly() {
+            return with(monthly(), "pay_cycle", "WEEKLY", "payday", null, "pay_anchor_date", java.sql.Date.valueOf("2019-09-27"),
+                    "work_days", null);
+        }
+
+        private Map<String, Object> daily() {
+            return with(monthly(), "pay_cycle", "DAILY", "payday", null, "pay_anchor_date", null, "work_days", 31);
+        }
+
+        private Map<String, Object> none() {
+            return with(monthly(), "pay_cycle", "NONE", "pay_amount", 0L, "payday", null, "pay_anchor_date", null,
+                    "work_days", null);
+        }
+
+        @Test
+        void acceptsEveryX11TypeAndTheWorkDayMaskBoundaries() {
+            assertAccepted("financial_profiles", weekly());
+            for (int mask : new int[] {1, 127, 96}) {
+                assertAccepted("financial_profiles", with(daily(), "user_id", insertUser("d" + mask + "@example.com"),
+                        "work_days", mask));
+            }
+            assertAccepted("financial_profiles", with(none(), "user_id", insertUser("none@example.com")));
+            // 기존 두 유형(MONTHLY 0원 포함)은 work_days NULL로 그대로 들어간다
+            assertAccepted("financial_profiles", with(monthly(), "user_id", insertUser("m0@example.com"), "pay_amount", 0L,
+                    "work_days", null));
+            assertAccepted("financial_profiles", with(monthly(), "user_id", insertUser("bw@example.com"), "pay_cycle", "BIWEEKLY",
+                    "payday", null, "pay_anchor_date", java.sql.Date.valueOf("2019-09-27"), "work_days", null));
+        }
+
+        @Test
+        void rejectsWorkDayMasksOutsideOneTo127() {
+            for (int mask : new int[] {0, 128, -1, 255}) {
+                assertRejected("ck_fp_work_days", "financial_profiles", with(daily(), "work_days", mask));
+            }
+        }
+
+        @Test
+        void rejectsX11FieldMismatchesIncludingNulls() {
+            // WEEKLY: anchor 필수, payday·work_days 없음
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(weekly(), "pay_anchor_date", null));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(weekly(), "payday", 25));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(weekly(), "work_days", 31));
+            // DAILY: work_days 필수, payday·anchor 없음
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(daily(), "work_days", null));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(daily(), "payday", 25));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles",
+                    with(daily(), "pay_anchor_date", java.sql.Date.valueOf("2019-09-27")));
+            // NONE: 지급 일정 필드 없음, 금액 0
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "pay_amount", 1L));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "payday", 25));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles",
+                    with(none(), "pay_anchor_date", java.sql.Date.valueOf("2019-09-27")));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "work_days", 1));
+            // 기존 두 유형에도 work_days를 넣을 수 없다
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(monthly(), "work_days", 31));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(monthly(), "pay_cycle", "BIWEEKLY",
+                    "payday", null, "pay_anchor_date", java.sql.Date.valueOf("2019-09-27"), "work_days", 31));
+            // 모든 지급 일정 필드가 NULL인 행은 NONE(금액 0)만 통과한다 (NULL 비교로 CHECK를 우회할 수 없다)
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "pay_cycle", "WEEKLY"));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "pay_cycle", "DAILY"));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "pay_cycle", "MONTHLY"));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "pay_cycle", "BIWEEKLY"));
         }
     }
 

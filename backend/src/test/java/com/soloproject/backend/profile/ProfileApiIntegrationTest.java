@@ -134,7 +134,7 @@ class ProfileApiIntegrationTest extends HttpApiTest {
                         "payAmount", 1, "payday", 1), "currentBalance"),
                 new Case(json("currentBalance", 1, "balanceAsOf", "2999-01-01", "payCycle", "MONTHLY", "payAmount", 1,
                         "payday", 1), "balanceAsOf"),
-                new Case(json("currentBalance", 1, "balanceAsOf", "2019-10-01", "payCycle", "WEEKLY", "payAmount", 1,
+                new Case(json("currentBalance", 1, "balanceAsOf", "2019-10-01", "payCycle", "YEARLY", "payAmount", 1,
                         "payday", 1), "payCycle"));
         for (Case c : cases) {
             Res res = putJson(PATH, c.body(), "Authorization", bearer(token));

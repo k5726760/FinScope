@@ -481,6 +481,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `UNKNOWN`은 저장 값이 아니라 조회 실패 시의 판정 상태다(SPEC §10.7).
 - (X9 2026-12-13) `V11__maintenance.sql` 작성, `soloproject_test`에만 적용(체크섬 871991750, 개발·수동 DB 미적용). 문장은 새 테이블 2개·인덱스 1개·기본 행 INSERT 1개이고 기존 테이블·데이터를 바꾸지 않는다(V1~V10 불변). 제약 이름: `ck_maintenance_windows_title_length`·`ck_maintenance_windows_body_length`·`ck_maintenance_windows_period`·`ck_maintenance_windows_status`·`ck_service_mode_single_row`. `maintenance_windows.id`는 `GENERATED ALWAYS AS IDENTITY`. `service_mode.message`의 1~500 코드 포인트·공백만 거부는 API 검증이고 DB는 `VARCHAR(500)` 길이만 막는다. NULL·잘못된 값 거부는 `SchemaConstraintTest`의 `MaintenanceWindows`·`ServiceModeTable`이 확인한다.
 ### 12.6 V12 — `financial_profiles` 소득 유형 1차 (X11: `WEEKLY`·`DAILY`·`NONE`)
+- (2026-12-14 X11 DONE·로컬 커밋: `V12__income_types.sql`) 컬럼 추가 1문장 + 제약 추가 1문장 + 제약 교체 4문장(DROP·ADD 두 쌍)만 있다. 데이터 UPDATE·백필·인덱스 변경 없음. `soloproject_test`에만 적용(체크섬 1732097778), V1~V11 불변.
 - `work_days SMALLINT NULL`, `ck_fp_work_days`: `CHECK (work_days BETWEEN 1 AND 127)` (월 = 1, 화 = 2, 수 = 4, 목 = 8, 금 = 16, 토 = 32, 일 = 64).
 - `ck_fp_pay_cycle`을 지우고 다시 만든다: `CHECK (pay_cycle IN ('MONTHLY','BIWEEKLY','WEEKLY','DAILY','NONE'))`. `VARCHAR(10)`은 그대로(`IRREGULAR` 9자).
 - `ck_fp_pay_cycle_fields`를 지우고 다시 만든다(NULL에 안전하게, `pay_cycle`은 NOT NULL):

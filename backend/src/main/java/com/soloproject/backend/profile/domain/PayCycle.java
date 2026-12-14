@@ -6,24 +6,79 @@ import java.util.Objects;
 import com.soloproject.backend.global.money.MoneyRounding;
 
 /**
- * 급여 주기 (SPEC §3.D). 주기마다 다른 계산은 {@code default} 없는 switch 식으로 모든 값을 빠짐없이 다룬다(SPEC §10.9 X10):
+ * 급여 주기 (SPEC §3.D·§10.9). 주기마다 다른 계산은 {@code default} 없는 switch 식으로 모든 값을 빠짐없이 다룬다(SPEC §10.9 X10):
  * 값을 추가하고 한 곳이라도 처리하지 않으면 컴파일 오류가 난다.
+ * <p>X11(2026-12-14): {@code WEEKLY}(매주 지급)·{@code DAILY}(근무일마다 지급)·{@code NONE}(정기 소득 없음)을 추가했다.
+ * 환산 월 소득은 이 클래스만 계산한다(일일 예산·프로필 응답·런웨이·소득 시뮬레이션이 같은 계산을 쓴다).
  */
 public enum PayCycle {
     MONTHLY,
-    BIWEEKLY;
+    BIWEEKLY,
+    WEEKLY,
+    DAILY,
+    NONE;
 
     /**
-     * 환산 월급 (계산값, 저장하지 않음): MONTHLY는 회당 급여, BIWEEKLY는 회당 급여 × 26 ÷ 12 원 단위 버림.
+     * 환산 월 소득 (계산값, 저장하지 않음). 근무 요일이 필요 없는 주기용이며 {@link #monthlyIncome(long, WorkDays)}에 근무 요일 없이
+     * 넘긴 것과 같다. {@code DAILY}는 근무 요일이 있어야 하므로 {@link IllegalArgumentException}이다.
      */
     public long monthlyIncome(long payAmount) {
+        return monthlyIncome(payAmount, null);
+    }
+
+    /**
+     * 환산 월 소득 (SPEC §10.9 표, 원 단위 버림):
+     * <ul>
+     *   <li>MONTHLY: P</li>
+     *   <li>BIWEEKLY: ⌊P × 26 ÷ 12⌋</li>
+     *   <li>WEEKLY: ⌊P × 52 ÷ 12⌋</li>
+     *   <li>DAILY: ⌊P × k × 52 ÷ 12⌋ (k = 근무 요일 수 1~7, 실제 달의 근무일 수가 아니다)</li>
+     *   <li>NONE: 0 (회당 금액은 0이어야 한다)</li>
+     * </ul>
+     * 근무 요일은 {@code DAILY}에만 있어야 한다. 조합이 맞지 않으면 다른 주기로 대신 계산하지 않고 {@link IllegalArgumentException}이다.
+     */
+    public long monthlyIncome(long payAmount, WorkDays workDays) {
         return switch (this) {
-            case MONTHLY -> payAmount;
-            case BIWEEKLY -> BigDecimal.valueOf(payAmount)
-                    .multiply(BigDecimal.valueOf(26))
-                    .divide(BigDecimal.valueOf(12), 0, MoneyRounding.AVAILABLE_BUDGET)
-                    .longValueExact();
+            case MONTHLY -> {
+                requireNoWorkDays(workDays);
+                yield payAmount;
+            }
+            case BIWEEKLY -> {
+                requireNoWorkDays(workDays);
+                yield scaledDown(payAmount, 26);
+            }
+            case WEEKLY -> {
+                requireNoWorkDays(workDays);
+                yield scaledDown(payAmount, 52);
+            }
+            case DAILY -> {
+                if (workDays == null) {
+                    throw new IllegalArgumentException("DAILY requires workDays");
+                }
+                yield scaledDown(payAmount, 52L * workDays.count());
+            }
+            case NONE -> {
+                requireNoWorkDays(workDays);
+                if (payAmount != 0) {
+                    throw new IllegalArgumentException("NONE requires payAmount 0");
+                }
+                yield 0L;
+            }
         };
+    }
+
+    /** ⌊P × 연간 지급 횟수 ÷ 12⌋ (기존 BIWEEKLY와 같은 BigDecimal·버림 규칙) */
+    private static long scaledDown(long payAmount, long paymentsPerYear) {
+        return BigDecimal.valueOf(payAmount)
+                .multiply(BigDecimal.valueOf(paymentsPerYear))
+                .divide(BigDecimal.valueOf(12), 0, MoneyRounding.AVAILABLE_BUDGET)
+                .longValueExact();
+    }
+
+    private void requireNoWorkDays(WorkDays workDays) {
+        if (workDays != null) {
+            throw new IllegalArgumentException(name() + " requires no workDays");
+        }
     }
 
     /**

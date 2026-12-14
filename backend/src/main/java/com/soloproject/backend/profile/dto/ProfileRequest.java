@@ -1,6 +1,7 @@
 package com.soloproject.backend.profile.dto;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
@@ -17,8 +18,12 @@ import tools.jackson.databind.annotation.JsonDeserialize;
  * 금액 범위는 API §1.2: currentBalance·payAmount·targetSavings 0 ~ 999,999,999,999.
  * 주기별 필드 조합(payday / payAnchorDate)과 balanceAsOf 미래 금지는 서비스에서 검사한다.
  * 금액 세 필드는 JSON 정수 토큰만 받는다({@link JsonIntegerAmountDeserializer}, 2026-12-02 P6-7a 후속: 소수·문자열 금액 수용 결함 수정).
+ * <p>PX X11: {@code payCycle}에 WEEKLY·DAILY·NONE을 더하고 {@code workDays}(DAILY만, 요일 코드 배열)를 받는다. {@code payCycle}의
+ * 기계 판독용 {@code reason}("must be MONTHLY or BIWEEKLY")은 기존 호환용 계약이라 그대로 두며 실제 허용값 목록을 뜻하지 않는다
+ * (사용자 안내는 {@code message}, API §1.5·§9.5).
  */
-@Schema(description = "재무 프로필 (전체 교체). MONTHLY면 payday 필수·payAnchorDate null, BIWEEKLY면 반대")
+@Schema(description = "재무 프로필 (전체 교체). MONTHLY: payday 필수. BIWEEKLY·WEEKLY: payAnchorDate 필수. DAILY: workDays 필수. "
+        + "NONE: payAmount 0, 지급 일정 필드 없음. 그 주기에서 쓰지 않는 필드는 null")
 public record ProfileRequest(
         @NotNull(message = "must not be null") @Min(value = 0, message = "must be greater than or equal to 0")
         @Max(value = 999_999_999_999L, message = "must be less than or equal to 999999999999")
@@ -29,22 +34,34 @@ public record ProfileRequest(
         @Schema(description = "잔액 기준일 = 분석 기준일. 오늘(KST) 이하", example = "2019-10-01") LocalDate balanceAsOf,
 
         @NotNull(message = "must not be null")
-        @Pattern(regexp = "MONTHLY|BIWEEKLY", message = "must be MONTHLY or BIWEEKLY")
-        @Schema(allowableValues = {"MONTHLY", "BIWEEKLY"}, example = "BIWEEKLY") String payCycle,
+        @Pattern(regexp = "MONTHLY|BIWEEKLY|WEEKLY|DAILY|NONE", message = "must be MONTHLY or BIWEEKLY")
+        @Schema(allowableValues = {"MONTHLY", "BIWEEKLY", "WEEKLY", "DAILY", "NONE"}, example = "BIWEEKLY") String payCycle,
 
         @NotNull(message = "must not be null") @Min(value = 0, message = "must be greater than or equal to 0")
         @Max(value = 999_999_999_999L, message = "must be less than or equal to 999999999999")
         @JsonDeserialize(using = JsonIntegerAmountDeserializer.class)
-        @Schema(description = "회당 세후 급여(원)", example = "2690000") Long payAmount,
+        @Schema(description = "회당 세후 급여(원). DAILY는 일급, NONE은 0만", example = "2690000") Long payAmount,
 
         @Min(value = 1, message = "must be between 1 and 28") @Max(value = 28, message = "must be between 1 and 28")
-        @Schema(description = "MONTHLY만 1~28, BIWEEKLY면 null", nullable = true) Integer payday,
+        @Schema(description = "MONTHLY만 1~28, 그 밖의 주기면 null", nullable = true) Integer payday,
 
-        @Schema(description = "BIWEEKLY만: 실제 지급일 하나(이후 14일 간격), MONTHLY면 null", example = "2019-09-27", nullable = true)
+        @Schema(description = "BIWEEKLY·WEEKLY만: 실제 지급일 하나(이후 14일·7일 간격), 그 밖의 주기면 null", example = "2019-09-27",
+                nullable = true)
         LocalDate payAnchorDate,
 
         @Min(value = 0, message = "must be greater than or equal to 0")
         @Max(value = 999_999_999_999L, message = "must be less than or equal to 999999999999")
         @JsonDeserialize(using = JsonIntegerAmountDeserializer.class)
-        @Schema(description = "목표 저축액(원), 생략 시 0", example = "0") Long targetSavings) {
+        @Schema(description = "목표 저축액(원), 생략 시 0", example = "0") Long targetSavings,
+
+        @JsonDeserialize(using = WorkDaysJsonDeserializer.class)
+        @Schema(description = "DAILY만: 근무 요일 MON·TUE·WED·THU·FRI·SAT·SUN 중 1~7개(대문자, 중복·빈 배열 불가), 그 밖의 주기면 null. "
+                + "공휴일은 자동으로 빼지 않는다", example = "[\"MON\", \"WED\", \"FRI\"]", nullable = true)
+        List<String> workDays) {
+
+    /** 근무 요일이 없는 요청 (X10까지의 생성자, 호환 유지) */
+    public ProfileRequest(Long currentBalance, LocalDate balanceAsOf, String payCycle, Long payAmount, Integer payday,
+                          LocalDate payAnchorDate, Long targetSavings) {
+        this(currentBalance, balanceAsOf, payCycle, payAmount, payday, payAnchorDate, targetSavings, null);
+    }
 }

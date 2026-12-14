@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.Objects;
 
 import com.soloproject.backend.profile.domain.PayCycle;
+import com.soloproject.backend.profile.domain.WorkDays;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -45,6 +46,10 @@ public class FinancialProfile {
     @Column(name = "pay_anchor_date")
     private LocalDate payAnchorDate;
 
+    /** DAILY 근무 요일 비트마스크 (V12, PX X11). 그 밖의 주기는 NULL */
+    @Column(name = "work_days")
+    private Short workDays;
+
     @Column(name = "target_savings", nullable = false)
     private long targetSavings;
 
@@ -63,7 +68,9 @@ public class FinancialProfile {
         return currentBalance == v.currentBalance() && Objects.equals(balanceAsOf, v.balanceAsOf())
                 && payCycle == v.payCycle() && payAmount == v.payAmount()
                 && Objects.equals(payday == null ? null : payday.intValue(), v.payday())
-                && Objects.equals(payAnchorDate, v.payAnchorDate()) && targetSavings == v.targetSavings();
+                && Objects.equals(payAnchorDate, v.payAnchorDate()) && targetSavings == v.targetSavings()
+                && Objects.equals(workDays == null ? null : workDays.intValue(),
+                        v.workDays() == null ? null : v.workDays().mask());   // 마스크 비교: 요일 순서만 다른 요청은 같은 값
     }
 
     public void apply(ProfileValues v, Instant now) {
@@ -73,6 +80,7 @@ public class FinancialProfile {
         this.payAmount = v.payAmount();
         this.payday = v.payday() == null ? null : v.payday().shortValue();
         this.payAnchorDate = v.payAnchorDate();
+        this.workDays = v.workDays() == null ? null : (short) v.workDays().mask();
         this.targetSavings = v.targetSavings();
         this.updatedAt = now;
     }
@@ -84,6 +92,7 @@ public class FinancialProfile {
     public long getPayAmount() { return payAmount; }
     public Integer getPayday() { return payday == null ? null : payday.intValue(); }
     public LocalDate getPayAnchorDate() { return payAnchorDate; }
+    public WorkDays getWorkDays() { return WorkDays.fromDatabase(workDays == null ? null : workDays.intValue()); }
     public long getTargetSavings() { return targetSavings; }
     public long getVersion() { return version; }
     public Instant getUpdatedAt() { return updatedAt; }

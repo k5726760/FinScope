@@ -8,6 +8,7 @@ import java.util.Map;
 
 import com.soloproject.backend.analytics.client.dto.ForecastRequest;
 import com.soloproject.backend.profile.domain.PayCycle;
+import com.soloproject.backend.profile.domain.WorkDays;
 
 /**
  * FORECAST prepare 결과: 하나의 읽기 스냅샷(REPEATABLE READ)에서 만든 입력 (P5 5-6).
@@ -23,7 +24,8 @@ public record ForecastInput(long userId, long ledgerVersion, long analysisVersio
                             Period period, ForecastRequest request, Source source, Stats stats) {
 
     /** 예측·예산에 쓰는 프로필 값 */
-    public record Profile(long version, LocalDate balanceAsOf, PayCycle payCycle, long payAmount, long targetSavings) {
+    public record Profile(long version, LocalDate balanceAsOf, PayCycle payCycle, long payAmount, long targetSavings,
+                          WorkDays workDays) {
     }
 
     /**

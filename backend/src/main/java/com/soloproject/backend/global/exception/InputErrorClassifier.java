@@ -42,7 +42,7 @@ final class InputErrorClassifier {
 
     /** {@code @Pattern}이 열거값 목록인 필드만 (그 밖의 Pattern은 분류하지 않는다). 정규식과 일치하는지 단위 테스트가 대조한다 */
     static final Map<Class<?>, Map<String, List<String>>> PATTERN_VALUES = Map.of(
-            ProfileRequest.class, Map.of("payCycle", List.of("MONTHLY", "BIWEEKLY")),
+            ProfileRequest.class, Map.of("payCycle", List.of("MONTHLY", "BIWEEKLY", "WEEKLY", "DAILY", "NONE")),
             CreateTransactionRequest.class, Map.of("txType", List.of("INCOME", "EXPENSE")),
             ExpenseTypeRequest.class, Map.of("expenseType", List.of("FIXED", "VARIABLE")));
 

@@ -28,6 +28,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
     // 2026-12-11 PX X7: V9 admin_audit_logs 추가
     // 2026-12-11 PX X8: V10 notices 추가
     // 2026-12-13 PX X9: V11 maintenance_windows·service_mode 추가
+    // 2026-12-14 PX X11: V12 financial_profiles.work_days·소득 유형 제약 (새 테이블 없음)
     private static final List<String> SCHEMA_TABLES = List.of("account_tokens", "admin_audit_logs", "alerts", "financial_profiles", "idempotency_keys",
             "import_batches", "maintenance_windows", "monthly_pattern_snapshots", "notices", "outbox_events", "outbox_recoveries",
             "processed_events", "service_mode", "transactions", "users");
@@ -48,7 +49,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
 
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(Arrays.stream(flyway.info().applied()).map(MigrationInfo::getVersion).map(Object::toString))
-                .contains("1", "2", "3", "4", "5", "9", "10", "11");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
+                .contains("1", "2", "3", "4", "5", "9", "10", "11", "12");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
         assertThat(Arrays.stream(flyway.info().applied()).allMatch(m -> m.getState().isApplied())).isTrue();
 
         List<String> tables = jdbcTemplate.queryForList(
@@ -194,6 +195,53 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         assertThat(statements.get(1)).startsWith("CREATE INDEX IDX_MAINTENANCE_WINDOWS_UPCOMING ON MAINTENANCE_WINDOWS");
         assertThat(statements.get(2)).startsWith("CREATE TABLE SERVICE_MODE (");
         assertThat(statements.get(3)).startsWith("INSERT INTO SERVICE_MODE (ID, ENABLED, UPDATED_AT) VALUES (1, FALSE, NOW())");
+    }
+
+    /**
+     * V12 소득 유형 1차 (PX X11, SCHEMA §12.6): work_days 컬럼·마스크 제약과 다섯 유형의 조합 제약이 있고, V8~V11 체크섬은 그대로다
+     * (V1~V11 불변). V12 파일은 financial_profiles의 컬럼 추가와 제약 교체만 한다(UPDATE·DELETE·INSERT·TRUNCATE·DROP TABLE·인덱스 없음
+     * → 기존 행의 값을 바꾸지 않는다). clean 없이 현재 스키마와 클래스패스의 파일만 읽는다.
+     */
+    @Test
+    void v12AddsWorkDaysAndIncomeTypeConstraintsWithoutTouchingRows() throws Exception {
+        assertThat(jdbcTemplate.queryForObject("SELECT data_type || ':' || is_nullable || ':' || coalesce(column_default, '-') "
+                + "FROM information_schema.columns WHERE table_name = 'financial_profiles' AND column_name = 'work_days'", String.class))
+                .isEqualTo("smallint:YES:-");
+        assertThat(jdbcTemplate.queryForList("SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint "
+                + "WHERE conrelid = 'financial_profiles'::regclass AND conname IN ('ck_fp_work_days', 'ck_fp_pay_cycle', "
+                + "'ck_fp_pay_cycle_fields') ORDER BY conname", String.class)).satisfiesExactly(
+                c -> assertThat(c).startsWith("ck_fp_pay_cycle CHECK").contains("MONTHLY", "BIWEEKLY", "WEEKLY", "DAILY", "NONE")
+                        .doesNotContain("IRREGULAR"),
+                c -> assertThat(c).startsWith("ck_fp_pay_cycle_fields CHECK").contains("work_days IS NULL", "work_days IS NOT NULL",
+                        "pay_amount = 0"),
+                c -> assertThat(c).startsWith("ck_fp_work_days CHECK").contains("work_days >= 1", "work_days <= 127"));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '8'", Integer.class))
+                .isEqualTo(-1580981439);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '9'", Integer.class))
+                .isEqualTo(-2098650743);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '10'", Integer.class))
+                .isEqualTo(1807263998);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '11'", Integer.class))
+                .isEqualTo(871991750);   // V11 체크섬 그대로 (V1~V11 불변)
+        assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '12'", Boolean.class)).isTrue();
+        assertThat(flyway.info().pending()).isEmpty();
+
+        String sql;
+        try (java.io.InputStream in = getClass().getResourceAsStream("/db/migration/V12__income_types.sql")) {
+            assertThat(in).isNotNull();
+            sql = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String code = sql.lines().map(l -> l.replaceAll("--.*$", "")).collect(java.util.stream.Collectors.joining("\n"))
+                .toUpperCase(java.util.Locale.ROOT);
+        List<String> statements = Arrays.stream(code.split(";")).map(String::strip).filter(st -> !st.isEmpty()).toList();
+        assertThat(statements).hasSize(6).allSatisfy(st -> assertThat(st).startsWith("ALTER TABLE FINANCIAL_PROFILES"))
+                .noneSatisfy(st -> assertThat(st).containsAnyOf("UPDATE ", "DELETE", "INSERT", "TRUNCATE", "DROP TABLE",
+                        "DROP COLUMN", "INDEX", "SET DEFAULT"));
+        assertThat(statements.get(0)).isEqualTo("ALTER TABLE FINANCIAL_PROFILES ADD COLUMN WORK_DAYS SMALLINT NULL");
+        assertThat(statements.stream().filter(st -> st.contains("DROP CONSTRAINT")))
+                .containsExactly("ALTER TABLE FINANCIAL_PROFILES DROP CONSTRAINT CK_FP_PAY_CYCLE",
+                        "ALTER TABLE FINANCIAL_PROFILES DROP CONSTRAINT CK_FP_PAY_CYCLE_FIELDS");
     }
 
     /**

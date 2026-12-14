@@ -47,7 +47,7 @@ class IncomeCalculationCharacterizationTest {
 
         @Test
         void everyCurrentCycleHasAConversion() {
-            assertThat(PayCycle.values()).containsExactly(PayCycle.MONTHLY, PayCycle.BIWEEKLY);
+            assertThat(PayCycle.values()).containsExactly(PayCycle.MONTHLY, PayCycle.BIWEEKLY, PayCycle.WEEKLY, PayCycle.DAILY, PayCycle.NONE);
         }
     }
 

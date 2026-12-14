@@ -74,7 +74,7 @@ class RunwayAssumptionsTest {
         assertThat(badField(() -> parse("{\"currentBalance\":-1}"))).isEqualTo("currentBalance");
         assertThat(badField(() -> parse("{\"payAmount\":1000000000000}"))).isEqualTo("payAmount");      // 1조
         assertThat(parse("{\"payAmount\":999999999999}").payAmount()).isEqualTo(999_999_999_999L);
-        assertThat(badField(() -> parse("{\"payCycle\":\"WEEKLY\"}"))).isEqualTo("payCycle");
+        assertThat(badField(() -> parse("{\"payCycle\":\"YEARLY\"}"))).isEqualTo("payCycle");
         assertThat(badField(() -> parse("{\"payday\":29}"))).isEqualTo("payday");
         assertThat(badField(() -> parse("{\"payday\":0}"))).isEqualTo("payday");
         assertThat(badField(() -> parse("{\"payday\":2.5}"))).isEqualTo("payday");

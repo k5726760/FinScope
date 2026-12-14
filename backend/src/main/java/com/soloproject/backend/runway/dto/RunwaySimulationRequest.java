@@ -1,6 +1,7 @@
 package com.soloproject.backend.runway.dto;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -11,9 +12,14 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(description = "바꿔 볼 값만 보낸다. 생략하면 저장된 프로필 값. 그 밖의 필드(targetSavings·balanceAsOf·userId·버전 포함)는 값이 null이어도 400")
 public record RunwaySimulationRequest(
         @Schema(description = "가정 잔액 0 ~ 999,999,999,999. 명시적 null은 400", nullable = false) Long currentBalance,
-        @Schema(description = "MONTHLY | BIWEEKLY. 바꾸면 새 주기의 지급일 필드 필수", allowableValues = {"MONTHLY", "BIWEEKLY"})
+        @Schema(description = "MONTHLY | BIWEEKLY | WEEKLY | DAILY | NONE. 바꾸면 새 주기의 지급 일정 필드 필수(NONE은 없음)",
+                allowableValues = {"MONTHLY", "BIWEEKLY", "WEEKLY", "DAILY", "NONE"})
         String payCycle,
-        @Schema(description = "회당 급여 0 ~ 999,999,999,999. 명시적 null은 400") Long payAmount,
-        @Schema(description = "MONTHLY 지급일 1~28. BIWEEKLY면 null만 허용", nullable = true) Integer payday,
-        @Schema(description = "BIWEEKLY 기준 지급일(14일 주기의 기준점). MONTHLY면 null만 허용", nullable = true) LocalDate payAnchorDate) {
+        @Schema(description = "회당 급여 0 ~ 999,999,999,999(DAILY는 일급). 명시적 null은 400. NONE이면 0만 허용하고, NONE으로 바꾸면 "
+                + "저장된 금액을 물려받지 않고 0") Long payAmount,
+        @Schema(description = "MONTHLY 지급일 1~28. 그 밖의 주기면 null만 허용", nullable = true) Integer payday,
+        @Schema(description = "BIWEEKLY·WEEKLY 기준 지급일(14일·7일 주기의 기준점). 그 밖의 주기면 null만 허용", nullable = true)
+        LocalDate payAnchorDate,
+        @Schema(description = "DAILY 근무 요일 MON~SUN 1~7개(대문자, 중복·빈 배열 불가). 그 밖의 주기면 null만 허용", nullable = true)
+        List<String> workDays) {
 }

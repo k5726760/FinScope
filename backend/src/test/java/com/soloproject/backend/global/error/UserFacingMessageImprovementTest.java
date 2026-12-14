@@ -37,7 +37,7 @@ class UserFacingMessageImprovementTest {
     @Test
     void f6PayCycleMessagesUseKoreanNames() {
         assertThat(InputErrorMessages.payCycleValues())
-                .isEqualTo("급여 주기는 매월 지급 또는 2주마다 지급 중 하나를 선택해 주세요.");
+                .isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음 중 하나를 선택해 주세요.");
         assertThat(InputErrorMessages.requiredForCycle(InputErrorMessages.label("payday"), "MONTHLY"))
                 .isEqualTo("급여 주기가 매월 지급이면 급여일을 입력해 주세요.");
         assertThat(InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payAnchorDate"), "MONTHLY"))
@@ -55,11 +55,11 @@ class UserFacingMessageImprovementTest {
     @Test
     void f6RunwayAssumptionPayCycleUsesTheSameMessage() {
         ApiException e = catchThrowableOfType(ApiException.class,
-                () -> RunwayAssumptions.parse(JsonMapper.builder().build().readTree("{\"payCycle\":\"WEEKLY\"}")));
+                () -> RunwayAssumptions.parse(JsonMapper.builder().build().readTree("{\"payCycle\":\"YEARLY\"}")));
         FieldErrorDetail d = e.errors().getFirst();
         assertThat(d.field()).isEqualTo("payCycle");
         assertThat(d.reason()).isEqualTo("must be MONTHLY or BIWEEKLY");   // reason은 그대로
-        assertThat(d.message()).isEqualTo("급여 주기는 매월 지급 또는 2주마다 지급 중 하나를 선택해 주세요.");
+        assertThat(d.message()).isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음 중 하나를 선택해 주세요.");
     }
 
     @Test

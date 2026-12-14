@@ -151,11 +151,11 @@ class GlobalExceptionHandlerInputErrorTest {
                 .allSatisfy(e -> assertThat(e.message()).endsWith("입력해 주세요."));
 
         ResponseEntity<ErrorResponse> value = beanValidation(
-                new ProfileRequest(1L, LocalDate.of(2019, 10, 1), "WEEKLY", 1L, 25, null, 0L));
+                new ProfileRequest(1L, LocalDate.of(2019, 10, 1), "YEARLY", 1L, 25, null, 0L));
         assertThat(value.getBody().message()).isEqualTo("지원하지 않는 입력값입니다.");
 
         ResponseEntity<ErrorResponse> mixed = beanValidation(
-                new ProfileRequest(null, LocalDate.of(2019, 10, 1), "WEEKLY", 1_000_000_000_000L, 25, null, 0L));
+                new ProfileRequest(null, LocalDate.of(2019, 10, 1), "YEARLY", 1_000_000_000_000L, 25, null, 0L));
         assertThat(mixed.getBody().message()).isEqualTo("입력값을 확인해 주세요.");
         assertThat(mixed.getBody().errors()).hasSize(3).allSatisfy(e -> assertThat(e.message()).isNotBlank());
     }

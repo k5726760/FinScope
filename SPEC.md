@@ -460,7 +460,7 @@
 - 급여: `pay_cycle`, `pay_amount`(회당 세후 급여, ≥ 0)
   - `MONTHLY`: 매월 `payday`(1~28)에 지급
   - `BIWEEKLY`: `pay_anchor_date`(실제 지급일 하나)부터 14일 간격으로 지급
-    - (PX, 2026-12-09 X0 반영, 미구현) `WEEKLY`·`DAILY`·`NONE`(X11)·`IRREGULAR`(X12)을 추가할 예정이다. 계약은 §10.9이고, 구현 전까지 지원 값은 `MONTHLY`·`BIWEEKLY`뿐이다. 이 절의 `MONTHLY`·`BIWEEKLY` 계약은 바뀌지 않는다.
+    - (PX, 2026-12-09 X0 반영. 2026-12-14 X11 DONE(2026-12-14 로컬 커밋 `feat: PX X11 주급·일급·무소득 및 지급 일정 확장 (DONE)`, 해시는 `git log`)) `WEEKLY`·`DAILY`·`NONE`(X11)이 지원 값이 되었고 `IRREGULAR`(X12)은 아직 지원하지 않는 값이다. 계약은 §10.9이고, 이 절의 `MONTHLY`·`BIWEEKLY` 계약은 바뀌지 않는다.
     - (2026-12-01 P6-0 N8 사용자 승인) `pay_anchor_date`는 14일 주기의 **기준점**이다. 지급일은 `pay_anchor_date + 14 × n`일이며 `n`은 음수를 포함한 정수다. 즉 기준 지급일 이전 날짜에도 같은 간격을 적용한다(기준일보다 미래의 anchor도 같다). 이 날짜가 "그날부터 지급이 시작되는 계약 시작일"이라는 뜻은 아니다. 판정은 `floorMod(날짜 − pay_anchor_date, 14) = 0`처럼 음수 차이에서도 정확한 방식으로 한다. 실제로 반영하는 지급일은 시뮬레이션 기간 안의 날짜뿐이다.
 - §3.B의 예측 결과(`fixed_schedule`, `variable_daily_average`)
   - (2026-12-01 P6-0 결정 ②·③) 단순 평균(`dailyAverageScope = TOTAL_EXPENSE`)이면 전체 지출 일평균만 매일 차감하고 고정비 일정은 차감하지 않는다(§1.4). 유효한 직전 달 스냅샷(§4)이면 그 스냅샷의 `long_term_monthly_expense`·`fixed_schedule`·일평균을 **참고값**으로 쓴다. 시작 잔액과 기준일은 항상 현재 프로필(또는 시뮬레이션 가정값)이다. 이전 스냅샷의 고정비가 현재 고정비를 정확히 반영한다고 보장하지 않으며, 같은 달 스냅샷도 결과 기준일(`dataAsOfDate`)이 현재 프로필 기준일과 다를 수 있다. 이 상태는 응답의 품질 객체(`degraded`·`snapshotMonth`·`dataAsOfDate`, API §5.0)로 표시한다.
@@ -653,7 +653,7 @@
 - **PX (2026-12-09 X0 반영):** 계약은 §10. X0에서 확인 대기였던 Q1~Q8과 미확정 U1(엔드포인트 전체 요청 한도)은 2026-12-09 사용자 승인으로 모두 확정되었다(결정 기록 PLAN PX 절 "E.7").
 - ~~REST API와 FastAPI DTO 계약~~ → **작성됨: `API.md`** (2026-11-24). 프론트엔드 Vue, Access 토큰만, 거래 수정·삭제 없음, 외부 camelCase / 내부 snake_case, 커서 페이지네이션. 이 문서(§3)의 필드명은 DB·내부 API 이름이고, 외부 이름은 API.md §8.1 매핑을 따른다.
 - ~~ML 학습 범위~~ → **결정됨 (2026-11-24): 머신러닝 제외.** 분류·예측·이상 탐지는 이 문서의 규칙·통계 기준선으로만 구현한다. Analytics 서버는 학습 모델을 로딩하지 않는다(DATASET.md §3).
-## 10. PX 백엔드 추가 확장 계약 (2026-12-09 X0 명세 반영, **X1~X10 DONE, X11~ 미구현**)
+## 10. PX 백엔드 추가 확장 계약 (2026-12-09 X0 명세 반영, **X1~X11 DONE, X12~ 미구현**)
 > **상태:** 이 절은 PX(PLAN §3 "PX")의 기능 계약이다. **X1~X9는 구현됐고(DONE, X9는 2026-12-13 로컬 커밋), X10은 2026-12-14 로컬 커밋으로 DONE이며(동작 변화 없는 리팩터링, §10.9), X11~X14는 아직 구현되지 않았다.** 구현되지 않은 X 단계의 계약은 그 단계 구현이 끝나기 전까지 §1~§9 계약과 현재 코드가 유효하다. 표기: **[확정]** 2026-12-09 사용자 승인 정책(R7~R24·D1~D16·S 방향). **[확정 Qn·U1]** X0에서 확정안으로 적었다가 2026-12-09 추가 승인으로 확정된 세부 계약(PLAN PX "E.7"). 2026-12-09 기준 PX 절에 확인 대기·미확정 항목은 없다. R·S·D 번호의 원래 정의와 결정 이력은 PLAN PX 절 "E"가 기준이다. DB는 SCHEMA §12, API는 API §9, 잠금·보안 규칙은 AGENTS §2·§5가 기준이다.
 ### 10.1 인증·인가 (X1, R7·R8·R15) [확정]
 - **인증 순서** (인증이 필요한 모든 요청): ① JWT 서명·`exp` 검증(기존, 시각 허용 오차 0) → ② `sub` 양의 정수(기존) → ③ `ver` 클레임이 있고 0 이상의 정수 → ④ `users` PK를 **요청당 1회** 조회(잠금 없음, 캐시 없음): 행이 없거나 `token_version ≠ ver`이면 401 → ⑤ 조회한 `role`로 권한을 만들고 `email_verified_at`으로 인증 상태를 판단한다.
@@ -868,6 +868,16 @@
 - **기존 계약 유지 [확정]:** `MONTHLY`·`BIWEEKLY`의 필드·검증·F14 문구·환산식(§3.D)·지급 일정·소득 시뮬레이션 역산과 "N = C이면 기존 회당 지급액 유지" 규칙·0원 허용은 바꾸지 않는다. D1 런웨이 시나리오 5개(BIWEEKLY 2·MONTHLY 3)와 월말 잔액 300개가 회귀 기준이다.
 - **X10 동작 불변 리팩터링 [확정]:** "`MONTHLY`가 아니면 `BIWEEKLY`"로 처리하는 모든 분기(`PayCycle.monthlyIncome`, `PaySchedule`, `ProfileService.validate`, `RunwayAssumptions`, `IncomeSimulation`)를 모든 값을 빠짐없이 다루는 `switch`와 유형별 지급 일정 모델로 바꾼다. 유형을 하나 빠뜨리면 컴파일 오류가 나야 한다. DB에서 읽은 값을 코드가 모르면(`PayCycle.valueOf` 실패) 다른 유형으로 계산하지 않고 계약 위반 오류로 처리한다. X10은 새 유형을 추가하지 않으며 기존 테스트와 D1 옵트인 16/16 결과가 같아야 한다.
   - (2026-12-14 X10 DONE·로컬 커밋. 계약 변경 없음) 다섯 분기는 `default` 없는 switch 식이다. `PaySchedule`은 공개 구조(record·`monthly`·`biweekly`·`withPayAmount`)를 유지하고 내부 `sealed` 규칙(`Monthly`·`Biweekly`)이 필드 조합과 지급일 판정을 맡는다. JDBC로 DB 값을 읽는 두 경로(`RunwayProfileReader`·`ForecastInputReader`)는 `PayCycle.fromDatabase` 한 함수로 변환한다(JPA 엔티티 경로는 아래처럼 별도). 모르는 값은 기존과 같은 `IllegalArgumentException`으로 실패하므로 API `500 INTERNAL_ERROR`와 Outbox `UNEXPECTED_ERROR` 처리는 그대로이고, 오류 문구에 저장된 값을 넣지 않는다. 요청 문자열 허용 목록·오류 문구·필드 순서, 환산·역환산·지급일·반올림 계약은 바뀌지 않았다. JPA 엔티티(`FinancialProfile`의 `@Enumerated`) 읽기 경로는 X10 범위가 아니어서 그대로 두었다.
+- **X11 구현 (2026-12-14, U1~U7 사용자 승인, 상태: X11 DONE(2026-12-14 로컬 커밋 `feat: PX X11 주급·일급·무소득 및 지급 일정 확장 (DONE)`, 해시는 `git log`))**
+  - 새 유형 `WEEKLY`·`DAILY`·`NONE`과 필드 `workDays`를 위 표대로 구현했다. 환산 월 소득은 **계산용 환산값**이고 실제 런웨이 지급은 지급 일정(WEEKLY anchor + 7n, DAILY 근무 요일 당일)으로 반영하므로 달마다 4·5회(주급), 근무 요일 수만큼(일급) 지급이 달라진다. DAILY는 공휴일을 제외하지 않는다(한계).
+  - `work_days` 비트마스크: 월 = 1, 화 = 2, 수 = 4, 목 = 8, 금 = 16, 토 = 32, 일 = 64(1~127). API 입력은 대문자 `MON`~`SUN` 정확 일치만 받고(소문자·자동 대문자 변환·중복 제거 없음), 응답은 월→일 순서다. 같은 요일 집합을 다른 순서로 보내면 같은 값(`sameValues`)이라 버전·`ETag`·Outbox가 바뀌지 않는다.
+  - `NONE`: `payAmount`는 0만 허용(`400`, `field = payAmount`, reason `must be 0 when payCycle is NONE`), 환산 월 소득 0, 지급 이벤트 없음, 일일 예산 0(예산 초과 알림 없음), 런웨이는 그대로 계산한다(유입 0).
+  - 소득 시뮬레이션(§5.4)은 X11에서 **현재 유형만** 다룬다(유형 전환 필드는 X12). WEEKLY·DAILY는 위 역산과 N = C 규칙, `NONE`은 N = 0이면 `UNCHANGED`(E = 0), N > 0이면 `400`(`field = payCycle`, reason `must be provided when current payCycle is NONE and requestedMonthlyIncome is greater than 0`, 문구 "정기 소득 유형을 먼저 등록해 주세요.").
+  - (2026-12-14 X11 최종 커밋 승인) 위 NONE 소득 시뮬레이션 reason은 X11에서 "금융 프로필의 소득 유형을 먼저 등록해야 한다"는 뜻이다. X11의 소득 시뮬레이션 요청에는 유형 전환 필드가 없으므로 P7 화면은 존재하지 않는 요청 필드 입력을 안내하지 않고 프로필 수정으로 안내한다. X12에서 유형 전환 필드를 구현할 때 이 reason·`field` 계약을 다시 검토한다.
+  - 런웨이 가정 시뮬레이션(§5.3)은 새 유형과 `workDays`를 받는다. `NONE`으로 바꾸면 저장된 회당 금액을 물려받지 않고 0으로 계산하며(0이 아닌 `payAmount`는 `400`), 새 유형이 허용하지 않는 저장 필드는 물려받지 않는다. 저장값은 바뀌지 않는다.
+  - 오류 순서(U7): 필수 필드 → 비워야 할 필드(`payday` → `payAnchorDate` → `workDays`) → `NONE`의 `payAmount` → 미래 `balanceAsOf`. `MONTHLY`·`BIWEEKLY`의 기존 순서·F14 문구는 그대로다.
+  - `payCycle` 허용 밖 값의 `message`만 다섯 유형 안내로 바뀌었고 `code`·`field`·`reason`(`must be MONTHLY or BIWEEKLY`)은 **호환용으로 그대로**다. 이 reason은 실제 허용 값을 나열하지 않으므로 P7 화면은 선택지·안내에 쓰지 않는다(P8 API 계약 정리 후보).
+  - 구조: `PayCycle`·`PaySchedule`·`ProfileService.validate`·`RunwayAssumptions`·`IncomeSimulation`의 `default` 없는 switch와 `sealed` 규칙(`Monthly`·`EveryNDays`(14·7일)·`Daily`·`None`)을 넓혔다. 다른 유형으로 대체 계산하는 분기는 없다.
 - **유형별 계약 [확정]**
   | 유형 | 필수 | 반드시 NULL | `pay_amount` | 지급일 | 환산 월 소득(원 단위 버림) | 소득 시뮬레이션 회당 금액 P (N = 요청 월 소득) |
   |---|---|---|---|---|---|---|

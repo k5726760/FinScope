@@ -31,7 +31,7 @@ public final class RunwayInputs {
     }
 
     public static PaySchedule pay(RunwayProfile p) {
-        return new PaySchedule(p.payCycle(), p.payAmount(), p.payday(), p.payAnchorDate());
+        return new PaySchedule(p.payCycle(), p.payAmount(), p.payday(), p.payAnchorDate(), p.workDays());
     }
 
     public static RunwayInput input(ForecastView v, RunwayProfile p) {

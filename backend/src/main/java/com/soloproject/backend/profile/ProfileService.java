@@ -22,6 +22,7 @@ import com.soloproject.backend.global.error.ErrorResponse.FieldErrorDetail;
 import com.soloproject.backend.outbox.OutboxEventRecorder;
 import com.soloproject.backend.outbox.OutboxEventType;
 import com.soloproject.backend.profile.domain.PayCycle;
+import com.soloproject.backend.profile.domain.WorkDays;
 import com.soloproject.backend.profile.dto.ProfileRequest;
 import com.soloproject.backend.profile.dto.ProfileResponse;
 import com.soloproject.backend.user.UserRepository;
@@ -90,7 +91,7 @@ public class ProfileService {
             }
             int inserted = profiles.insertIfAbsent(userId, values.currentBalance(), values.balanceAsOf(),
                     values.payCycle().name(), values.payAmount(), values.payday(), values.payAnchorDate(),
-                    values.targetSavings(), now);
+                    values.workDays() == null ? null : values.workDays().mask(), values.targetSavings(), now);
             if (inserted == 0) {
                 throw new ApiException(ErrorCode.CONCURRENT_MODIFICATION); // 다른 탭이 먼저 생성
             }
@@ -134,11 +135,18 @@ public class ProfileService {
     private ProfileValues validate(ProfileRequest r) {
         List<FieldErrorDetail> errors = new ArrayList<>();
         PayCycle cycle = PayCycle.valueOf(r.payCycle());
-        // 주기별 필드 조합 (default 없는 switch 식: 주기를 추가하면 컴파일 오류, X10). 오류 순서는 필수 필드 → 비워야 할 필드
+        // 주기별 필드 조합 (default 없는 switch 식: 주기를 추가하면 컴파일 오류, X10). 오류 순서(U7, X11): 필수 필드(DAILY는 근무 요일
+        // 값 검증 포함) → 비워야 할 필드(payday → payAnchorDate → workDays) → NONE의 payAmount → balanceAsOf 미래
         errors.addAll(switch (cycle) {
-            case MONTHLY -> cycleFieldErrors(cycle, "payday", r.payday() == null, "payAnchorDate", r.payAnchorDate() != null);
-            case BIWEEKLY -> cycleFieldErrors(cycle, "payAnchorDate", r.payAnchorDate() == null, "payday", r.payday() != null);
+            case MONTHLY -> cycleFieldErrors(cycle, r, "payday", List.of("payAnchorDate", "workDays"));
+            case BIWEEKLY, WEEKLY -> cycleFieldErrors(cycle, r, "payAnchorDate", List.of("payday", "workDays"));
+            case DAILY -> cycleFieldErrors(cycle, r, "workDays", List.of("payday", "payAnchorDate"));
+            case NONE -> cycleFieldErrors(cycle, r, null, List.of("payday", "payAnchorDate", "workDays"));
         });
+        if (cycle == PayCycle.NONE && r.payAmount() != 0) {
+            errors.add(FieldErrorDetail.of("payAmount", "must be 0 when payCycle is NONE", InputErrorKind.UNSUPPORTED_VALUE,
+                    InputErrorMessages.mustBeZeroForCycle(InputErrorMessages.label("payAmount"), cycle.name())));
+        }
         if (r.balanceAsOf().isAfter(today())) {
             errors.add(FieldErrorDetail.of("balanceAsOf", "must not be in the future", InputErrorKind.RANGE,
                     InputErrorMessages.notFuture(InputErrorMessages.label("balanceAsOf"))));
@@ -146,25 +154,51 @@ public class ProfileService {
         if (!errors.isEmpty()) {
             throw ApiException.invalid(errors);
         }
+        WorkDays workDays = cycle == PayCycle.DAILY ? WorkDays.fromCodes(r.workDays()) : null;
         return new ProfileValues(r.currentBalance(), r.balanceAsOf(), cycle, r.payAmount(), r.payday(),
-                r.payAnchorDate(), r.targetSavings() == null ? 0L : r.targetSavings());
+                r.payAnchorDate(), r.targetSavings() == null ? 0L : r.targetSavings(), workDays);
     }
 
-    /** 이 주기에 필요한 필드가 없으면 필수 오류, 넣을 수 없는 필드에 값이 있으면 지원하지 않는 값 오류 (이 순서) */
-    private static List<FieldErrorDetail> cycleFieldErrors(PayCycle cycle, String requiredField, boolean requiredMissing,
-                                                           String forbiddenField, boolean forbiddenPresent) {
+    /**
+     * 이 주기에 필요한 필드가 없으면 필수 오류(근무 요일은 값이 규칙에 맞지 않으면 지원하지 않는 값 오류), 그 뒤 넣을 수 없는 필드에
+     * 값이 있으면 주어진 순서대로 지원하지 않는 값 오류.
+     *
+     * @param requiredField 필수 필드 (NONE은 없음)
+     */
+    private static List<FieldErrorDetail> cycleFieldErrors(PayCycle cycle, ProfileRequest r, String requiredField,
+                                                           List<String> forbiddenFields) {
         String name = cycle.name();
-        List<FieldErrorDetail> errors = new ArrayList<>(2);
-        if (requiredMissing) {
-            errors.add(FieldErrorDetail.of(requiredField, "must not be null when payCycle is " + name, InputErrorKind.REQUIRED,
-                    InputErrorMessages.requiredForCycle(InputErrorMessages.label(requiredField), name)));
+        List<FieldErrorDetail> errors = new ArrayList<>(4);
+        if (requiredField != null) {
+            if (!present(r, requiredField)) {
+                errors.add(FieldErrorDetail.of(requiredField, "must not be null when payCycle is " + name,
+                        InputErrorKind.REQUIRED, InputErrorMessages.requiredForCycle(InputErrorMessages.label(requiredField), name)));
+            } else if ("workDays".equals(requiredField) && !WorkDays.isValidCodes(r.workDays())) {
+                errors.add(FieldErrorDetail.of("workDays", WORK_DAYS_REASON, InputErrorKind.UNSUPPORTED_VALUE,
+                        InputErrorMessages.workDaysValues()));
+            }
         }
-        if (forbiddenPresent) {
-            errors.add(FieldErrorDetail.of(forbiddenField, "must be null when payCycle is " + name,
-                    InputErrorKind.UNSUPPORTED_VALUE,
-                    InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label(forbiddenField), name)));
+        for (String forbidden : forbiddenFields) {
+            if (present(r, forbidden)) {
+                errors.add(FieldErrorDetail.of(forbidden, "must be null when payCycle is " + name,
+                        InputErrorKind.UNSUPPORTED_VALUE,
+                        InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label(forbidden), name)));
+            }
         }
         return errors;
+    }
+
+    /** 근무 요일 값 오류의 기계 판독용 사유 (런웨이 가정 시뮬레이션과 같다) */
+    public static final String WORK_DAYS_REASON = "must be 1 to 7 distinct values of MON, TUE, WED, THU, FRI, SAT, SUN";
+
+    /** 지급 일정 필드에 null이 아닌 값이 있는지 */
+    private static boolean present(ProfileRequest r, String field) {
+        return switch (field) {
+            case "payday" -> r.payday() != null;
+            case "payAnchorDate" -> r.payAnchorDate() != null;
+            case "workDays" -> r.workDays() != null;
+            default -> throw new IllegalArgumentException("not a pay schedule field");
+        };
     }
 
     private LocalDate today() {
@@ -174,7 +208,9 @@ public class ProfileService {
     private ProfileResponse toResponse(FinancialProfile p) {
         boolean stale = ChronoUnit.DAYS.between(p.getBalanceAsOf(), today()) > STALE_BALANCE_DAYS;
         return new ProfileResponse(p.getCurrentBalance(), p.getBalanceAsOf(), p.getPayCycle().name(), p.getPayAmount(),
-                p.getPayday(), p.getPayAnchorDate(), p.getTargetSavings(), p.getPayCycle().monthlyIncome(p.getPayAmount()),
-                stale, p.getUpdatedAt().truncatedTo(ChronoUnit.SECONDS).atZone(TimeConfig.BUSINESS_ZONE).toOffsetDateTime());
+                p.getPayday(), p.getPayAnchorDate(), p.getTargetSavings(),
+                p.getPayCycle().monthlyIncome(p.getPayAmount(), p.getWorkDays()), stale,
+                p.getUpdatedAt().truncatedTo(ChronoUnit.SECONDS).atZone(TimeConfig.BUSINESS_ZONE).toOffsetDateTime(),
+                p.getWorkDays() == null ? null : p.getWorkDays().codes());
     }
 }

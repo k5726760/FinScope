@@ -16,14 +16,15 @@ public interface FinancialProfileRepository extends JpaRepository<FinancialProfi
     @Modifying
     @Query(nativeQuery = true, value = """
             INSERT INTO financial_profiles (user_id, current_balance, balance_as_of, pay_cycle, pay_amount, payday,
-                pay_anchor_date, target_savings, version, updated_at)
+                pay_anchor_date, work_days, target_savings, version, updated_at)
             VALUES (:userId, :currentBalance, :balanceAsOf, :payCycle, :payAmount, :payday, :payAnchorDate,
-                :targetSavings, 0, :now)
+                :workDays, :targetSavings, 0, :now)
             ON CONFLICT (user_id) DO NOTHING
             """)
     int insertIfAbsent(@Param("userId") long userId, @Param("currentBalance") long currentBalance,
                        @Param("balanceAsOf") LocalDate balanceAsOf, @Param("payCycle") String payCycle,
                        @Param("payAmount") long payAmount, @Param("payday") Integer payday,
-                       @Param("payAnchorDate") LocalDate payAnchorDate, @Param("targetSavings") long targetSavings,
+                       @Param("payAnchorDate") LocalDate payAnchorDate, @Param("workDays") Integer workDays,
+                       @Param("targetSavings") long targetSavings,
                        @Param("now") Instant now);
 }

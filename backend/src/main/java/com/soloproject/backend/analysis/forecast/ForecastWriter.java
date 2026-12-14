@@ -158,7 +158,7 @@ public class ForecastWriter {
     /** 일일 예산 초과 알림 (SPEC §3.F). @return 새로 만든 건수 */
     private int budgetAlerts(long userId, ForecastInput input, ForecastResponse r, Instant now) {
         ForecastInput.Profile pf = input.profile();
-        long budget = DailyBudget.daily(pf.payCycle(), pf.payAmount(), r.fixedMonthlyTotal(), pf.targetSavings(),
+        long budget = DailyBudget.daily(pf.payCycle(), pf.payAmount(), pf.workDays(), r.fixedMonthlyTotal(), pf.targetSavings(),
                 input.period().targetMonth());
         if (budget <= 0) {
             return 0;   // 이미 적자: 매일 알림이 생기므로 만들지 않는다 (런웨이 상태로 안내)
