@@ -125,29 +125,37 @@ public record RunwayAssumptions(Long currentBalance, PayCycle payCycle, Long pay
         PayCycle cycle = payCycle != null ? payCycle : p.payCycle();
         boolean changed = cycle != p.payCycle();
         List<FieldErrorDetail> errors = new ArrayList<>();
-        Integer effectivePayday = null;
-        LocalDate effectiveAnchor = null;
-        if (cycle == PayCycle.MONTHLY) {
-            effectivePayday = required("payday", paydayPresent, payday, changed, p.payday(), errors);
-            if (anchorPresent && payAnchorDate != null) {
-                errors.add(FieldErrorDetail.of("payAnchorDate", "must be null when payCycle is MONTHLY",
-                        InputErrorKind.UNSUPPORTED_VALUE,
-                        InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payAnchorDate"), "MONTHLY")));
+        // default 없는 switch 식: 주기를 추가하면 컴파일 오류 (X10). 오류 순서는 필수 필드 → 비워야 할 필드
+        ScheduleFields fields = switch (cycle) {
+            case MONTHLY -> {
+                Integer d = required("payday", paydayPresent, payday, changed, p.payday(), errors);
+                if (anchorPresent && payAnchorDate != null) {
+                    errors.add(FieldErrorDetail.of("payAnchorDate", "must be null when payCycle is MONTHLY",
+                            InputErrorKind.UNSUPPORTED_VALUE,
+                            InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payAnchorDate"), "MONTHLY")));
+                }
+                yield new ScheduleFields(d, null);
             }
-        } else {
-            effectiveAnchor = required("payAnchorDate", anchorPresent, payAnchorDate, changed, p.payAnchorDate(), errors);
-            if (paydayPresent && payday != null) {
-                errors.add(FieldErrorDetail.of("payday", "must be null when payCycle is BIWEEKLY",
-                        InputErrorKind.UNSUPPORTED_VALUE,
-                        InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payday"), "BIWEEKLY")));
+            case BIWEEKLY -> {
+                LocalDate a = required("payAnchorDate", anchorPresent, payAnchorDate, changed, p.payAnchorDate(), errors);
+                if (paydayPresent && payday != null) {
+                    errors.add(FieldErrorDetail.of("payday", "must be null when payCycle is BIWEEKLY",
+                            InputErrorKind.UNSUPPORTED_VALUE,
+                            InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payday"), "BIWEEKLY")));
+                }
+                yield new ScheduleFields(null, a);
             }
-        }
+        };
         if (!errors.isEmpty()) {
             throw ApiException.invalid(errors);
         }
         return new RunwayProfile(p.version(), currentBalance != null ? currentBalance : p.currentBalance(),
-                p.balanceAsOf(), cycle, payAmount != null ? payAmount : p.payAmount(), effectivePayday, effectiveAnchor,
-                p.targetSavings());
+                p.balanceAsOf(), cycle, payAmount != null ? payAmount : p.payAmount(), fields.payday(),
+                fields.payAnchorDate(), p.targetSavings());
+    }
+
+    /** 병합 뒤 주기에 맞는 지급일 필드 (다른 주기의 필드는 null) */
+    private record ScheduleFields(Integer payday, LocalDate payAnchorDate) {
     }
 
     private static <T> T required(String field, boolean present, T value, boolean cycleChanged, T stored,

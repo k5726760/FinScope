@@ -188,7 +188,7 @@ public class ForecastInputReader {
                 SELECT version, balance_as_of, pay_cycle, pay_amount, target_savings FROM financial_profiles
                  WHERE user_id = ?""" + (lock ? " FOR SHARE" : ""),
                 (rs, n) -> new ForecastInput.Profile(rs.getLong(1), rs.getObject(2, LocalDate.class),
-                        PayCycle.valueOf(rs.getString(3)), rs.getLong(4), rs.getLong(5)), userId);
+                        PayCycle.fromDatabase(rs.getString(3)), rs.getLong(4), rs.getLong(5)), userId);
         return p.isEmpty() ? null : p.getFirst();
     }
 

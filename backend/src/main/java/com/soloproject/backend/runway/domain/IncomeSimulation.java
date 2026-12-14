@@ -75,14 +75,12 @@ public final class IncomeSimulation {
     public static Result calculate(Input in) {
         long c = in.currentPay().monthlyIncome();
         long n = in.requestedMonthlyIncome();
-        long simulatedPay;
-        if (in.currentPay().cycle() == PayCycle.MONTHLY) {
-            simulatedPay = n;
-        } else if (n == c) {
-            simulatedPay = in.currentPay().payAmount();   // 현재와 같은 월 소득 요청: 기존 회당 지급액 유지 (E = C)
-        } else {
-            simulatedPay = Math.multiplyExact(n, 12L) / 26L;   // 0 이상 정수 나눗셈 = 버림
-        }
+        long simulatedPay = switch (in.currentPay().cycle()) {   // default 없음: 주기를 추가하면 컴파일 오류 (X10)
+            case MONTHLY -> n;
+            case BIWEEKLY -> n == c
+                    ? in.currentPay().payAmount()        // 현재와 같은 월 소득 요청: 기존 회당 지급액 유지 (E = C)
+                    : Math.multiplyExact(n, 12L) / 26L;  // 0 이상 정수 나눗셈 = 버림
+        };
         PaySchedule newPay = in.currentPay().withPayAmount(simulatedPay);
         long e = newPay.monthlyIncome();
         long l = in.longTermMonthlyExpense();

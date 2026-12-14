@@ -134,25 +134,11 @@ public class ProfileService {
     private ProfileValues validate(ProfileRequest r) {
         List<FieldErrorDetail> errors = new ArrayList<>();
         PayCycle cycle = PayCycle.valueOf(r.payCycle());
-        if (cycle == PayCycle.MONTHLY) {
-            if (r.payday() == null) {
-                errors.add(FieldErrorDetail.of("payday", "must not be null when payCycle is MONTHLY", InputErrorKind.REQUIRED,
-                        InputErrorMessages.requiredForCycle(InputErrorMessages.label("payday"), "MONTHLY")));
-            }
-            if (r.payAnchorDate() != null) {
-                errors.add(FieldErrorDetail.of("payAnchorDate", "must be null when payCycle is MONTHLY", InputErrorKind.UNSUPPORTED_VALUE,
-                        InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payAnchorDate"), "MONTHLY")));
-            }
-        } else {
-            if (r.payAnchorDate() == null) {
-                errors.add(FieldErrorDetail.of("payAnchorDate", "must not be null when payCycle is BIWEEKLY", InputErrorKind.REQUIRED,
-                        InputErrorMessages.requiredForCycle(InputErrorMessages.label("payAnchorDate"), "BIWEEKLY")));
-            }
-            if (r.payday() != null) {
-                errors.add(FieldErrorDetail.of("payday", "must be null when payCycle is BIWEEKLY", InputErrorKind.UNSUPPORTED_VALUE,
-                        InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payday"), "BIWEEKLY")));
-            }
-        }
+        // 주기별 필드 조합 (default 없는 switch 식: 주기를 추가하면 컴파일 오류, X10). 오류 순서는 필수 필드 → 비워야 할 필드
+        errors.addAll(switch (cycle) {
+            case MONTHLY -> cycleFieldErrors(cycle, "payday", r.payday() == null, "payAnchorDate", r.payAnchorDate() != null);
+            case BIWEEKLY -> cycleFieldErrors(cycle, "payAnchorDate", r.payAnchorDate() == null, "payday", r.payday() != null);
+        });
         if (r.balanceAsOf().isAfter(today())) {
             errors.add(FieldErrorDetail.of("balanceAsOf", "must not be in the future", InputErrorKind.RANGE,
                     InputErrorMessages.notFuture(InputErrorMessages.label("balanceAsOf"))));
@@ -162,6 +148,23 @@ public class ProfileService {
         }
         return new ProfileValues(r.currentBalance(), r.balanceAsOf(), cycle, r.payAmount(), r.payday(),
                 r.payAnchorDate(), r.targetSavings() == null ? 0L : r.targetSavings());
+    }
+
+    /** 이 주기에 필요한 필드가 없으면 필수 오류, 넣을 수 없는 필드에 값이 있으면 지원하지 않는 값 오류 (이 순서) */
+    private static List<FieldErrorDetail> cycleFieldErrors(PayCycle cycle, String requiredField, boolean requiredMissing,
+                                                           String forbiddenField, boolean forbiddenPresent) {
+        String name = cycle.name();
+        List<FieldErrorDetail> errors = new ArrayList<>(2);
+        if (requiredMissing) {
+            errors.add(FieldErrorDetail.of(requiredField, "must not be null when payCycle is " + name, InputErrorKind.REQUIRED,
+                    InputErrorMessages.requiredForCycle(InputErrorMessages.label(requiredField), name)));
+        }
+        if (forbiddenPresent) {
+            errors.add(FieldErrorDetail.of(forbiddenField, "must be null when payCycle is " + name,
+                    InputErrorKind.UNSUPPORTED_VALUE,
+                    InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label(forbiddenField), name)));
+        }
+        return errors;
     }
 
     private LocalDate today() {

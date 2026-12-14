@@ -37,7 +37,7 @@ public class RunwayProfileReader {
                        target_savings
                   FROM financial_profiles WHERE user_id = ?""",
                 (rs, i) -> new RunwayProfile(rs.getLong("version"), rs.getLong("current_balance"),
-                        rs.getObject("balance_as_of", java.time.LocalDate.class), PayCycle.valueOf(rs.getString("pay_cycle")),
+                        rs.getObject("balance_as_of", java.time.LocalDate.class), PayCycle.fromDatabase(rs.getString("pay_cycle")),
                         rs.getLong("pay_amount"), rs.getObject("payday", Integer.class),
                         rs.getObject("pay_anchor_date", java.time.LocalDate.class), rs.getLong("target_savings")), userId));
         return rows == null || rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
