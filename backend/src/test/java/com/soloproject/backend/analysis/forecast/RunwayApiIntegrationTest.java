@@ -57,7 +57,8 @@ class RunwayApiIntegrationTest extends HttpApiTest {
 
     private static final List<String> FIELDS = List.of("status", "monthlyIncome", "longTermMonthlyExpense", "netCashflow",
             "startDate", "depletionDate", "depletionMonth", "depletesBeyondHorizon", "shortageDate", "minBalance",
-            "recoveryDate", "runwayDays", "runwayMonths", "monthlyBalances", "forecast", "staleBalance");
+            "recoveryDate", "runwayDays", "runwayMonths", "monthlyBalances", "forecast", "staleBalance",
+            "incomeBasis", "expectedMonthlyIncome", "expectedNetCashflow");   // X12 V7 추가
     private static final List<String> QUALITY = List.of("source", "fallbackReason", "degraded", "lowConfidence",
             "dailyAverageScope", "targetMonth", "resultTargetMonth", "snapshotMonth", "dataAsOfDate", "generatedAt",
             "computedAt", "analysisIntegrity", "forecastRefreshFailed");
@@ -236,6 +237,7 @@ class RunwayApiIntegrationTest extends HttpApiTest {
         assertThat(b.propertyNames()).containsExactlyInAnyOrderElementsOf(FIELDS);
         assertThat(b.get("forecast").propertyNames()).containsExactlyInAnyOrderElementsOf(QUALITY);
         assertThat(b.get("monthlyBalances")).hasSize(60);
+        assertThat(b.get("incomeBasis").asString()).isEqualTo("CONFIRMED");   // X12: 런웨이는 항상 확정 소득 기준
         return b;
     }
 

@@ -16,7 +16,9 @@ public record IncomeSimulationResponseView(
         @Schema(description = "요청 월 소득 N (월 환산 금액)") long requestedMonthlyIncome,
         @Schema(description = "유효 환산 월 소득 E: 회당 지급액을 기존 규칙으로 다시 환산. MONTHLY는 N과 같고 BIWEEKLY는 N보다 0~2원 작을 수 있다")
         long effectiveMonthlyIncome,
-        @Schema(description = "변경 후 회당 지급액: MONTHLY = N, BIWEEKLY는 N = 현재 환산 월 소득이면 현재 회당 지급액 그대로, 그 밖은 ⌊N × 12 ÷ 26⌋. 기존 지급일·기준 지급일에 더한다")
+        @Schema(description = "변경 후 회당 지급액(대상 유형의 역환산, 원 단위 버림): MONTHLY = N, BIWEEKLY ⌊N × 12 ÷ 26⌋, WEEKLY ⌊N × 12 ÷ 52⌋, "
+                + "DAILY ⌊N × 12 ÷ (52 × 근무 요일 수)⌋. 대상 유형·실제 지급 일정이 현재와 같고 N = 현재 환산 월 소득이면 현재 회당 지급액 그대로. "
+                + "NONE·IRREGULAR는 0. 대상 유형의 지급일에 더한다")
         long simulatedPayAmount,
         @Schema(description = "E 기준: E = C → UNCHANGED, E = 0 → STOPPED, E > C → INCREASE, 그 밖 DECREASE",
                 allowableValues = {"INCREASE", "UNCHANGED", "DECREASE", "STOPPED"}) String changeType,
@@ -36,7 +38,10 @@ public record IncomeSimulationResponseView(
         @Schema(description = "extraMonthlyBudget ÷ 대상 월(balanceAsOf의 달) 실제 일수, 버림") long extraDailyBudget,
         @Schema(description = "변경 후 소득으로 다시 계산한 런웨이 (월별 잔액 60개)") RunwayResultView newRunway,
         @Schema(description = "계산에 쓴 예측의 출처·품질 (API §5.0)") ForecastQualityView forecast,
-        @Schema(description = "balanceAsOf가 오늘(KST)보다 35일 넘게 지났으면 true") boolean staleBalance) {
+        @Schema(description = "balanceAsOf가 오늘(KST)보다 35일 넘게 지났으면 true") boolean staleBalance,
+        @Schema(description = "대상 유형이 IRREGULAR(비정기 소득)이면 요청 월 소득 N을 예상 월 소득 참고값으로 돌려준다. 그 밖의 유형은 null. "
+                + "확정 소득이 아니며 effectiveMonthlyIncome(0)·런웨이·changeType에 쓰지 않는다", nullable = true)
+        Long expectedMonthlyIncome) {
 
     @Schema(description = "필요한 지출 감소액. 목표치이며 실제로 줄일 수 있는 금액을 보장하지 않는다")
     public record RequiredExpenseReductionView(

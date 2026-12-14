@@ -33,19 +33,23 @@ class IncomeOpenApiIntegrationTest extends HttpApiTest {
 
         JsonNode schemas = docs.get("components").get("schemas");
         JsonNode req = schemas.get("IncomeSimulationRequest");
-        assertThat(req.get("properties").propertyNames()).containsExactlyInAnyOrder("requestedMonthlyIncome", "targetSavings");
+        assertThat(req.get("properties").propertyNames()).containsExactlyInAnyOrder("requestedMonthlyIncome", "targetSavings",
+                "payCycle", "payday", "payAnchorDate", "workDays");   // X12 유형 전환 필드 추가, expectedMonthlyIncome 요청 필드 없음
+        assertThat(req.get("properties").get("payCycle").toString()).contains("IRREGULAR");
         assertThat(req.get("required").toString()).contains("requestedMonthlyIncome");
         JsonNode props = schemas.get("IncomeSimulationResponseView").get("properties");
         assertThat(props.propertyNames()).containsExactlyInAnyOrder("currentMonthlyIncome", "requestedMonthlyIncome",
                 "effectiveMonthlyIncome", "simulatedPayAmount", "changeType", "incomeChange", "currentNetCashflow",
                 "newNetCashflow", "existingDeficit", "newMonthlyDeficit", "targetSavings", "savingsStatus", "savingsShortfall",
                 "monthlySurplusAfterSavings", "requiredExpenseReduction", "extraMonthlyBudget", "extraDailyBudget", "newRunway",
-                "forecast", "staleBalance");
+                "forecast", "staleBalance", "expectedMonthlyIncome");   // X12 V1
         assertThat(props.get("newRunway").toString()).contains("RunwayResultView");
         assertThat(props.get("forecast").toString()).contains("ForecastQualityView");
         JsonNode runway = schemas.get("RunwayResultView").get("properties");
         assertThat(runway.has("forecast")).isFalse();
         assertThat(runway.has("staleBalance")).isFalse();
         assertThat(runway.has("monthlyBalances")).isTrue();
+        // X12 V7: newRunway에는 새 런웨이 응답 필드 셋을 넣지 않는다
+        assertThat(runway.has("incomeBasis") || runway.has("expectedMonthlyIncome") || runway.has("expectedNetCashflow")).isFalse();
     }
 }

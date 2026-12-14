@@ -201,6 +201,9 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
      * V12 소득 유형 1차 (PX X11, SCHEMA §12.6): work_days 컬럼·마스크 제약과 다섯 유형의 조합 제약이 있고, V8~V11 체크섬은 그대로다
      * (V1~V11 불변). V12 파일은 financial_profiles의 컬럼 추가와 제약 교체만 한다(UPDATE·DELETE·INSERT·TRUNCATE·DROP TABLE·인덱스 없음
      * → 기존 행의 값을 바꾸지 않는다). clean 없이 현재 스키마와 클래스패스의 파일만 읽는다.
+     * <p>PX X12(2026-12-14, 의도된 변경): V13이 현재 스키마의 {@code ck_fp_pay_cycle}에 IRREGULAR를 더하므로 "V12 당시 IRREGULAR 미허용"은
+     * 현재 DB가 아니라 V12 파일 자체(제약 문장 전체 일치·IRREGULAR 없음)와 적용된 V12 체크섬 고정(1732097778, 파일과 적용본이 같음을
+     * 보장)으로 확인한다. 현재 스키마의 여섯 유형 제약은 {@link #v13AddsIrregularIncomeWithoutTouchingRows}가 확인한다.
      */
     @Test
     void v12AddsWorkDaysAndIncomeTypeConstraintsWithoutTouchingRows() throws Exception {
@@ -210,8 +213,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         assertThat(jdbcTemplate.queryForList("SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint "
                 + "WHERE conrelid = 'financial_profiles'::regclass AND conname IN ('ck_fp_work_days', 'ck_fp_pay_cycle', "
                 + "'ck_fp_pay_cycle_fields') ORDER BY conname", String.class)).satisfiesExactly(
-                c -> assertThat(c).startsWith("ck_fp_pay_cycle CHECK").contains("MONTHLY", "BIWEEKLY", "WEEKLY", "DAILY", "NONE")
-                        .doesNotContain("IRREGULAR"),
+                c -> assertThat(c).startsWith("ck_fp_pay_cycle CHECK").contains("MONTHLY", "BIWEEKLY", "WEEKLY", "DAILY", "NONE"),
                 c -> assertThat(c).startsWith("ck_fp_pay_cycle_fields CHECK").contains("work_days IS NULL", "work_days IS NOT NULL",
                         "pay_amount = 0"),
                 c -> assertThat(c).startsWith("ck_fp_work_days CHECK").contains("work_days >= 1", "work_days <= 127"));
@@ -225,6 +227,8 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '11'", Integer.class))
                 .isEqualTo(871991750);   // V11 체크섬 그대로 (V1~V11 불변)
         assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '12'", Boolean.class)).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '12'", Integer.class))
+                .isEqualTo(1732097778);   // 적용된 V12 = 아래에서 읽는 V12 파일 (X12)
         assertThat(flyway.info().pending()).isEmpty();
 
         String sql;
@@ -239,6 +243,65 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
                 .noneSatisfy(st -> assertThat(st).containsAnyOf("UPDATE ", "DELETE", "INSERT", "TRUNCATE", "DROP TABLE",
                         "DROP COLUMN", "INDEX", "SET DEFAULT"));
         assertThat(statements.get(0)).isEqualTo("ALTER TABLE FINANCIAL_PROFILES ADD COLUMN WORK_DAYS SMALLINT NULL");
+        assertThat(statements.stream().filter(st -> st.contains("DROP CONSTRAINT")))
+                .containsExactly("ALTER TABLE FINANCIAL_PROFILES DROP CONSTRAINT CK_FP_PAY_CYCLE",
+                        "ALTER TABLE FINANCIAL_PROFILES DROP CONSTRAINT CK_FP_PAY_CYCLE_FIELDS");
+        // V12 시점 계약: 다섯 유형만 허용하고 IRREGULAR는 없었다 (X12 전 doesNotContain("IRREGULAR")와 같은 의도, 파일 기준)
+        assertThat(statements).contains("ALTER TABLE FINANCIAL_PROFILES\n    ADD CONSTRAINT CK_FP_PAY_CYCLE CHECK (PAY_CYCLE IN "
+                + "('MONTHLY', 'BIWEEKLY', 'WEEKLY', 'DAILY', 'NONE'))").noneSatisfy(st -> assertThat(st).contains("IRREGULAR"));
+    }
+
+    /**
+     * V13 소득 유형 2차 (PX X12, SCHEMA §12.7): expected_monthly_income 컬럼·범위 제약, 여섯 유형의 조합 제약, IRREGULAR만 예상 소득을
+     * 가질 수 있는 제약이 있고, V8~V12 체크섬은 그대로다(V1~V12 불변). V13 파일은 financial_profiles의 컬럼 추가와 제약 교체·추가만
+     * 한다(UPDATE·DELETE·INSERT·TRUNCATE·DROP TABLE·인덱스·기본값 없음 → 기존 행의 값을 바꾸지 않는다). clean 없이 현재 스키마와
+     * 클래스패스의 파일만 읽는다.
+     */
+    @Test
+    void v13AddsIrregularIncomeWithoutTouchingRows() throws Exception {
+        assertThat(jdbcTemplate.queryForObject("SELECT data_type || ':' || is_nullable || ':' || coalesce(column_default, '-') "
+                + "FROM information_schema.columns WHERE table_name = 'financial_profiles' AND column_name = 'expected_monthly_income'",
+                String.class)).isEqualTo("bigint:YES:-");
+        assertThat(jdbcTemplate.queryForList("SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint "
+                + "WHERE conrelid = 'financial_profiles'::regclass AND conname IN ('ck_fp_expected_monthly_income', "
+                + "'ck_fp_expected_only_irregular', 'ck_fp_pay_cycle', 'ck_fp_pay_cycle_fields', 'ck_fp_work_days') ORDER BY conname",
+                String.class)).satisfiesExactly(
+                c -> assertThat(c).startsWith("ck_fp_expected_monthly_income CHECK")
+                        .contains("expected_monthly_income >= 0", "expected_monthly_income <=", "999999999999"),
+                c -> assertThat(c).startsWith("ck_fp_expected_only_irregular CHECK")
+                        .contains("'IRREGULAR'", "expected_monthly_income IS NULL"),
+                c -> assertThat(c).startsWith("ck_fp_pay_cycle CHECK")
+                        .contains("MONTHLY", "BIWEEKLY", "WEEKLY", "DAILY", "NONE", "IRREGULAR"),
+                c -> assertThat(c).startsWith("ck_fp_pay_cycle_fields CHECK").contains("'IRREGULAR'", "work_days IS NULL",
+                        "work_days IS NOT NULL", "pay_amount = 0"),
+                c -> assertThat(c).startsWith("ck_fp_work_days CHECK").contains("work_days >= 1", "work_days <= 127"));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '8'", Integer.class))
+                .isEqualTo(-1580981439);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '9'", Integer.class))
+                .isEqualTo(-2098650743);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '10'", Integer.class))
+                .isEqualTo(1807263998);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '11'", Integer.class))
+                .isEqualTo(871991750);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '12'", Integer.class))
+                .isEqualTo(1732097778);   // V12 체크섬 그대로 (V1~V12 불변)
+        assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '13'", Boolean.class)).isTrue();
+        assertThat(flyway.info().pending()).isEmpty();
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
+
+        String sql;
+        try (java.io.InputStream in = getClass().getResourceAsStream("/db/migration/V13__irregular_income.sql")) {
+            assertThat(in).isNotNull();
+            sql = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String code = sql.lines().map(l -> l.replaceAll("--.*$", "")).collect(java.util.stream.Collectors.joining("\n"))
+                .toUpperCase(java.util.Locale.ROOT);
+        List<String> statements = Arrays.stream(code.split(";")).map(String::strip).filter(st -> !st.isEmpty()).toList();
+        assertThat(statements).hasSize(7).allSatisfy(st -> assertThat(st).startsWith("ALTER TABLE FINANCIAL_PROFILES"))
+                .noneSatisfy(st -> assertThat(st).containsAnyOf("UPDATE ", "DELETE", "INSERT", "TRUNCATE", "DROP TABLE",
+                        "DROP COLUMN", "INDEX", "DEFAULT"));
+        assertThat(statements.get(0)).isEqualTo("ALTER TABLE FINANCIAL_PROFILES ADD COLUMN EXPECTED_MONTHLY_INCOME BIGINT NULL");
         assertThat(statements.stream().filter(st -> st.contains("DROP CONSTRAINT")))
                 .containsExactly("ALTER TABLE FINANCIAL_PROFILES DROP CONSTRAINT CK_FP_PAY_CYCLE",
                         "ALTER TABLE FINANCIAL_PROFILES DROP CONSTRAINT CK_FP_PAY_CYCLE_FIELDS");

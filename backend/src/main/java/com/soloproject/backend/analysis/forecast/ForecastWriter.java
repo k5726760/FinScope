@@ -23,6 +23,7 @@ import com.soloproject.backend.outbox.ClaimedEvent;
 import com.soloproject.backend.outbox.OutboxErrorCode;
 import com.soloproject.backend.outbox.StageFailure;
 import com.soloproject.backend.outbox.StageOutcome;
+import com.soloproject.backend.profile.domain.BudgetIncome;
 import com.soloproject.backend.user.UserRepository;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -158,8 +159,9 @@ public class ForecastWriter {
     /** 일일 예산 초과 알림 (SPEC §3.F). @return 새로 만든 건수 */
     private int budgetAlerts(long userId, ForecastInput input, ForecastResponse r, Instant now) {
         ForecastInput.Profile pf = input.profile();
-        long budget = DailyBudget.daily(pf.payCycle(), pf.payAmount(), pf.workDays(), r.fixedMonthlyTotal(), pf.targetSavings(),
-                input.period().targetMonth());
+        // 예산 기준 소득: 확정 환산 월 소득, IRREGULAR는 예상 월 소득이 있으면 그 값 (PX X12 R23)
+        BudgetIncome income = BudgetIncome.of(pf.payCycle(), pf.payAmount(), pf.workDays(), pf.expectedMonthlyIncome());
+        long budget = DailyBudget.daily(income, r.fixedMonthlyTotal(), pf.targetSavings(), input.period().targetMonth());
         if (budget <= 0) {
             return 0;   // 이미 적자: 매일 알림이 생기므로 만들지 않는다 (런웨이 상태로 안내)
         }
@@ -178,7 +180,7 @@ public class ForecastWriter {
                 throw new StageFailure(OutboxErrorCode.FORECAST_OUT_OF_RANGE, "BUDGET_SPENT");
             }
             if (spent.compareTo(BigInteger.valueOf(budget)) > 0) {   // 같으면 만들지 않는다
-                created += budgetAlerts.insert(userId, (LocalDate) d[0], spent.longValueExact(), budget, now);
+                created += budgetAlerts.insert(userId, (LocalDate) d[0], spent.longValueExact(), budget, income.basis(), now);
             }
         }
         return created;

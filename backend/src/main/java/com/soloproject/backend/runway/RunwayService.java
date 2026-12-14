@@ -69,7 +69,7 @@ public class RunwayService {
         RunwayResult result = calculate(c.view(), assumed);
         LocalDate today = LocalDate.now(clock.withZone(TimeConfig.BUSINESS_ZONE));
         return RunwayResponses.of(result, ForecastViewMapper.quality(c.view()),
-                ForecastViewMapper.staleBalance(c.profile().balanceAsOf(), today));
+                ForecastViewMapper.staleBalance(c.profile().balanceAsOf(), today), assumed.expectedMonthlyIncome());
     }
 
     /** 순수 계산. 안전 정수 범위 초과만 공개 422로 바꾸고, 그 밖의 예외(내부 불변 조건)는 500으로 둔다 */

@@ -23,9 +23,9 @@ import com.soloproject.backend.profile.domain.WorkDays;
 public record ForecastInput(long userId, long ledgerVersion, long analysisVersion, Profile profile, String skipReason,
                             Period period, ForecastRequest request, Source source, Stats stats) {
 
-    /** 예측·예산에 쓰는 프로필 값 */
+    /** 예측·예산에 쓰는 프로필 값. {@code expectedMonthlyIncome}은 IRREGULAR의 예상 월 소득(없으면 null, PX X12) */
     public record Profile(long version, LocalDate balanceAsOf, PayCycle payCycle, long payAmount, long targetSavings,
-                          WorkDays workDays) {
+                          WorkDays workDays, Long expectedMonthlyIncome) {
     }
 
     /**

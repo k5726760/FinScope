@@ -23,7 +23,7 @@ class PayCycleUnitTest {
 
     @Test
     void unknownStoredValuesFailWithoutFallingBackToAnotherCycle() {
-        for (String stored : new String[] {"YEARLY", "IRREGULAR", "weekly", "Daily", "monthly", " MONTHLY", "BIWEEKLY ", ""}) {
+        for (String stored : new String[] {"YEARLY", "SEASONAL", "irregular", "weekly", "Daily", "monthly", " MONTHLY", "BIWEEKLY ", ""}) {
             assertThatThrownBy(() -> PayCycle.fromDatabase(stored))
                     .as("stored value [%s]", stored)
                     .isExactlyInstanceOf(IllegalArgumentException.class)
@@ -34,8 +34,9 @@ class PayCycleUnitTest {
     @Test
     void sameExceptionTypeAsThePreviousValueOf() {
         // 기존 경로(valueOf)와 예외 종류가 같아야 Outbox 실패 기록(UNEXPECTED_ERROR:IllegalArgumentException)과 API 500이 그대로다
-        assertThatThrownBy(() -> PayCycle.valueOf("IRREGULAR")).isExactlyInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> PayCycle.fromDatabase("IRREGULAR")).isExactlyInstanceOf(IllegalArgumentException.class);
+        // X12: IRREGULAR가 지원 값이 되어 지원하지 않는 값의 예시를 합성 유형 YEARLY로 바꿨다(검증 의도 동일)
+        assertThatThrownBy(() -> PayCycle.valueOf("YEARLY")).isExactlyInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PayCycle.fromDatabase("YEARLY")).isExactlyInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> PayCycle.valueOf(null)).isExactlyInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> PayCycle.fromDatabase(null)).isExactlyInstanceOf(NullPointerException.class);
     }

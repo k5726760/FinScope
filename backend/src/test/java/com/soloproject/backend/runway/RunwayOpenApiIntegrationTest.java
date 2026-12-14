@@ -30,12 +30,15 @@ class RunwayOpenApiIntegrationTest extends HttpApiTest {
 
         JsonNode schemas = docs.get("components").get("schemas");
         assertThat(schemas.get("RunwaySimulationRequest").get("properties").propertyNames())
-                .containsExactlyInAnyOrder("currentBalance", "payCycle", "payAmount", "payday", "payAnchorDate", "workDays");   // X11 workDays 추가
+                .containsExactlyInAnyOrder("currentBalance", "payCycle", "payAmount", "payday", "payAnchorDate", "workDays",
+                        "expectedMonthlyIncome");   // X11 workDays, X12 expectedMonthlyIncome 추가
         JsonNode props = schemas.get("RunwayResponseView").get("properties");
         assertThat(props.propertyNames()).containsExactlyInAnyOrder("status", "monthlyIncome", "longTermMonthlyExpense",
                 "netCashflow", "startDate", "depletionDate", "depletionMonth", "depletesBeyondHorizon", "shortageDate",
                 "minBalance", "recoveryDate", "runwayDays", "runwayMonths", "monthlyBalances", "forecast",
-                "staleBalance");
+                "staleBalance", "incomeBasis", "expectedMonthlyIncome", "expectedNetCashflow");   // X12 V7 추가
+        assertThat(props.get("incomeBasis").toString()).contains("CONFIRMED");
+        assertThat(props.get("expectedNetCashflow").toString()).contains("integer");
         assertThat(props.get("runwayMonths").get("type").toString()).contains("string");
         assertThat(props.get("minBalance").get("type").toString()).contains("integer");
         assertThat(props.get("forecast").toString()).contains("ForecastQualityView");

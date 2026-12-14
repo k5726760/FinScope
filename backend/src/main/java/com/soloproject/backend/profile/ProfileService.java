@@ -91,7 +91,8 @@ public class ProfileService {
             }
             int inserted = profiles.insertIfAbsent(userId, values.currentBalance(), values.balanceAsOf(),
                     values.payCycle().name(), values.payAmount(), values.payday(), values.payAnchorDate(),
-                    values.workDays() == null ? null : values.workDays().mask(), values.targetSavings(), now);
+                    values.workDays() == null ? null : values.workDays().mask(), values.expectedMonthlyIncome(),
+                    values.targetSavings(), now);
             if (inserted == 0) {
                 throw new ApiException(ErrorCode.CONCURRENT_MODIFICATION); // 다른 탭이 먼저 생성
             }
@@ -135,16 +136,19 @@ public class ProfileService {
     private ProfileValues validate(ProfileRequest r) {
         List<FieldErrorDetail> errors = new ArrayList<>();
         PayCycle cycle = PayCycle.valueOf(r.payCycle());
-        // 주기별 필드 조합 (default 없는 switch 식: 주기를 추가하면 컴파일 오류, X10). 오류 순서(U7, X11): 필수 필드(DAILY는 근무 요일
-        // 값 검증 포함) → 비워야 할 필드(payday → payAnchorDate → workDays) → NONE의 payAmount → balanceAsOf 미래
+        // 주기별 필드 조합 (default 없는 switch 식: 주기를 추가하면 컴파일 오류, X10). 오류 순서(U7, X11·X12): 필수 필드(DAILY는 근무
+        // 요일 값 검증 포함) → 비워야 할 필드(payday → payAnchorDate → workDays → expectedMonthlyIncome) → NONE·IRREGULAR의 payAmount
+        // → balanceAsOf 미래
         errors.addAll(switch (cycle) {
-            case MONTHLY -> cycleFieldErrors(cycle, r, "payday", List.of("payAnchorDate", "workDays"));
-            case BIWEEKLY, WEEKLY -> cycleFieldErrors(cycle, r, "payAnchorDate", List.of("payday", "workDays"));
-            case DAILY -> cycleFieldErrors(cycle, r, "workDays", List.of("payday", "payAnchorDate"));
-            case NONE -> cycleFieldErrors(cycle, r, null, List.of("payday", "payAnchorDate", "workDays"));
+            case MONTHLY -> cycleFieldErrors(cycle, r, "payday", List.of("payAnchorDate", "workDays", EXPECTED));
+            case BIWEEKLY, WEEKLY -> cycleFieldErrors(cycle, r, "payAnchorDate", List.of("payday", "workDays", EXPECTED));
+            case DAILY -> cycleFieldErrors(cycle, r, "workDays", List.of("payday", "payAnchorDate", EXPECTED));
+            case NONE -> cycleFieldErrors(cycle, r, null, List.of("payday", "payAnchorDate", "workDays", EXPECTED));
+            case IRREGULAR -> cycleFieldErrors(cycle, r, null, List.of("payday", "payAnchorDate", "workDays"));
         });
-        if (cycle == PayCycle.NONE && r.payAmount() != 0) {
-            errors.add(FieldErrorDetail.of("payAmount", "must be 0 when payCycle is NONE", InputErrorKind.UNSUPPORTED_VALUE,
+        if ((cycle == PayCycle.NONE || cycle == PayCycle.IRREGULAR) && r.payAmount() != 0) {
+            errors.add(FieldErrorDetail.of("payAmount", "must be 0 when payCycle is " + cycle.name(),
+                    InputErrorKind.UNSUPPORTED_VALUE,
                     InputErrorMessages.mustBeZeroForCycle(InputErrorMessages.label("payAmount"), cycle.name())));
         }
         if (r.balanceAsOf().isAfter(today())) {
@@ -156,7 +160,8 @@ public class ProfileService {
         }
         WorkDays workDays = cycle == PayCycle.DAILY ? WorkDays.fromCodes(r.workDays()) : null;
         return new ProfileValues(r.currentBalance(), r.balanceAsOf(), cycle, r.payAmount(), r.payday(),
-                r.payAnchorDate(), r.targetSavings() == null ? 0L : r.targetSavings(), workDays);
+                r.payAnchorDate(), r.targetSavings() == null ? 0L : r.targetSavings(), workDays,
+                cycle == PayCycle.IRREGULAR ? r.expectedMonthlyIncome() : null);
     }
 
     /**
@@ -188,15 +193,19 @@ public class ProfileService {
         return errors;
     }
 
+    /** 예상 월 소득 필드 이름 (IRREGULAR만, PX X12) */
+    private static final String EXPECTED = "expectedMonthlyIncome";
+
     /** 근무 요일 값 오류의 기계 판독용 사유 (런웨이 가정 시뮬레이션과 같다) */
     public static final String WORK_DAYS_REASON = "must be 1 to 7 distinct values of MON, TUE, WED, THU, FRI, SAT, SUN";
 
-    /** 지급 일정 필드에 null이 아닌 값이 있는지 */
+    /** 지급 일정 필드(X12: 예상 월 소득 포함)에 null이 아닌 값이 있는지 */
     private static boolean present(ProfileRequest r, String field) {
         return switch (field) {
             case "payday" -> r.payday() != null;
             case "payAnchorDate" -> r.payAnchorDate() != null;
             case "workDays" -> r.workDays() != null;
+            case EXPECTED -> r.expectedMonthlyIncome() != null;
             default -> throw new IllegalArgumentException("not a pay schedule field");
         };
     }
@@ -211,6 +220,6 @@ public class ProfileService {
                 p.getPayday(), p.getPayAnchorDate(), p.getTargetSavings(),
                 p.getPayCycle().monthlyIncome(p.getPayAmount(), p.getWorkDays()), stale,
                 p.getUpdatedAt().truncatedTo(ChronoUnit.SECONDS).atZone(TimeConfig.BUSINESS_ZONE).toOffsetDateTime(),
-                p.getWorkDays() == null ? null : p.getWorkDays().codes());
+                p.getWorkDays() == null ? null : p.getWorkDays().codes(), p.getExpectedMonthlyIncome());
     }
 }

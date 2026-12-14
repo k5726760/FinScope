@@ -11,12 +11,25 @@ public final class RunwayResponses {
     private RunwayResponses() {
     }
 
-    static RunwayResponseView of(RunwayResult r, ForecastQualityView forecast, boolean staleBalance) {
+    /** 런웨이 소득 근거: 확정 소득만 (PX X12 R23) */
+    public static final String INCOME_BASIS_CONFIRMED = "CONFIRMED";
+
+    /**
+     * @param expectedMonthlyIncome IRREGULAR 예상 월 소득 (없으면 null). 계산 결과에는 영향이 없고 참고값만 만든다 (PX X12)
+     */
+    static RunwayResponseView of(RunwayResult r, ForecastQualityView forecast, boolean staleBalance,
+                                 Long expectedMonthlyIncome) {
         RunwayResultView v = result(r);
         return new RunwayResponseView(v.status(), v.monthlyIncome(), v.longTermMonthlyExpense(), v.netCashflow(),
                 v.startDate(), v.depletionDate(), v.depletionMonth(), v.depletesBeyondHorizon(), v.shortageDate(),
                 v.minBalance(), v.recoveryDate(), v.runwayDays(), v.runwayMonths(), v.monthlyBalances(), forecast,
-                staleBalance);
+                staleBalance, INCOME_BASIS_CONFIRMED, expectedMonthlyIncome,
+                expectedNetCashflow(expectedMonthlyIncome, r.longTermMonthlyExpense()));
+    }
+
+    /** 예상 순현금흐름 = 예상 월 소득 − 장기 월 지출 (예상 소득이 없으면 null, PX X12 R23). 두 값 모두 안전 정수 범위라 넘치지 않는다 */
+    public static Long expectedNetCashflow(Long expectedMonthlyIncome, long longTermMonthlyExpense) {
+        return expectedMonthlyIncome == null ? null : Math.subtractExact(expectedMonthlyIncome, longTermMonthlyExpense);
     }
 
     /** 계산 결과 필드만 (소득 시뮬레이션의 newRunway, 2026-12-03 WU-C). {@link #of}와 같은 변환을 쓴다 */

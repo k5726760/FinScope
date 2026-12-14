@@ -139,7 +139,7 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertRejected("ck_fp_current_balance", "financial_profiles", with(monthly(), "current_balance", -1L));
             assertRejected("ck_fp_pay_amount", "financial_profiles", with(monthly(), "pay_amount", -1L));
             assertRejected("ck_fp_payday", "financial_profiles", with(monthly(), "payday", 29));
-            assertRejected("ck_fp_pay_cycle", "financial_profiles", with(monthly(), "pay_cycle", "IRREGULAR"));
+            assertRejected("ck_fp_pay_cycle", "financial_profiles", with(monthly(), "pay_cycle", "YEARLY"));   // X12: IRREGULAR는 허용됨
         }
 
         // ------------------------------------------------------------- V12 소득 유형 (PX X11, SCHEMA §12.6, AGENTS §8 NULL 규칙)
@@ -201,11 +201,54 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(monthly(), "work_days", 31));
             assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(monthly(), "pay_cycle", "BIWEEKLY",
                     "payday", null, "pay_anchor_date", java.sql.Date.valueOf("2019-09-27"), "work_days", 31));
-            // 모든 지급 일정 필드가 NULL인 행은 NONE(금액 0)만 통과한다 (NULL 비교로 CHECK를 우회할 수 없다)
+            // 모든 지급 일정 필드가 NULL인 행은 NONE·IRREGULAR(금액 0)만 통과한다 (NULL 비교로 CHECK를 우회할 수 없다, X12 IRREGULAR 추가)
             assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "pay_cycle", "WEEKLY"));
             assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "pay_cycle", "DAILY"));
             assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "pay_cycle", "MONTHLY"));
             assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(none(), "pay_cycle", "BIWEEKLY"));
+        }
+
+        // ------------------------------------------------------------- V13 비정기 소득 (PX X12, SCHEMA §12.7, AGENTS §8 NULL 규칙)
+
+        private Map<String, Object> irregular(Long expected) {
+            return with(none(), "pay_cycle", "IRREGULAR", "expected_monthly_income", expected);
+        }
+
+        @Test
+        void acceptsIrregularWithNullZeroOrMaximumExpectedIncomeAndExistingTypesWithNull() {
+            assertAccepted("financial_profiles", irregular(null));   // NULL = 입력 안 함 (범위 CHECK의 NULL 통과는 의도한 동작)
+            assertAccepted("financial_profiles", with(irregular(0L), "user_id", insertUser("i0@example.com")));
+            assertAccepted("financial_profiles", with(irregular(999_999_999_999L), "user_id", insertUser("imax@example.com")));
+            // 기존 다섯 유형은 expected_monthly_income NULL로 그대로 들어간다
+            assertAccepted("financial_profiles", with(monthly(), "user_id", insertUser("m13@example.com"),
+                    "expected_monthly_income", null));
+            assertAccepted("financial_profiles", with(weekly(), "user_id", insertUser("w13@example.com"),
+                    "expected_monthly_income", null));
+            assertAccepted("financial_profiles", with(daily(), "user_id", insertUser("d13@example.com"),
+                    "expected_monthly_income", null));
+            assertAccepted("financial_profiles", with(none(), "user_id", insertUser("n13@example.com"),
+                    "expected_monthly_income", null));
+        }
+
+        @Test
+        void rejectsIrregularScheduleFieldsAndNonZeroPay() {
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(irregular(null), "pay_amount", 1L));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(irregular(5L), "payday", 25));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles",
+                    with(irregular(null), "pay_anchor_date", java.sql.Date.valueOf("2019-09-27")));
+            assertRejected("ck_fp_pay_cycle_fields", "financial_profiles", with(irregular(0L), "work_days", 1));
+        }
+
+        @Test
+        void rejectsExpectedIncomeOutOfRangeOrOnOtherTypes() {
+            assertRejected("ck_fp_expected_monthly_income", "financial_profiles", irregular(-1L));
+            assertRejected("ck_fp_expected_monthly_income", "financial_profiles", irregular(1_000_000_000_000L));
+            assertRejected("ck_fp_expected_only_irregular", "financial_profiles", with(monthly(), "expected_monthly_income", 0L));
+            assertRejected("ck_fp_expected_only_irregular", "financial_profiles", with(monthly(), "pay_cycle", "BIWEEKLY",
+                    "payday", null, "pay_anchor_date", java.sql.Date.valueOf("2019-09-27"), "expected_monthly_income", 1L));
+            assertRejected("ck_fp_expected_only_irregular", "financial_profiles", with(weekly(), "expected_monthly_income", 1L));
+            assertRejected("ck_fp_expected_only_irregular", "financial_profiles", with(daily(), "expected_monthly_income", 1L));
+            assertRejected("ck_fp_expected_only_irregular", "financial_profiles", with(none(), "expected_monthly_income", 0L));
         }
     }
 

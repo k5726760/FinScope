@@ -186,11 +186,12 @@ public class ForecastInputReader {
     /** 프로필 (없으면 null). {@code lock}이면 {@code FOR SHARE}(잠금 순서 ②, apply에서만) */
     ForecastInput.Profile profile(long userId, boolean lock) {
         List<ForecastInput.Profile> p = jdbc.query("""
-                SELECT version, balance_as_of, pay_cycle, pay_amount, target_savings, work_days FROM financial_profiles
+                SELECT version, balance_as_of, pay_cycle, pay_amount, target_savings, work_days, expected_monthly_income
+                  FROM financial_profiles
                  WHERE user_id = ?""" + (lock ? " FOR SHARE" : ""),
                 (rs, n) -> new ForecastInput.Profile(rs.getLong(1), rs.getObject(2, LocalDate.class),
                         PayCycle.fromDatabase(rs.getString(3)), rs.getLong(4), rs.getLong(5),
-                        WorkDays.fromDatabase(rs.getObject(6, Integer.class))), userId);
+                        WorkDays.fromDatabase(rs.getObject(6, Integer.class)), rs.getObject(7, Long.class)), userId);
         return p.isEmpty() ? null : p.getFirst();
     }
 

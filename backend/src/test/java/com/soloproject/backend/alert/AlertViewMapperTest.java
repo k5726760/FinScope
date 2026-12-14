@@ -92,7 +92,8 @@ class AlertViewMapperTest {
         assertThat(v.transactionState()).isNull();
         assertThat(v.isRead()).isTrue();
         JsonNode json = JSON.readTree(JSON.writeValueAsString(v));
-        assertThat(json.get("payload").propertyNames()).containsExactly("spent", "budget", "over");
+        assertThat(json.get("payload").propertyNames()).containsExactly("spent", "budget", "over", "budgetBasis");   // X12
+        assertThat(json.get("payload").get("budgetBasis").asString()).isEqualTo("CONFIRMED");   // 근거 키가 없는 저장 알림
         assertThat(json.get("transactionDeleted").isNull()).isTrue();
         assertThat(json.has("transactionState")).isTrue();
         assertThat(json.get("transactionState").isNull()).isTrue();

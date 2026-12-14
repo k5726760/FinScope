@@ -47,7 +47,9 @@ class IncomeCalculationCharacterizationTest {
 
         @Test
         void everyCurrentCycleHasAConversion() {
-            assertThat(PayCycle.values()).containsExactly(PayCycle.MONTHLY, PayCycle.BIWEEKLY, PayCycle.WEEKLY, PayCycle.DAILY, PayCycle.NONE);
+            // X12: IRREGULAR 추가는 승인된 의도적 계약 변경 (환산은 IrregularIncomeX12UnitTest에서 0으로 확인)
+            assertThat(PayCycle.values()).containsExactly(PayCycle.MONTHLY, PayCycle.BIWEEKLY, PayCycle.WEEKLY, PayCycle.DAILY, PayCycle.NONE,
+                    PayCycle.IRREGULAR);
         }
     }
 

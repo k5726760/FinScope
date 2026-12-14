@@ -15,11 +15,12 @@ import com.soloproject.backend.profile.domain.WorkDays;
  *   <li>{@code BIWEEKLY}·{@code WEEKLY}: {@code payAnchorDate} 필수, payday·근무 요일 없음</li>
  *   <li>{@code DAILY}: 근무 요일 필수, payday·anchor 없음</li>
  *   <li>{@code NONE}: 지급 일정 필드 모두 없음, 회당 금액 0</li>
+ *   <li>{@code IRREGULAR}(X12): 지급 일정 필드 모두 없음, 회당 금액 0. 예상 월 소득은 지급 일정이 아니라서 여기에 없다</li>
  * </ul>
  * 회당 금액은 0 ~ 999,999,999,999.
  * <p>지급일: {@code BIWEEKLY}는 {@code anchor + 14 × n}, {@code WEEKLY}는 {@code anchor + 7 × n}(n은 음수 포함 정수, P6-0 N8·X11).
  * anchor는 주기의 기준점이며 지급 시작일이 아니다. 음수 날짜 차이에서도 맞도록 {@link Math#floorMod}로 판정한다. {@code DAILY}는
- * 근무 요일마다 그날 지급한다(공휴일 자동 제외 없음). {@code NONE}은 지급일이 없다.
+ * 근무 요일마다 그날 지급한다(공휴일 자동 제외 없음). {@code NONE}·{@code IRREGULAR}은 지급일이 없다(예상 소득으로 미래 입금을 만들지 않는다).
  * <p>공개 구조(기존 4개 인자 생성자·팩토리·{@link #withPayAmount})는 그대로이고, 주기별 필드 조합과 지급일 판정은 내부 유형별 규칙
  * {@link Rule}({@code sealed})이 맡는다. 주기 → 규칙 선택은 {@code default} 없는 switch 식이라 주기를 추가하고 규칙을 만들지 않으면
  * 컴파일 오류가 난다(SPEC §10.9 X10).
@@ -57,6 +58,28 @@ public record PaySchedule(PayCycle cycle, long payAmount, Integer payday, LocalD
 
     public static PaySchedule none() {
         return new PaySchedule(PayCycle.NONE, 0, null, null);
+    }
+
+    public static PaySchedule irregular() {
+        return new PaySchedule(PayCycle.IRREGULAR, 0, null, null);
+    }
+
+    /**
+     * 실제 지급 일정이 같은지 (X12 V2, 소득 시뮬레이션의 "N = C이면 회당 금액 유지" 판단 전용). 주기가 다르면 지급일이 일부 겹쳐도
+     * 같지 않다. MONTHLY는 payday, BIWEEKLY·WEEKLY는 두 anchor의 날짜 차이가 주기(14·7일)의 배수(음수 차이 포함), DAILY는 근무 요일
+     * 집합, NONE·IRREGULAR는 지급 일정이 없어 같다. 회당 금액은 비교하지 않는다. 프로필 PUT의 같은 값 판단과는 별개다.
+     */
+    public boolean hasSameSchedule(PaySchedule other) {
+        if (other.cycle != cycle) {
+            return false;
+        }
+        return switch (cycle) {
+            case MONTHLY -> payday.equals(other.payday);
+            case BIWEEKLY -> Math.floorMod(ChronoUnit.DAYS.between(payAnchorDate, other.payAnchorDate), 14L) == 0;
+            case WEEKLY -> Math.floorMod(ChronoUnit.DAYS.between(payAnchorDate, other.payAnchorDate), 7L) == 0;
+            case DAILY -> workDays.equals(other.workDays);
+            case NONE, IRREGULAR -> true;
+        };
     }
 
     /** 같은 주기·지급 일정(근무 요일 포함)에 회당 금액만 바꾼 규칙 (소득 시뮬레이션). NONE에 0이 아닌 금액이면 예외 */
@@ -108,6 +131,13 @@ public record PaySchedule(PayCycle cycle, long payAmount, Integer payday, LocalD
                 }
                 yield Rule.None.INSTANCE;
             }
+            case IRREGULAR -> {
+                if (payAmount != 0 || payday != null || payAnchorDate != null || workDays != null) {
+                    throw new IllegalArgumentException(
+                            "IRREGULAR requires payAmount 0 and no payday, payAnchorDate or workDays");
+                }
+                yield Rule.Irregular.INSTANCE;
+            }
         };
     }
 
@@ -118,7 +148,7 @@ public record PaySchedule(PayCycle cycle, long payAmount, Integer payday, LocalD
     }
 
     /** 유형별 지급일 규칙 (내부 전용) */
-    private sealed interface Rule permits Rule.Monthly, Rule.EveryNDays, Rule.Daily, Rule.None {
+    private sealed interface Rule permits Rule.Monthly, Rule.EveryNDays, Rule.Daily, Rule.None, Rule.Irregular {
 
         boolean isPayday(LocalDate date);
 
@@ -148,6 +178,16 @@ public record PaySchedule(PayCycle cycle, long payAmount, Integer payday, LocalD
 
         /** 지급일 없음 */
         enum None implements Rule {
+            INSTANCE;
+
+            @Override
+            public boolean isPayday(LocalDate date) {
+                return false;
+            }
+        }
+
+        /** 비정기 소득: 확정 지급일 없음 (예상 월 소득을 미래 입금으로 만들지 않는다, SPEC §10.9 R23) */
+        enum Irregular implements Rule {
             INSTANCE;
 
             @Override

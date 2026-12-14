@@ -42,7 +42,7 @@
 - **제약조건:**
   - `ck_fp_pay_cycle_fields`: `CHECK ((pay_cycle = 'MONTHLY' AND payday IS NOT NULL AND pay_anchor_date IS NULL) OR (pay_cycle = 'BIWEEKLY' AND payday IS NULL AND pay_anchor_date IS NOT NULL))` — 주기에 맞는 필드만 채운다.
 - 환산 월급(`MONTHLY`: `pay_amount`, `BIWEEKLY`: `pay_amount × 26 ÷ 12` 버림)은 계산값이라 저장하지 않는다(SPEC §3.D).
-- (PX, 2026-12-09 X0 반영, 미구현) V12·V13에서 `pay_cycle` 값과 `ck_fp_pay_cycle_fields`를 다시 쓰고 `work_days`·`expected_monthly_income`을 추가할 예정이다(§12.6·§12.7). 구현 전까지 위 정의가 유효하다.
+- (PX, 2026-12-09 X0 반영. 2026-12-14 X11 DONE으로 V12, X12 DONE으로 V13 작성·TEST DB 적용(2026-12-14 로컬 커밋)) V12·V13에서 `pay_cycle` 값과 `ck_fp_pay_cycle_fields`를 다시 쓰고 `work_days`·`expected_monthly_income`을 추가했다(§12.6·§12.7). 위 정의는 V1 시점의 원래 식이고 현재 제약은 §12.7이다.
 - `version`: 두 탭에서 동시에 급여를 수정할 때 나중 요청이 앞 요청을 모르고 덮어쓰는 문제를 막는다.
 ## 3. `import_batches` (CSV 업로드 단위)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
@@ -389,7 +389,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - 스냅샷은 대상 월마다 1건 upsert, 12개월 보관한다. (SPEC §4)
 - `balance_as_of`는 런웨이 시뮬레이션 시작일이자 분석 기준일이다. **`balance_as_of` 이전(당일 포함)의 거래는 `current_balance`에 이미 반영된 것으로 보고**, 시뮬레이션은 그다음 날부터 차감·가산한다. (SPEC §3.0, §3.D)
 - 이 문서는 **DB 테이블, 컬럼, 제약조건, 인덱스, 쿼리 패턴**의 기준이다. 다른 문서의 요약과 다르면 이 문서를 따르고, 정책 자체가 충돌하면 AGENTS.md §0의 절차를 따른다.
-## 12. PX 예정 스키마 V7~V13 (2026-12-09 X0 명세 반영, **V7~V9 작성·TEST DB 적용(DONE), V10 작성·TEST DB 적용(X8 DONE), V11 작성·TEST DB 적용(X9 DONE), V12~V13 SQL 미작성**)
+## 12. PX 예정 스키마 V7~V13 (2026-12-09 X0 명세 반영, **V7~V9 작성·TEST DB 적용(DONE), V10 작성·TEST DB 적용(X8 DONE), V11 작성·TEST DB 적용(X9 DONE), V12 작성·TEST DB 적용(X11 DONE), V13 작성·TEST DB 적용(X12 DONE)**) (2026-12-14 X12: 이전 머리말 "V12~V13 SQL 미작성"을 고쳤다)
 > 이 절은 PX 구현 때 만들 마이그레이션의 **명세**다. 실제 SQL 파일은 아직 없고 어떤 DB에도 적용하지 않았다. V1~V6은 수정하지 않는다. 모두 추가형 변경이며, 실패하면 다음 버전에서 고친다(forward fix, Flyway 커뮤니티판 undo 없음).
 > **적용 순서:** 각 버전마다 테스트 DB(`FlywayMigrationTest`) → 수동 DB(`pg_dump -Fc` 백업 후 `-PmanualMigrationApproval=soloproject_manual:<버전>`) → 개발 DB(백업 후 별도 승인). **세 DB 적용은 각각 따로 승인한다**(일괄 승인으로 보지 않는다). DB 대상 보호(`DatabaseGuardMode`)·미승인 마이그레이션 차단·`TestDatabaseGuard`·파괴적 작업 보호는 그대로 둔다(AGENTS §9.4).
 > **코드와 같은 빌드:** 각 마이그레이션은 그 컬럼·값을 처리하는 코드와 같은 커밋에 넣는다. 마이그레이션이 적용된 DB에서는 그 빌드 이상만 기동한다. 특히 V12는 X11 코드, V13은 X12 코드와 함께 나간다(SPEC §10.10).
@@ -500,3 +500,4 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `ck_fp_pay_cycle_fields`: V12 식에 `OR (pay_cycle = 'IRREGULAR' AND payday IS NULL AND pay_anchor_date IS NULL AND work_days IS NULL AND pay_amount = 0)`을 더한다.
 - `ck_fp_expected_only_irregular`: `CHECK (pay_cycle = 'IRREGULAR' OR expected_monthly_income IS NULL)`.
 - 기존 행: `expected_monthly_income = NULL`이라 모두 만족한다.
+- (2026-12-14 X12 DONE·로컬 커밋: `V13__irregular_income.sql`) 컬럼 추가 1문장(NULL 허용, DEFAULT 없음) + 제약 추가 2문장(`ck_fp_expected_monthly_income`·`ck_fp_expected_only_irregular`) + 제약 교체 4문장(`ck_fp_pay_cycle`·`ck_fp_pay_cycle_fields` DROP·ADD 두 쌍), 모두 7문장이다. 데이터 UPDATE·백필·인덱스 변경 없음. `soloproject_test`에만 적용(체크섬 -1070917741), 개발·수동 DB 미적용, V1~V12 불변(V8 -1580981439, V9 -2098650743, V10 1807263998, V11 871991750, V12 1732097778). `ck_fp_expected_monthly_income`은 NULL을 통과시키는데 NULL = 미입력이 의도한 값이라 COALESCE를 쓰지 않는다(AGENTS §8, NULL 행 거부·허용은 `SchemaConstraintTest$FinancialProfiles` V13 3건). 알림 payload의 `budget_basis`는 JSONB 키라 마이그레이션이 필요 없다.

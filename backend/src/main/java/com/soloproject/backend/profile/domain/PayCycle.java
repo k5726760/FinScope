@@ -10,13 +10,16 @@ import com.soloproject.backend.global.money.MoneyRounding;
  * 값을 추가하고 한 곳이라도 처리하지 않으면 컴파일 오류가 난다.
  * <p>X11(2026-12-14): {@code WEEKLY}(매주 지급)·{@code DAILY}(근무일마다 지급)·{@code NONE}(정기 소득 없음)을 추가했다.
  * 환산 월 소득은 이 클래스만 계산한다(일일 예산·프로필 응답·런웨이·소득 시뮬레이션이 같은 계산을 쓴다).
+ * <p>X12(2026-12-14): {@code IRREGULAR}(비정기 소득)를 추가했다. 확정 월 소득은 0이고 사용자가 입력한 예상 월 소득은 이 계산에
+ * 들어오지 않는다(예산 기준 소득은 {@code IncomeBasis}, SPEC §10.9 R23).
  */
 public enum PayCycle {
     MONTHLY,
     BIWEEKLY,
     WEEKLY,
     DAILY,
-    NONE;
+    NONE,
+    IRREGULAR;
 
     /**
      * 환산 월 소득 (계산값, 저장하지 않음). 근무 요일이 필요 없는 주기용이며 {@link #monthlyIncome(long, WorkDays)}에 근무 요일 없이
@@ -34,6 +37,7 @@ public enum PayCycle {
      *   <li>WEEKLY: ⌊P × 52 ÷ 12⌋</li>
      *   <li>DAILY: ⌊P × k × 52 ÷ 12⌋ (k = 근무 요일 수 1~7, 실제 달의 근무일 수가 아니다)</li>
      *   <li>NONE: 0 (회당 금액은 0이어야 한다)</li>
+     *   <li>IRREGULAR: 확정 0 (회당 금액은 0이어야 한다. 예상 월 소득은 확정 소득이 아니다)</li>
      * </ul>
      * 근무 요일은 {@code DAILY}에만 있어야 한다. 조합이 맞지 않으면 다른 주기로 대신 계산하지 않고 {@link IllegalArgumentException}이다.
      */
@@ -61,6 +65,13 @@ public enum PayCycle {
                 requireNoWorkDays(workDays);
                 if (payAmount != 0) {
                     throw new IllegalArgumentException("NONE requires payAmount 0");
+                }
+                yield 0L;
+            }
+            case IRREGULAR -> {
+                requireNoWorkDays(workDays);
+                if (payAmount != 0) {
+                    throw new IllegalArgumentException("IRREGULAR requires payAmount 0");
                 }
                 yield 0L;
             }

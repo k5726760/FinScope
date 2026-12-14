@@ -90,7 +90,7 @@ class IncomeTypesX11UnitTest {
                 assertThat(c.monthlyIncome(0, w)).as(c.name()).isZero();
                 assertThat(PayCycle.fromDatabase(c.name())).isSameAs(c);
             }
-            assertThatThrownBy(() -> PayCycle.fromDatabase("IRREGULAR")).isExactlyInstanceOf(IllegalArgumentException.class)
+            assertThatThrownBy(() -> PayCycle.fromDatabase("YEARLY")).isExactlyInstanceOf(IllegalArgumentException.class)
                     .hasMessage("pay_cycle contract violation: unsupported stored value");
         }
     }
@@ -413,6 +413,7 @@ class IncomeTypesX11UnitTest {
             case WEEKLY -> PaySchedule.weekly(0, ANCHOR_FRI) != null;
             case DAILY -> PaySchedule.daily(0, MON_FRI) != null;
             case NONE -> PaySchedule.none() != null;
+            case IRREGULAR -> PaySchedule.irregular() != null;   // PX X12
         };
         assertThat(PayCycle.values()).allMatch(builds);
     }

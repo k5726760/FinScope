@@ -241,7 +241,11 @@ class AlertApiIntegrationTest extends HttpApiTest {
         JsonNode third = body.get("items").get(2);
         assertThat(third.get("alertType").asString()).isEqualTo("DAILY_BUDGET_EXCEEDED");
         assertThat(third.get("message").asString()).isEqualTo("일일 예산을 초과했습니다: 2019-09-30 지출 152,000원, 예산 120,000원");
-        assertThat(third.get("payload").toString()).isEqualTo("{\"spent\":152000,\"budget\":120000,\"over\":32000}");
+        // X12: 예산 근거 budgetBasis 추가는 승인된 의도적 계약 변경 (기존 다섯 유형은 CONFIRMED, SPEC §3.F)
+        assertThat(third.get("payload").toString())
+                .isEqualTo("{\"spent\":152000,\"budget\":120000,\"over\":32000,\"budgetBasis\":\"CONFIRMED\"}");
+        assertThat(jdbcTemplate.queryForObject("SELECT payload->>'budget_basis' FROM alerts WHERE id = ?", String.class, b1))
+                .isEqualTo("CONFIRMED");
         assertThat(third.get("transactionId").isNull()).isTrue();
         assertThat(third.get("transactionDeleted").isNull()).isTrue();
         assertThat(third.get("transactionState").isNull()).isTrue();

@@ -110,7 +110,7 @@ class InputErrorClassifierTest {
         FieldErrorDetail cycle = only(profile(1L, "YEARLY", 1L, 25, 0L), "payCycle");
         assertThat(cycle.kind()).isEqualTo(InputErrorKind.UNSUPPORTED_VALUE);
         assertThat(cycle.reason()).isEqualTo("must be MONTHLY or BIWEEKLY");
-        assertThat(cycle.message()).isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음 중 하나를 선택해 주세요.");
+        assertThat(cycle.message()).isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
 
         FieldErrorDetail txType = only(new CreateTransactionRequest(D, "시장", 1L, "TRANSFER", "Groceries", null), "txType");
         assertThat(txType.message()).isEqualTo("거래 유형은 INCOME, EXPENSE 중 하나로 입력해 주세요.");

@@ -215,7 +215,7 @@
 }
 ```
 - `monthlyIncome`은 저장값이 아니라 환산 월급 계산값이다(SPEC §3.D).
-- **(PX X11 DONE 2026-12-14 로컬 커밋 / X12 미구현)** `payCycle`이 `WEEKLY`·`DAILY`·`NONE`을 받고, `workDays`를 요청·응답에 추가했다(응답은 값이 없어도 `null`로 항상 포함, 월→일 순서). `IRREGULAR`·`expectedMonthlyIncome`은 X12다. 필드 조합·환산식은 SPEC §10.9, 상세는 §9.5.
+- **(PX X11 DONE 2026-12-14 로컬 커밋 / X12 DONE 2026-12-14 로컬 커밋)** `payCycle`이 `WEEKLY`·`DAILY`·`NONE`을 받고, `workDays`를 요청·응답에 추가했다(응답은 값이 없어도 `null`로 항상 포함, 월→일 순서). (X12, 2026-12-14) `payCycle`이 `IRREGULAR`을 받고 `expectedMonthlyIncome`(정수 또는 null, `IRREGULAR`만)을 요청·응답에 추가했다(응답은 값이 없어도 `null`로 항상 포함). `IRREGULAR`의 `monthlyIncome`은 확정 소득 0이다. 필드 조합·환산식은 SPEC §10.9, 상세는 §9.5.
 - `staleBalance`: `balanceAsOf`가 오늘보다 35일 넘게 지났으면 `true` (SPEC §3.0).
 - 프로필이 아직 없으면 `404 RESOURCE_NOT_FOUND`(프로필 리소스 자체가 없음). Vue는 이때 프로필 입력 화면을 보여준다.
 #### `PUT /api/v1/me/financial-profile` — 생성 또는 전체 교체
@@ -671,7 +671,7 @@
 - 예시 값은 §3 프로필(잔액 5,000,000원, 2주 급여)의 DATASET.md §7 값이다. `monthlyBalances`는 60개 중 첫 달만 적었다. 이 값은 P6 정확 누적 규칙의 실제 실행 결과가 아니며 D1 재현은 G5 전이라 미검증이다.
 - 같은 프로필에서 잔액만 300,000원이면 `status = "CASH_SHORTAGE"`, `shortageDate = "2019-10-02"`, `recoveryDate = "2019-10-11"`, `minBalance = -1592747`이 된다(DATASET.md §7, 같은 이유로 미검증).
 - 오류는 §5.0 표와 같다. 예측 이후 프로필이 바뀌었으면 `409 DATA_CHANGED`.
-- **(PX X12, 미구현)** 응답에 `incomeBasis`(항상 `"CONFIRMED"`), `expectedMonthlyIncome`, `expectedNetCashflow`를 추가한다(추가형, §9.5). 상태·날짜·잔액은 확정 소득만으로 계산한다.
+- **(PX X12, 2026-12-14 구현, X12 DONE 2026-12-14 로컬 커밋)** 응답에 `incomeBasis`(항상 `"CONFIRMED"`), `expectedMonthlyIncome`, `expectedNetCashflow`(= `expectedMonthlyIncome` − `longTermMonthlyExpense`, 예상값이 null이거나 `IRREGULAR`이 아니면 null)를 추가했다(추가형, §9.5). 상태·날짜·잔액은 확정 소득만으로 계산하고 이 값으로 상태를 바꾸지 않는다. §5.3 응답에도 같고, §5.4 `newRunway`에는 넣지 않는다.
 ### 5.3 `POST /api/v1/me/runway/simulations` — 가정값으로 런웨이 계산 (저장 안 함)
 - 프로필 값 중 바꿔 보고 싶은 것만 보낸다. 보내지 않은 필드는 저장된 프로필 값을 쓴다. 상태를 바꾸지 않으므로 `Idempotency-Key`가 필요 없다.
 ```json
@@ -688,7 +688,7 @@
 
 | 경우 | 처리 |
 |---|---|
-| 허용 필드 | `currentBalance`, `payCycle`, `payAmount`, `payday`, `payAnchorDate`만 |
+| 허용 필드 | `currentBalance`, `payCycle`, `payAmount`, `payday`, `payAnchorDate`, `workDays`(PX X11), `expectedMonthlyIncome`(PX X12)만 (2026-12-14 X12: 이전 표에 X11 `workDays`가 빠져 있어 고쳤다) |
 | 필드 생략 | 저장된 프로필 값 사용 |
 | `{}` | `200`, `GET /runway`와 같은 결과 |
 | 본문 없음·JSON 아님 | `400 INVALID_REQUEST` |
@@ -702,7 +702,7 @@
 - 알 수 없는 필드 거부는 이 요청 DTO 범위에서만 엄격하게 한다. 전역 Jackson 설정은 바꾸지 않는다. 생략과 명시적 `null`을 구분해서 읽는다.
 - 가정값은 저장하지 않는다. 프로필·원장·분석 버전·이벤트·스냅샷·알림이 바뀌지 않는다.
 - 오류는 §5.0 표에 위 `400`을 더한 것이다.
-- **(PX X11 구현 2026-12-14 / X12 미구현)** 새 `payCycle` 값 `WEEKLY`·`DAILY`·`NONE`과 `workDays`를 받는다(X11 DONE). 조합 규칙은 프로필과 같다(§9.5). 유형을 바꾸면 그 유형의 필수 필드가 필요하고(없으면 `400`, reason `is required when payCycle changes`), 새 유형이 허용하지 않는 저장 필드는 물려받지 않는다. `NONE`으로 바꾸면 회당 금액은 0이고 0이 아닌 `payAmount`는 `400`이다. `expectedMonthlyIncome`(`IRREGULAR`만)은 X12다.
+- **(PX X11 구현 2026-12-14 / X12 DONE 2026-12-14 로컬 커밋)** 새 `payCycle` 값 `WEEKLY`·`DAILY`·`NONE`과 `workDays`를 받는다(X11 DONE). 조합 규칙은 프로필과 같다(§9.5). 유형을 바꾸면 그 유형의 필수 필드가 필요하고(없으면 `400`, reason `is required when payCycle changes`), 새 유형이 허용하지 않는 저장 필드는 물려받지 않는다. `NONE`으로 바꾸면 회당 금액은 0이고 0이 아닌 `payAmount`는 `400`이다. `expectedMonthlyIncome`(`IRREGULAR`만)은 X12다.
 ### 5.4 `POST /api/v1/me/income-simulations` — 소득 증가·유지·감소·중단 시뮬레이션 (저장 안 함)
 - **계약 변경 (2026-12-03 P6-7d 개선 WU-C, 결정 D8·D9, 사용자 승인)**: 이전 `POST /api/v1/me/salary-simulations`(급여 인상 전용, 현재 이하면 `400 INVALID_INCOME_INCREASE`)를 이 API로 **교체·제거**했다. 외부 소비자가 없고 P7 착수 전에 의도적으로 한 계약 개선이며 하위 호환 변경이 아니다. `INVALID_INCOME_INCREASE`는 오류 코드 목록에서 삭제했다. P6-7d 수동 검증 기록(`docs/manual-test/p6/README.md`)은 당시 계약의 증거로 그대로 둔다. 설계 `docs/design/P6-7D_IMPROVEMENTS.md` §4.
 ```json
@@ -755,7 +755,7 @@
 ```
 - 오류는 §5.0 표(`422 PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, `503 ANALYSIS_IN_PROGRESS`, `409 DATA_CHANGED`, `500`)에 위 `400`을 더한 것이다. 조회 1건당 예측 1회(Analytics HTTP 중복 없음), 저장·이벤트·버전 변경 없음.
 
-- **(PX X12, 미구현)** 선택 필드 `payCycle`·`payday`·`payAnchorDate`·`workDays`를 추가한다(추가형). 생략하면 지금처럼 현재 유형·일정을 쓴다. 규칙은 SPEC §10.9 "소득 유형 전환 시뮬레이션", 상세는 §9.5. 위 "그 밖의 필드는 400" 규칙은 X12부터 이 네 필드를 허용 목록에 넣는 것으로 바뀐다.
+- **(PX X12, 2026-12-14 구현, X12 DONE 2026-12-14 로컬 커밋)** 선택 필드 `payCycle`·`payday`·`payAnchorDate`·`workDays`를 추가했다(추가형, 병합 규칙은 §5.3과 같음, 회당 금액은 대상 유형의 역산). 응답에 `expectedMonthlyIncome`(대상 `IRREGULAR`이면 요청 월 소득, 그 밖에는 null)을 추가했다. `expectedMonthlyIncome`·`payAmount` 요청 필드는 없다(알 수 없는 필드 `400`). 생략하면 지금처럼 현재 유형·일정을 쓴다. 규칙은 SPEC §10.9 "소득 유형 전환 시뮬레이션", 상세는 §9.5. 위 "그 밖의 필드는 400" 규칙은 X12부터 이 네 필드를 허용 목록에 넣는 것으로 바뀐다.
 ## 6. 알림
 #### `GET /api/v1/me/alerts`
 - 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. 쿼리 `unreadOnly`(기본 `false`, `true`/`false` 외의 값은 `400 INVALID_REQUEST`).
@@ -766,7 +766,7 @@
   - `ANOMALY_DETECTED`: `이상 지출이 감지되었습니다: {카테고리} {금액}원` (금액은 천 단위 쉼표)
   - `DAILY_BUDGET_EXCEEDED`: `일일 예산을 초과했습니다: {날짜} 지출 {spent}원, 예산 {budget}원`
   - 255자를 넘으면 잘린다(코드 포인트 기준). 클라이언트는 `message`로 분기하지 않는다(§1.5).
-- **(PX X12, 미구현)** `DAILY_BUDGET_EXCEEDED` payload에 `budgetBasis`(`"CONFIRMED"`·`"EXPECTED_INCOME"`, 저장 키 `budget_basis`)를 추가한다. 이 키가 없는 기존 알림은 `"CONFIRMED"`로 응답한다(SPEC §10.9).
+- **(PX X12, 2026-12-14 구현, X12 DONE 2026-12-14 로컬 커밋)** `DAILY_BUDGET_EXCEEDED` payload에 `budgetBasis`(`"CONFIRMED"`·`"EXPECTED_INCOME"`, 저장 키 `budget_basis`)를 추가한다. 이 키가 없는 기존 알림은 `"CONFIRMED"`로 응답한다(SPEC §10.9).
 - **`payload`** (저장된 snake_case 키를 공개 이름으로 바꾼다)
   | `alertType` | 공개 `payload` | 저장 키 | 타입 |
   |---|---|---|---|
@@ -923,8 +923,8 @@
   - Python: Pydantic 모델(`extra="forbid"`)로 §7 예시 JSON을 그대로 파싱하는 pytest를 둔다.
   - Java: `AnalyticsClient` 테스트에서 WireMock이 §7 예시 응답을 돌려주게 하고, 내부 DTO로 파싱되는지 확인한다. 요청 본문이 snake_case인지 검사한다.
 - 이 문서의 JSON 예시를 바꾸면 위 테스트의 fixture도 함께 바꾼다.
-## 9. PX 추가 API (2026-12-09 X0 명세 반영, **X1~X9 DONE, X10~ 미구현**)
-> X1~X8 엔드포인트는 구현됐고(DONE), X9 엔드포인트도 2026-12-13 구현됐다(DONE·로컬 커밋). X10 이후 항목은 아직 구현되지 않았다. 정책은 SPEC §10, DB는 SCHEMA §12가 기준이다. 모든 새 요청 DTO는 알 수 없는 필드를 거부하는 엄격 DTO(§1.5 F7 방식)로 등록한다. 오류는 SPEC §6 코드만 쓴다. 이메일·토큰·비밀번호는 로그와 오류 메시지에 남기지 않는다. 표의 "점검"은 실제 점검 모드(`ON`·`UNKNOWN`)에서 허용(○)·차단(×)이다(SPEC §10.7). "인증 메일"은 X6 이후 이메일 미인증 사용자 허용 여부다.
+## 9. PX 추가 API (2026-12-09 X0 명세 반영, **X1~X12 DONE, X13~ 미구현**)
+> X1~X8 엔드포인트는 구현됐고(DONE), X9 엔드포인트도 2026-12-13 구현됐다(DONE·로컬 커밋). X10(리팩터링)·X11(소득 유형 3종)은 2026-12-14 로컬 커밋으로 DONE이고, X12(비정기 소득·유형 전환)도 2026-12-14 로컬 커밋으로 DONE이다(커밋 전 소득 유형 전환 6×6 검증 보완). X13 이후 항목은 아직 구현되지 않았다. (2026-12-14 X12: 이전 머리말 "X10~ 미구현"이 X10·X11 DONE을 반영하지 못해 고쳤다) 정책은 SPEC §10, DB는 SCHEMA §12가 기준이다. 모든 새 요청 DTO는 알 수 없는 필드를 거부하는 엄격 DTO(§1.5 F7 방식)로 등록한다. 오류는 SPEC §6 코드만 쓴다. 이메일·토큰·비밀번호는 로그와 오류 메시지에 남기지 않는다. 표의 "점검"은 실제 점검 모드(`ON`·`UNKNOWN`)에서 허용(○)·차단(×)이다(SPEC §10.7). "인증 메일"은 X6 이후 이메일 미인증 사용자 허용 여부다.
 ### 9.1 공통
 - 인증: 기존 JWT + `ver` 클레임(§2.1). 응답 구분 401 → 점검 503 → 403 → 404는 SPEC §10.1.
 - 새 오류 응답: `403 FORBIDDEN`, `403 EMAIL_NOT_VERIFIED`, `429 TOO_MANY_REQUESTS`(`Retry-After`), `503 SERVICE_MAINTENANCE`(조건부 `Retry-After`), `503 SERVICE_STATUS_UNAVAILABLE`(`Retry-After: 30`), `503 RESOURCE_BUSY`(`Retry-After: 5`), `400 INVALID_TOKEN`, `400 CURRENT_PASSWORD_MISMATCH`, `400 TARGET_EMAIL_NOT_VERIFIED`, `409 LAST_ADMIN_REQUIRED`, `409 NOTICE_PIN_LIMIT_EXCEEDED` (2026-12-09 Q1~Q8·U1 확정, SPEC §6). 본문은 기존 공통 형식이고 `errors`는 입력 검증 실패에만 있다.
@@ -1024,5 +1024,6 @@
 - 유형별 필수·NULL 필드, `payAmount = 0` 조건, 환산식·역산식은 SPEC §10.9 표가 기준이다. `MONTHLY`·`BIWEEKLY` 요청·응답·오류는 바뀌지 않는다.
 - (X11 구현 2026-12-14) `workDays` 오류: DAILY에서 생략·null → `REQUIRED`(reason `must not be null when payCycle is DAILY`), 빈 배열·중복·소문자·목록 밖 값 → reason `must be 1 to 7 distinct values of MON, TUE, WED, THU, FRI, SAT, SUN`, 배열이 아니거나 문자열이 아닌 요소(null·숫자·객체) → 형식 오류(reason `invalid value`), 다른 유형에서 값이 있으면 reason `must be null when payCycle is {유형}`. `NONE`의 0이 아닌 `payAmount` → reason `must be 0 when payCycle is NONE`. 이름 매핑 `work_days` ↔ `workDays`.
 - (X11) 소득 시뮬레이션은 현재 유형만 다룬다. 현재 `NONE`이고 `requestedMonthlyIncome > 0`이면 `400`(`field = payCycle`, reason `must be provided when current payCycle is NONE and requestedMonthlyIncome is greater than 0`, 문구 "정기 소득 유형을 먼저 등록해 주세요."). 이 오류는 X11에서 프로필의 소득 유형을 먼저 등록하라는 뜻이며, 아래 전환 필드는 X12이고 X11에서는 알 수 없는 필드(`400`)다. P7 화면은 존재하지 않는 요청 필드 입력을 안내하지 않는다. X12에서 이 reason·`field` 계약을 다시 검토한다.
-- 소득 시뮬레이션(§5.4) 추가 필드의 오류 (X12): 현재 유형이 `NONE`·`IRREGULAR`인데 `requestedMonthlyIncome > 0`이고 `payCycle`이 없으면 `400`(`field = payCycle`), 대상 `NONE`인데 `requestedMonthlyIncome > 0`이면 `400`(`field = requestedMonthlyIncome`).
+- 소득 시뮬레이션(§5.4) 추가 필드의 오류 (X12, 2026-12-14 구현): 현재 유형이 `NONE`·`IRREGULAR`인데 `requestedMonthlyIncome > 0`이고 `payCycle`이 없으면 `400`(`field = payCycle`, reason `NONE`은 기존 그대로, `IRREGULAR`은 `must be provided when current payCycle is IRREGULAR and requestedMonthlyIncome is greater than 0`, 문구는 둘 다 "변경할 소득 유형을 함께 입력해 주세요." — X11 문구에서의 의도적 변경), 대상 `NONE`인데 `requestedMonthlyIncome > 0`이면 `400`(`field = requestedMonthlyIncome`, reason `must be 0 when payCycle is NONE`).
+- (X12 구현 2026-12-14) `IRREGULAR`: `payAmount` 0이 아니면 reason `must be 0 when payCycle is IRREGULAR`, 일정 필드에 값이 있으면 reason `must be null when payCycle is IRREGULAR`. `expectedMonthlyIncome` 오류: 프로필 범위 reason `must be greater than or equal to 0`·`must be less than or equal to 999999999999`, 런웨이 가정 형식·범위 reason `must be an integer between 0 and 999999999999`, 다른 유형에서 null이 아닌 값 reason `must be null when payCycle is {유형}`(비워야 할 필드 중 마지막 순서). 런웨이 가정의 상속 규칙(V6): `IRREGULAR` 유지 + 생략 → 저장값, 명시 null → 미입력, `IRREGULAR`로 전환 → 보낸 값만, 다른 유형으로 전환 → 물려받지 않음. 소득 시뮬레이션의 "N = C이면 회당 금액 유지"는 같은 유형·같은 실제 지급 일정일 때만 적용한다(SPEC §10.9 X12 구현).
 - 새 이름 매핑(§8.1에 구현 때 추가): `work_days` ↔ `workDays`, `expected_monthly_income` ↔ `expectedMonthlyIncome`, `budget_basis` ↔ `budgetBasis`, `email_verified_at` → `emailVerified`(boolean으로 변환), `token_version` → JWT `ver`.

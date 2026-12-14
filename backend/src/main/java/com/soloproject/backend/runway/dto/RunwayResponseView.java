@@ -10,6 +10,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 /**
  * {@code GET /api/v1/me/runway}·{@code POST /api/v1/me/runway/simulations} 응답 (API §5.2·§5.3, SPEC §3.D "상태별 반환 값").
  * 필드는 생략하지 않는다. 잔액(원)은 정확한 내부 잔액을 0 방향으로 버린 표시값이다.
+ * <p>PX X12: 상태·날짜·잔액은 확정 소득만으로 계산한다({@code incomeBasis} 항상 CONFIRMED). 비정기 소득의 예상 월 소득은
+ * {@code expectedMonthlyIncome}·{@code expectedNetCashflow} 참고값으로만 준다(일자별 계산에 넣지 않음).
  */
 @Schema(description = "런웨이 계산 결과 (API §5.2)")
 public record RunwayResponseView(
@@ -31,7 +33,13 @@ public record RunwayResponseView(
                 example = "3.7") String runwayMonths,
         @Schema(description = "balanceAsOf가 속한 달부터 정확히 60개") List<MonthlyBalanceView> monthlyBalances,
         @Schema(description = "계산에 쓴 예측의 출처·품질 (API §5.0)") ForecastQualityView forecast,
-        @Schema(description = "balanceAsOf가 오늘(KST)보다 35일 넘게 지났으면 true") boolean staleBalance) {
+        @Schema(description = "balanceAsOf가 오늘(KST)보다 35일 넘게 지났으면 true") boolean staleBalance,
+        @Schema(description = "런웨이 계산 소득 근거. 항상 CONFIRMED(확정 소득만, 예상 소득은 미래 입금으로 넣지 않음)",
+                allowableValues = {"CONFIRMED"}) String incomeBasis,
+        @Schema(description = "비정기 소득(IRREGULAR)의 예상 월 소득(원). 입력하지 않았거나 그 밖의 주기면 null. 확정 소득이 아니다",
+                nullable = true) Long expectedMonthlyIncome,
+        @Schema(description = "expectedMonthlyIncome − longTermMonthlyExpense (참고값, 부호 있음). expectedMonthlyIncome이 null이면 null. "
+                + "상태 판정·일자별 계산에 쓰지 않으며 양수여도 상태를 바꾸지 않는다", nullable = true) Long expectedNetCashflow) {
 
     public RunwayResponseView {
         monthlyBalances = List.copyOf(monthlyBalances);

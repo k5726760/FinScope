@@ -193,9 +193,13 @@ class IncomeTypesSimulationX11IntegrationTest extends HttpApiTest {
 
         JsonNode e = bad(call(l, INCOME_SIM, "{\"requestedMonthlyIncome\":1}"), "payCycle",
                 "must be provided when current payCycle is NONE and requestedMonthlyIncome is greater than 0");
-        assertThat(e.get("message").asString()).isEqualTo("정기 소득 유형을 먼저 등록해 주세요.");
-        // 유형 전환 필드는 X12 범위라 아직 지원하지 않는 입력 항목이다
-        bad(call(l, INCOME_SIM, "{\"requestedMonthlyIncome\":1,\"payCycle\":\"MONTHLY\"}"), "payCycle",
+        // X12 V4: 유형 전환 필드가 생겨 사용자 문구를 의도적으로 바꿨다(reason·필드·유형은 그대로)
+        assertThat(e.get("message").asString()).isEqualTo("변경할 소득 유형을 함께 입력해 주세요.");
+        // X12: payCycle은 유형 전환 입력이 되었다. 바꾸면 새 유형의 지급 일정이 필수다
+        bad(call(l, INCOME_SIM, "{\"requestedMonthlyIncome\":1,\"payCycle\":\"MONTHLY\"}"), "payday",
+                "is required when payCycle changes");
+        // 엄격한 요청 검증은 그대로: 등록되지 않은 필드는 값과 관계없이 거부
+        bad(call(l, INCOME_SIM, "{\"requestedMonthlyIncome\":1,\"payAmount\":1}"), "payAmount",
                 "unknown or not allowed field");
         assertThat(dump()).isEqualTo(before);
     }
@@ -224,7 +228,7 @@ class IncomeTypesSimulationX11IntegrationTest extends HttpApiTest {
         bad(call(l, RUNWAY_SIM, "{\"payCycle\":\"DAILY\",\"workDays\":[]}"), "workDays",
                 "must be 1 to 7 distinct values of MON, TUE, WED, THU, FRI, SAT, SUN");
         bad(call(l, RUNWAY_SIM, "{\"payCycle\":\"DAILY\",\"workDays\":\"MON\"}"), "workDays", "invalid value");
-        bad(call(l, RUNWAY_SIM, "{\"payCycle\":\"IRREGULAR\"}"), "payCycle", "must be MONTHLY or BIWEEKLY");
+        bad(call(l, RUNWAY_SIM, "{\"payCycle\":\"YEARLY\"}"), "payCycle", "must be MONTHLY or BIWEEKLY");   // X12: IRREGULAR는 허용됨
         assertThat(dump()).isEqualTo(before);
     }
 }

@@ -35,13 +35,14 @@ public class RunwayProfileReader {
     public Optional<RunwayProfile> read(long userId) {
         List<RunwayProfile> rows = readTx.execute(s -> jdbc.query("""
                 SELECT version, current_balance, balance_as_of, pay_cycle, pay_amount, payday, pay_anchor_date,
-                       target_savings, work_days
+                       target_savings, work_days, expected_monthly_income
                   FROM financial_profiles WHERE user_id = ?""",
                 (rs, i) -> new RunwayProfile(rs.getLong("version"), rs.getLong("current_balance"),
                         rs.getObject("balance_as_of", java.time.LocalDate.class), PayCycle.fromDatabase(rs.getString("pay_cycle")),
                         rs.getLong("pay_amount"), rs.getObject("payday", Integer.class),
                         rs.getObject("pay_anchor_date", java.time.LocalDate.class), rs.getLong("target_savings"),
-                        WorkDays.fromDatabase(rs.getObject("work_days", Integer.class))), userId));
+                        WorkDays.fromDatabase(rs.getObject("work_days", Integer.class)),
+                        rs.getObject("expected_monthly_income", Long.class)), userId));
         return rows == null || rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 }

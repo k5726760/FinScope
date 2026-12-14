@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import com.soloproject.backend.alert.dto.AlertPayloadView;
 import com.soloproject.backend.alert.dto.AlertView;
 import com.soloproject.backend.global.config.TimeConfig;
+import com.soloproject.backend.profile.domain.BudgetBasis;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -59,7 +60,7 @@ public class AlertViewMapper {
                 }
                 JsonNode p = payloadObject(r);
                 payload = new AlertPayloadView.DailyBudget(requiredLong(r, p, "spent"), requiredLong(r, p, "budget"),
-                        requiredLong(r, p, "over"));
+                        requiredLong(r, p, "over"), budgetBasis(r, p));
                 transactionDeleted = null;
                 transactionState = null;
             }
@@ -83,6 +84,22 @@ public class AlertViewMapper {
             throw new StoredAlertException(r.id(), r.alertType(), "payload");
         }
         return p;
+    }
+
+    /** 예산 산정 근거 (PX X12): 키가 없는 기존 알림은 CONFIRMED, 있으면 알려진 이름만 (그 밖은 저장 데이터 오류) */
+    private static String budgetBasis(AlertRepository.AlertRow r, JsonNode p) {
+        JsonNode v = p.get("budget_basis");
+        if (v == null) {
+            return BudgetBasis.CONFIRMED.name();
+        }
+        if (v.isString()) {
+            for (BudgetBasis b : BudgetBasis.values()) {
+                if (b.name().equals(v.asString())) {
+                    return b.name();
+                }
+            }
+        }
+        throw new StoredAlertException(r.id(), r.alertType(), "budget_basis");
     }
 
     private static long requiredLong(AlertRepository.AlertRow r, JsonNode p, String key) {

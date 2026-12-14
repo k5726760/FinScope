@@ -164,8 +164,8 @@ class ProfileIncomeTypesX11IntegrationTest extends HttpApiTest {
                         "급여 주기가 정기 소득 없음이면 회당 급여 금액을 0으로 입력해 주세요."),
                 new Case(profile("NONE", 0, 25, null, null), "payday", "must be null when payCycle is NONE",
                         "급여 주기가 정기 소득 없음이면 급여일을 비워 주세요."),
-                new Case(profile("IRREGULAR", 0, null, null, null), "payCycle", "must be MONTHLY or BIWEEKLY",
-                        "급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음 중 하나를 선택해 주세요."));
+                new Case(profile("YEARLY", 0, null, null, null), "payCycle", "must be MONTHLY or BIWEEKLY",
+                        "급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요."));
         for (Case c : cases) {
             Res res = put(c.body());
             assertThat(res.status()).as(c.body()).isEqualTo(400);

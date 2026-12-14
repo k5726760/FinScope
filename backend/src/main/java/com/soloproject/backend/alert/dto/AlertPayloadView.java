@@ -26,11 +26,23 @@ public sealed interface AlertPayloadView permits AlertPayloadView.Anomaly, Alert
             implements AlertPayloadView {
     }
 
-    /** {@code DAILY_BUDGET_EXCEEDED}: 저장 키와 같은 이름 */
+    /**
+     * {@code DAILY_BUDGET_EXCEEDED}: 저장 키와 같은 이름, {@code budget_basis} → {@code budgetBasis}(PX X12). 저장 키가 없는 기존
+     * 알림은 {@code CONFIRMED}
+     */
     @Schema(name = "DailyBudgetAlertPayload", description = "일일 예산 초과 알림 payload")
     record DailyBudget(
             @Schema(description = "그날 지출(원)", example = "152000") long spent,
             @Schema(description = "일일 예산(원)", example = "120000") long budget,
-            @Schema(description = "초과액(원)", example = "32000") long over) implements AlertPayloadView {
+            @Schema(description = "초과액(원)", example = "32000") long over,
+            @Schema(description = "예산 산정 근거: CONFIRMED(확정 소득 기준) | EXPECTED_INCOME(비정기 소득의 예상 월 소득 기준, 실제 지급이 "
+                    + "보장된 금액이 아님). 근거가 저장되지 않은 기존 알림은 CONFIRMED",
+                    allowableValues = {"CONFIRMED", "EXPECTED_INCOME"}, example = "CONFIRMED") String budgetBasis)
+            implements AlertPayloadView {
+
+        /** 확정 소득 기준 (X11까지의 형태) */
+        public DailyBudget(long spent, long budget, long over) {
+            this(spent, budget, over, "CONFIRMED");
+        }
     }
 }

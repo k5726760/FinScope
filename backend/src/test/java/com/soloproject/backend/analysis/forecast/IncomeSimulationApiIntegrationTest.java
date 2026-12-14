@@ -50,7 +50,7 @@ class IncomeSimulationApiIntegrationTest extends HttpApiTest {
             "effectiveMonthlyIncome", "simulatedPayAmount", "changeType", "incomeChange", "currentNetCashflow", "newNetCashflow",
             "existingDeficit", "newMonthlyDeficit", "targetSavings", "savingsStatus", "savingsShortfall",
             "monthlySurplusAfterSavings", "requiredExpenseReduction", "extraMonthlyBudget", "extraDailyBudget", "newRunway",
-            "forecast", "staleBalance");
+            "forecast", "staleBalance", "expectedMonthlyIncome");   // X12 V1: expectedMonthlyIncome 추가 (대상 IRREGULAR만 값)
     private static final List<String> RUNWAY = List.of("status", "monthlyIncome", "longTermMonthlyExpense", "netCashflow",
             "startDate", "depletionDate", "depletionMonth", "depletesBeyondHorizon", "shortageDate", "minBalance",
             "recoveryDate", "runwayDays", "runwayMonths", "monthlyBalances");
@@ -198,13 +198,16 @@ class IncomeSimulationApiIntegrationTest extends HttpApiTest {
         assertThat(b.propertyNames()).containsExactlyInAnyOrderElementsOf(FIELDS);
         assertThat(b.get("forecast").propertyNames()).containsExactlyInAnyOrderElementsOf(QUALITY);
         for (String f : FIELDS) {
-            if (!List.of("changeType", "savingsStatus", "requiredExpenseReduction", "newRunway", "forecast", "staleBalance")
-                    .contains(f)) {
+            if (!List.of("changeType", "savingsStatus", "requiredExpenseReduction", "newRunway", "forecast", "staleBalance",
+                    "expectedMonthlyIncome").contains(f)) {
                 assertThat(b.get(f).isIntegralNumber()).as(f).isTrue();                 // 금액은 JSON 정수
             }
         }
         // 품질 객체·staleBalance는 최상위에 한 번만, newRunway는 런웨이 계산 필드와 60개 월별 잔액만
         assertThat(b.get("staleBalance").isBoolean()).isTrue();
+        // X12 V1: 예상 소득 참고값은 정수 또는 null (대상 유형이 IRREGULAR일 때만 값)
+        assertThat(b.get("expectedMonthlyIncome").isNull() || b.get("expectedMonthlyIncome").isIntegralNumber()).isTrue();
+        // X12 V7: newRunway에는 incomeBasis·expectedMonthlyIncome·expectedNetCashflow를 넣지 않는다 (RUNWAY 목록 그대로)
         assertThat(b.get("newRunway").propertyNames()).containsExactlyInAnyOrderElementsOf(RUNWAY);
         assertThat(b.get("newRunway").get("monthlyBalances")).hasSize(60);
         assertThat(b.get("requiredExpenseReduction").propertyNames()).containsExactlyInAnyOrder("toBreakEven", "toMeetSavings");
@@ -359,8 +362,13 @@ class IncomeSimulationApiIntegrationTest extends HttpApiTest {
                 {"{\"requestedMonthlyIncome\":3500000,\"balanceAsOf\":\"2019-10-01\"}", "balanceAsOf"},
                 {"{\"requestedMonthlyIncome\":3500000,\"payCycle\":null}", "payCycle"},
                 {"{\"requestedMonthlyIncome\":3500000,\"payAmount\":1}", "payAmount"},
-                {"{\"requestedMonthlyIncome\":3500000,\"payday\":null}", "payday"},
-                {"{\"requestedMonthlyIncome\":3500000,\"payAnchorDate\":null}", "payAnchorDate"},
+                // X12: payday·payAnchorDate는 유형 전환 입력이 되었다. null의 허용 여부는 저장된 유형에 따라 정해지므로(분석 뒤 병합),
+                // 분석 전에 거부되는 형식 오류로 바꿨다. 요청 필드가 아닌 expectedMonthlyIncome은 null이어도 거부한다
+                {"{\"requestedMonthlyIncome\":3500000,\"payday\":0}", "payday"},
+                {"{\"requestedMonthlyIncome\":3500000,\"payAnchorDate\":\"2019/10/01\"}", "payAnchorDate"},
+                {"{\"requestedMonthlyIncome\":3500000,\"workDays\":\"MON\"}", "workDays"},
+                {"{\"requestedMonthlyIncome\":3500000,\"payCycle\":\"YEARLY\"}", "payCycle"},
+                {"{\"requestedMonthlyIncome\":3500000,\"expectedMonthlyIncome\":null}", "expectedMonthlyIncome"},
                 {"{\"requestedMonthlyIncome\":3500000,\"profileVersion\":0}", "profileVersion"},
                 {"{\"requestedMonthlyIncome\":3500000,\"ledgerVersion\":null}", "ledgerVersion"},
                 {"{\"requestedMonthlyIncome\":3500000,\"analysisVersion\":null}", "analysisVersion"},

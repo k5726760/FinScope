@@ -37,11 +37,14 @@ public class IncomeSimulationController {
     @Operation(summary = "소득 변화 시뮬레이션 (저장 안 함)",
             description = "변경할 월 소득(증가·유지·감소·0원 중단)으로 현금흐름·저축·추가 예산·필요 지출 감소액과 런웨이를 다시 계산한다. "
                     + "현금흐름 판단은 유효 환산 월 소득 E(회당 지급액을 다시 환산한 값) 기준이다. "
-                    + "잔액·기준일·급여 주기·지급일·소비 예측은 현재 값 그대로이고 새 소득은 계산 기간 끝까지 계속 적용된다")
+                    + "잔액·기준일·소비 예측은 현재 값 그대로이고 새 소득은 계산 기간 끝까지 계속 적용된다. "
+                    + "payCycle·payday·payAnchorDate·workDays로 소득 유형 전환을 가정할 수 있다(생략하면 현재 유형·일정, 저장하지 않음). "
+                    + "대상 유형이 IRREGULAR이면 확정 소득 E = 0이고 요청 월 소득은 expectedMonthlyIncome 참고값으로만 돌려준다")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
             content = @Content(schema = @Schema(implementation = IncomeSimulationRequest.class)))
     @ApiResponse(responseCode = "200", description = "소득 시뮬레이션 결과")
-    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 본문 형식·허용되지 않은 필드(null 값 포함)·필수 누락·범위")
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 본문 형식·허용되지 않은 필드(null 값 포함)·필수 누락·범위·소득 유형 조합 "
+            + "(현재 NONE·IRREGULAR에서 payCycle 없이 0보다 큰 월 소득, 대상 NONE에서 0보다 큰 월 소득 포함)")
     @ApiResponse(responseCode = "409", description = "DATA_CHANGED: 계산 중 데이터(프로필 버전·기준일 포함)가 바뀜")
     @ApiResponse(responseCode = "422", description = "PROFILE_REQUIRED / INSUFFICIENT_TRANSACTION_DATA / AMOUNT_OUT_OF_RANGE")
     @ApiResponse(responseCode = "503", description = "ANALYSIS_IN_PROGRESS: 거래 분석이 아직 완료되지 않음(장애 아님, Retry-After 없음)")

@@ -50,6 +50,10 @@ public class FinancialProfile {
     @Column(name = "work_days")
     private Short workDays;
 
+    /** IRREGULAR 예상 월 소득 (V13, PX X12). NULL = 입력 안 함, 0 = 0원 명시. 그 밖의 주기는 NULL */
+    @Column(name = "expected_monthly_income")
+    private Long expectedMonthlyIncome;
+
     @Column(name = "target_savings", nullable = false)
     private long targetSavings;
 
@@ -70,7 +74,8 @@ public class FinancialProfile {
                 && Objects.equals(payday == null ? null : payday.intValue(), v.payday())
                 && Objects.equals(payAnchorDate, v.payAnchorDate()) && targetSavings == v.targetSavings()
                 && Objects.equals(workDays == null ? null : workDays.intValue(),
-                        v.workDays() == null ? null : v.workDays().mask());   // 마스크 비교: 요일 순서만 다른 요청은 같은 값
+                        v.workDays() == null ? null : v.workDays().mask())   // 마스크 비교: 요일 순서만 다른 요청은 같은 값
+                && Objects.equals(expectedMonthlyIncome, v.expectedMonthlyIncome());   // null과 0은 다른 값 (X12)
     }
 
     public void apply(ProfileValues v, Instant now) {
@@ -81,6 +86,7 @@ public class FinancialProfile {
         this.payday = v.payday() == null ? null : v.payday().shortValue();
         this.payAnchorDate = v.payAnchorDate();
         this.workDays = v.workDays() == null ? null : (short) v.workDays().mask();
+        this.expectedMonthlyIncome = v.expectedMonthlyIncome();
         this.targetSavings = v.targetSavings();
         this.updatedAt = now;
     }
@@ -93,6 +99,7 @@ public class FinancialProfile {
     public Integer getPayday() { return payday == null ? null : payday.intValue(); }
     public LocalDate getPayAnchorDate() { return payAnchorDate; }
     public WorkDays getWorkDays() { return WorkDays.fromDatabase(workDays == null ? null : workDays.intValue()); }
+    public Long getExpectedMonthlyIncome() { return expectedMonthlyIncome; }
     public long getTargetSavings() { return targetSavings; }
     public long getVersion() { return version; }
     public Instant getUpdatedAt() { return updatedAt; }

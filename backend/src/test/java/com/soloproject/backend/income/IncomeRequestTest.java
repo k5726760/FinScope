@@ -89,8 +89,10 @@ class IncomeRequestTest {
 
     @Test
     void forbiddenAndUnknownFieldsAreRejectedEvenWithNullValues() {
-        for (String f : new String[] {"newMonthlyIncome", "userId", "currentBalance", "balanceAsOf", "payCycle", "payAmount",
-                "payday", "payAnchorDate", "profileVersion", "ledgerVersion", "analysisVersion", "foo"}) {
+        // X12: payCycle·payday·payAnchorDate·workDays는 유형 전환 입력이 되어 이 목록에서 뺐고, 요청 필드가 아닌
+        // expectedMonthlyIncome(V1)을 더했다
+        for (String f : new String[] {"newMonthlyIncome", "userId", "currentBalance", "balanceAsOf", "payAmount",
+                "expectedMonthlyIncome", "profileVersion", "ledgerVersion", "analysisVersion", "foo"}) {
             ApiException e = rejected("{\"requestedMonthlyIncome\":1,\"" + f + "\":null}");
             assertThat(e.errors()).extracting(FieldErrorDetail::field).as(f).containsExactly(f);
             assertThat(e.getMessage()).isEqualTo("지원하지 않는 입력 항목입니다.");

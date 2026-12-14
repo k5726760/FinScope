@@ -3,6 +3,7 @@ package com.soloproject.backend.analysis.forecast;
 import java.math.BigInteger;
 import java.time.YearMonth;
 
+import com.soloproject.backend.profile.domain.BudgetIncome;
 import com.soloproject.backend.profile.domain.PayCycle;
 import com.soloproject.backend.profile.domain.WorkDays;
 
@@ -13,6 +14,7 @@ import com.soloproject.backend.profile.domain.WorkDays;
  * </pre>
  * 환산 월급은 {@link PayCycle#monthlyIncome(long, WorkDays)}(SPEC §10.9 표)이며 이 클래스는 같은 공식을 다시 만들지 않는다.
  * 월 일수 나눗셈만 이 클래스가 맡는다. {@code NONE}은 환산 월 소득이 0이라 예산이 0이고, 예산 초과 알림이 생기지 않는다(X11).
+ * X12: IRREGULAR는 예상 월 소득이 있으면 그 값을 기준 소득으로 쓴다({@link BudgetIncome}이 정하고 이 클래스는 나눗셈만 한다).
  * 모든 중간 계산은 {@link BigInteger}(넘치지 않음)이고 결과는 0 이상 회당 급여 이하라 {@code long}에 들어간다.
  */
 public final class DailyBudget {
@@ -36,10 +38,22 @@ public final class DailyBudget {
      */
     public static long daily(PayCycle cycle, long payAmount, WorkDays workDays, BigInteger fixedMonthlyTotal,
                              long targetSavings, YearMonth targetMonth) {
-        if (payAmount < 0 || targetSavings < 0 || fixedMonthlyTotal.signum() < 0) {
+        if (payAmount < 0) {
             throw new IllegalArgumentException("amounts must not be negative");
         }
-        BigInteger available = BigInteger.valueOf(cycle.monthlyIncome(payAmount, workDays))
+        return daily(cycle.monthlyIncome(payAmount, workDays), fixedMonthlyTotal, targetSavings, targetMonth);
+    }
+
+    /** 예산 기준 소득({@link BudgetIncome#monthlyIncome()}, PX X12)으로 계산한다. 공식은 위와 같다 */
+    public static long daily(BudgetIncome income, BigInteger fixedMonthlyTotal, long targetSavings, YearMonth targetMonth) {
+        return daily(income.monthlyIncome(), fixedMonthlyTotal, targetSavings, targetMonth);
+    }
+
+    private static long daily(long monthlyIncome, BigInteger fixedMonthlyTotal, long targetSavings, YearMonth targetMonth) {
+        if (monthlyIncome < 0 || targetSavings < 0 || fixedMonthlyTotal.signum() < 0) {
+            throw new IllegalArgumentException("amounts must not be negative");
+        }
+        BigInteger available = BigInteger.valueOf(monthlyIncome)
                 .subtract(fixedMonthlyTotal).subtract(BigInteger.valueOf(targetSavings));
         if (available.signum() <= 0) {
             return 0;

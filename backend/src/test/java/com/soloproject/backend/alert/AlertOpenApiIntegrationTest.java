@@ -71,7 +71,8 @@ class AlertOpenApiIntegrationTest extends HttpApiTest {
         assertThat(props(schemas, "AnomalyAlertPayload").get("anomalyScore").toString())
                 .contains("string", "null");
         assertThat(props(schemas, "DailyBudgetAlertPayload").propertyNames())
-                .containsExactlyInAnyOrder("spent", "budget", "over");
+                .containsExactlyInAnyOrder("spent", "budget", "over", "budgetBasis");   // X12 budgetBasis 추가
+        assertThat(props(schemas, "DailyBudgetAlertPayload").get("budgetBasis").toString()).contains("CONFIRMED", "EXPECTED_INCOME");
         assertThat(docs.get("paths").toString()).doesNotContain("\"name\":\"jwt\"");
     }
 

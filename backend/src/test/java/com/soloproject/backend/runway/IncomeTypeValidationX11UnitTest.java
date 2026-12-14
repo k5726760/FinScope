@@ -68,7 +68,7 @@ class IncomeTypeValidationX11UnitTest {
     @Test
     void approvedDisplayNamesAndChoiceMessage() {
         assertThat(InputErrorMessages.payCycleValues())
-                .isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음 중 하나를 선택해 주세요.");
+                .isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
         assertThat(InputErrorMessages.label("workDays")).isEqualTo("근무 요일");
         // 기존 확정 문구(F6·F14)는 그대로
         assertThat(InputErrorMessages.requiredForCycle("급여일", "MONTHLY")).isEqualTo("급여 주기가 매월 지급이면 급여일을 입력해 주세요.");
