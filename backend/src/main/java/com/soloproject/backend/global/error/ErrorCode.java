@@ -50,7 +50,7 @@ public enum ErrorCode {
     TRANSACTION_NOT_EDITABLE(HttpStatus.CONFLICT, "파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다."),
     IMPORT_IN_PROGRESS(HttpStatus.CONFLICT, "현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요."),
     /** 마지막 관리자의 권한 회수 (PX X7, SPEC §6·§10.5). 역할·token_version·감사 기록 모두 그대로다 */
-    LAST_ADMIN_REQUIRED(HttpStatus.CONFLICT, "마지막 관리자의 권한은 회수할 수 없습니다. 다른 관리자를 먼저 지정해 주세요."),
+    LAST_ADMIN_REQUIRED(HttpStatus.CONFLICT, "관리자는 최소 1명 필요합니다. 다른 사용자에게 관리자 권한을 부여한 후 다시 시도해 주세요."),
     /** 게시 중 고정 공지가 이미 5개 (PX X8, SPEC §6·§10.6 Q5). 공지·version·감사 기록 모두 그대로이고 기존 고정을 자동 해제하지 않는다 */
     NOTICE_PIN_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "고정 공지는 최대 5개까지 게시할 수 있습니다. 다른 공지의 고정을 먼저 해제해 주세요."),
     /** 예측·런웨이 계산 중 데이터(세 버전·프로필 기준일)가 바뀜 (SPEC §1.4 공개 오류 매핑, 2026-12-01 P6-0 결정 ①) */
@@ -61,7 +61,7 @@ public enum ErrorCode {
      * 올림, 최소 1)를 준다(API §1.3). 재설정 요청의 계정 한도는 예외로 {@code 202}를 유지한다(X4).
      */
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
-    INSUFFICIENT_TRANSACTION_DATA(HttpStatus.UNPROCESSABLE_CONTENT, "분석에 필요한 거래 데이터가 부족합니다."),
+    INSUFFICIENT_TRANSACTION_DATA(HttpStatus.UNPROCESSABLE_CONTENT, "분석을 하려면 최소 30일의 거래 데이터가 필요합니다."),
     PROFILE_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "재무 프로필을 먼저 등록하세요."),
     AMOUNT_OUT_OF_RANGE(HttpStatus.UNPROCESSABLE_CONTENT, "계산 결과가 표시할 수 있는 금액 범위를 넘었습니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
@@ -81,6 +81,12 @@ public enum ErrorCode {
     /** PX X9 점검 상태 조회 실패(UNKNOWN, OFF가 아님): 차단 대상 API (SPEC §10.7 Q4). Retry-After 30 */
     SERVICE_STATUS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
             "서비스 상태를 확인할 수 없어 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+
+    /**
+     * 관리자 전용 기능의 권한 부족 문구 (2026-12-15 X13 오류 문구 개선 1-3). 코드는 {@link #FORBIDDEN} 그대로이고, 관리자 API의
+     * 보안 규칙 거부({@code JsonSecurityErrorHandler})와 잠금 뒤 서비스 재확인 거부에만 쓴다. 그 밖의 FORBIDDEN은 기본 문구를 쓴다.
+     */
+    public static final String ADMIN_REQUIRED_MESSAGE = "관리자 권한이 필요한 기능입니다.";
 
     private final HttpStatus status;
     private final String defaultMessage;

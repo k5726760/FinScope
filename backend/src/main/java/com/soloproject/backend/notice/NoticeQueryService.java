@@ -29,6 +29,12 @@ public class NoticeQueryService {
     /** 고정 공지 최대 수 (SPEC §10.6 Q5). 첫 페이지 고정 배열의 최대 길이이기도 하다 */
     static final int PINNED_MAX = 5;
 
+    /**
+     * 공개·관리자 공지 상세 조회에서 대상이 없을 때의 문구 (2026-12-15 X13 오류 문구 개선 1-2). 없음·삭제·미게시·게시 해제·공개 기간 밖을
+     * 구분하지 않는다. 코드는 RESOURCE_NOT_FOUND 그대로이고, 공지 변경 경로(NoticeWriter)와 공통 문구는 바꾸지 않는다.
+     */
+    public static final String NOTICE_NOT_FOUND_MESSAGE = "공지사항을 찾을 수 없습니다.";
+
     private final NoticeRepository notices;
     private final JsonMapper jsonMapper;
     private final Clock clock;
@@ -60,7 +66,7 @@ public class NoticeQueryService {
     @Transactional(readOnly = true)
     public NoticeView publicDetail(long id) {
         return notices.findVisible(id, clock.instant()).map(NoticeQueryService::publicView)
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, NOTICE_NOT_FOUND_MESSAGE));
     }
 
     @Transactional(readOnly = true)
@@ -76,7 +82,7 @@ public class NoticeQueryService {
     @Transactional(readOnly = true)
     public AdminNoticeView adminDetail(long id) {
         return notices.findActive(id).map(NoticeQueryService::adminView)
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, NOTICE_NOT_FOUND_MESSAGE));
     }
 
     static NoticeView publicView(NoticeRow r) {

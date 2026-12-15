@@ -301,8 +301,26 @@ class ForecastApiIntegrationTest extends HttpApiTest {
         profile(l.userId(), "2019-10-15");
         coverage(l.userId(), "2019-09-01", "2019-09-29");                             // 관측 29일
         row(l.userId(), "2019-09-05", "Food", 1_000, "VARIABLE", false);
-        assertError(forecast(l), 422, "INSUFFICIENT_TRANSACTION_DATA");
+        Res insufficient = forecast(l);
+        assertError(insufficient, 422, "INSUFFICIENT_TRANSACTION_DATA");
+        assertThat(insufficient.json().get("message").asString())
+                .isEqualTo("분석을 하려면 최소 30일의 거래 데이터가 필요합니다.");          // X13 오류 문구 1-5 (Core 관측 일수 경로)
         assertThat(FAKE.calls.get()).isZero();                                         // Analytics를 부르지 않는다
+    }
+
+    /** X13 오류 문구 1-5: Analytics 422(관측 30일 미만) 변환 경로도 같은 코드·문구이고, 저장·폴백·재시도가 없다 */
+    @Test
+    void analyticsInsufficientDataIsTheSame422WithTheThirtyDayMessage() {
+        Login l = basicUser("analytics-422@example.com");
+        FAKE.statusOverride = 422;
+        FAKE.errorCode = "INSUFFICIENT_TRANSACTION_DATA";
+        String before = dump();
+        Res res = forecast(l);
+        assertError(res, 422, "INSUFFICIENT_TRANSACTION_DATA");
+        assertThat(res.json().get("message").asString()).isEqualTo("분석을 하려면 최소 30일의 거래 데이터가 필요합니다.");
+        assertThat(res.json().has("errors")).isFalse();
+        assertThat(FAKE.calls.get()).isEqualTo(1);                                     // 4xx는 재시도·폴백 안 함
+        assertThat(dump()).isEqualTo(before);
     }
 
     @Test
@@ -327,6 +345,8 @@ class ForecastApiIntegrationTest extends HttpApiTest {
         String before = dump();
         Res res = forecast(l);
         assertError(res, 503, "ANALYSIS_IN_PROGRESS");
+        assertThat(res.json().get("message").asString())
+                .isEqualTo("거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요.");   // X13: 분석 대기 응답 문구 불변
         assertThat(res.header("Retry-After")).isNull();
         assertThat(FAKE.calls.get()).isZero();                                         // 폴백·HTTP 없음
         assertThat(dump()).isEqualTo(before);

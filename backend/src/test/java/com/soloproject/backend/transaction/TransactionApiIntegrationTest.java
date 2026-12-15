@@ -257,7 +257,7 @@ class TransactionApiIntegrationTest extends HttpApiTest {
                             "Authorization", bearer(otherToken), "If-Match", v)}) {
                 assertThat(res.status()).isEqualTo(404);
                 assertThat(res.json().get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
-                assertThat(res.json().get("message").asString()).isEqualTo("리소스를 찾을 수 없습니다.");   // F4: 공통 문구 유지
+                assertThat(res.json().get("message").asString()).isEqualTo("거래 내역을 찾을 수 없습니다.");   // X13 오류 문구 1-6 (이전 F4: 공통 문구)
             }
             // 존재하지 않는 거래도 같은 응답 (존재 여부를 드러내지 않음)
             assertThat(get(PATH + "/999999", "Authorization", bearer(otherToken)).json().get("code").asString())

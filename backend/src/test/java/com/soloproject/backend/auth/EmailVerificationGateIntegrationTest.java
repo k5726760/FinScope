@@ -388,7 +388,7 @@ class EmailVerificationGateIntegrationTest extends HttpApiTest {
             Res r = get(ADMIN_PATH, "Authorization", bearer(jwt));
             assertThat(r.status()).isEqualTo(403);
             assertThat(r.json().get("code").asString()).isEqualTo("FORBIDDEN");
-            assertThat(r.json().get("message").asString()).isEqualTo("이 기능을 사용할 권한이 없습니다.");
+            assertThat(r.json().get("message").asString()).isEqualTo("관리자 권한이 필요한 기능입니다.");   // X13 오류 문구 1-3 (이전: 공통 FORBIDDEN 문구)
         }
         assertUnauthorized(get(ADMIN_PATH));
     }

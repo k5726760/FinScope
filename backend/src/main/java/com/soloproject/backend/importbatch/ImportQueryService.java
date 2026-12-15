@@ -39,6 +39,12 @@ public class ImportQueryService {
     private record CursorKey(Instant createdAt, long id) {
     }
 
+    /**
+     * 업로드 상세 조회에서 대상이 없을 때의 문구 (2026-12-15 X13 오류 문구 개선 1-7). 없음·다른 사용자의 업로드를 구분하지 않는다.
+     * 코드는 RESOURCE_NOT_FOUND 그대로이고 공통 문구는 바꾸지 않는다.
+     */
+    public static final String IMPORT_NOT_FOUND_MESSAGE = "업로드 내역을 찾을 수 없습니다.";
+
     private final ImportBatchRepository imports;
     private final JsonMapper jsonMapper;
 
@@ -50,7 +56,7 @@ public class ImportQueryService {
     @Transactional(readOnly = true)
     public ImportView get(long userId, long importId) {
         ImportBatchRepository.ImportRow r = imports.findOwned(importId, userId)
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, IMPORT_NOT_FOUND_MESSAGE));
         return new ImportView(r.id(), r.sourceType(), r.originalFilename(), r.status(), rate(r.exchangeRate()),
                 r.totalRows(), r.insertedCount(), r.skippedDuplicateCount(), r.failedCount(), failedRows(r.failedRowsJson()),
                 r.periodStart(), r.periodEnd(), warnings(r.warningsJson()),

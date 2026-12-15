@@ -50,6 +50,11 @@ public class TransactionService {
      * 거래 삭제에서 보낸 If-Match가 현재 버전과 다를 때 (409 CONCURRENT_MODIFICATION, 2026-12-04 P6-7d 개선 F12).
      * 수정·분류 확정은 코드 기본 문구("…수정할 수 없습니다…")를 쓰고, 삭제는 "수정"이 아니므로 이 문구를 쓴다. 코드는 같다.
      */
+    /**
+     * 거래 조회·수정·삭제·분류 확정에서 대상이 없을 때의 문구 (2026-12-15 X13 오류 문구 개선 1-6). 없음·다른 사용자·삭제됨을 구분하지 않는다.
+     * 코드는 RESOURCE_NOT_FOUND 그대로이고 공통 문구는 바꾸지 않는다.
+     */
+    public static final String TRANSACTION_NOT_FOUND_MESSAGE = "거래 내역을 찾을 수 없습니다.";
     public static final String CONCURRENT_DELETE_MESSAGE =
             "최신 데이터와 일치하지 않아 삭제할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요.";
 
@@ -129,7 +134,7 @@ public class TransactionService {
     @Transactional(readOnly = true)
     public TransactionView get(long userId, long id) {
         return transactions.findActive(id, userId).map(TransactionView::from)
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, TRANSACTION_NOT_FOUND_MESSAGE));
     }
 
     // ================================================================== 수정
@@ -139,7 +144,7 @@ public class TransactionService {
         users.lockForLedgerUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
         LedgerTransaction tx = transactions.lockOwned(id, userId)                                            // ③
                 .filter(t -> !t.isDeleted())
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, TRANSACTION_NOT_FOUND_MESSAGE));
         if (!tx.isManual()) {
             throw new ApiException(ErrorCode.TRANSACTION_NOT_EDITABLE);
         }
@@ -179,7 +184,7 @@ public class TransactionService {
     public void delete(long userId, long id, Long ifMatchVersion) {
         users.lockForLedgerUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
         LedgerTransaction tx = transactions.lockOwned(id, userId)                                            // ③
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, TRANSACTION_NOT_FOUND_MESSAGE));
         if (!tx.isManual()) {
             throw new ApiException(ErrorCode.TRANSACTION_NOT_EDITABLE);
         }
@@ -207,7 +212,7 @@ public class TransactionService {
         users.lockForLedgerUpdate(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));           // ①
         LedgerTransaction target = transactions.lockOwned(id, userId)                                        // ③
                 .filter(t -> !t.isDeleted())
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, TRANSACTION_NOT_FOUND_MESSAGE));
         if (!target.isClassifiable()) {
             throw ApiException.invalid("expenseType", "income, card payment and refund rows cannot be classified");
         }

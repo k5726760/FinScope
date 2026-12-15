@@ -30,7 +30,7 @@ class AdminActorGuard {
         jdbc.query("SELECT pg_advisory_xact_lock_shared(?)", rs -> null, AdvisoryLockKeys.ROLE_CHANGE);
         String role = jdbc.queryForList("SELECT role FROM users WHERE id = ?", String.class, actorUserId).stream().findFirst().orElse(null);
         if (!RoleChangeProcedure.ROLE_ADMIN.equals(role)) {
-            throw new ApiException(ErrorCode.FORBIDDEN);
+            throw new ApiException(ErrorCode.FORBIDDEN, ErrorCode.ADMIN_REQUIRED_MESSAGE);
         }
     }
 }

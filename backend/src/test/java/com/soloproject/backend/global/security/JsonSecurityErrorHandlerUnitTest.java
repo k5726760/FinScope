@@ -13,7 +13,10 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
+import java.util.List;
+import org.springframework.security.authorization.AuthorityAuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 
@@ -140,5 +143,37 @@ class JsonSecurityErrorHandlerUnitTest {
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(body(response).get("code").asString()).isEqualTo("UNAUTHORIZED");
         assertThat(body(response).get("traceId").asString()).isEqualTo("trace-x6");
+    }
+    /** X13 오류 문구 1-3: 관리자 API 역할 규칙(hasRole("ADMIN"))의 거부만 관리자 문구. 코드·상태·응답 형식은 그대로 */
+    @Test
+    void x13AdminRoleDenialIs403ForbiddenWithTheAdminMessage() throws Exception {
+        MockHttpServletRequest request = request();
+        request.setAttribute(RequestIdFilter.ATTRIBUTE, "trace-x1");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        handler.handle(request, response, new AuthorizationDeniedException("Access Denied",
+                new AuthorityAuthorizationDecision(false, List.of(new SimpleGrantedAuthority("ROLE_ADMIN")))));
+        assertThat(response.getStatus()).isEqualTo(403);
+        JsonNode body = body(response);
+        assertThat(body.get("code").asString()).isEqualTo("FORBIDDEN");
+        assertThat(body.get("message").asString()).isEqualTo("관리자 권한이 필요한 기능입니다.");
+        assertThat(body.get("traceId").asString()).isEqualTo("trace-x1");
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("code", "message", "timestamp", "traceId");
+    }
+
+    /** X13 오류 문구 1-3: 관리자 권한이 아닌 권한 거부·이메일 미인증 거부는 기존 문구 그대로 */
+    @Test
+    void x13NonAdminAuthorityDenialsKeepTheirMessages() throws Exception {
+        MockHttpServletResponse other = new MockHttpServletResponse();
+        handler.handle(request(), other, new AuthorizationDeniedException("Access Denied",
+                new AuthorityAuthorizationDecision(false, List.of(new SimpleGrantedAuthority("ROLE_USER")))));
+        assertThat(other.getStatus()).isEqualTo(403);
+        assertThat(body(other).get("code").asString()).isEqualTo("FORBIDDEN");
+        assertThat(body(other).get("message").asString()).isEqualTo("이 기능을 사용할 권한이 없습니다.");
+
+        MockHttpServletResponse unverified = new MockHttpServletResponse();
+        handler.handle(request(), unverified, new AuthorizationDeniedException("Access Denied", EmailNotVerifiedDecision.INSTANCE));
+        assertThat(unverified.getStatus()).isEqualTo(403);
+        assertThat(body(unverified).get("code").asString()).isEqualTo("EMAIL_NOT_VERIFIED");
+        assertThat(body(unverified).get("message").asString()).isNotEqualTo("관리자 권한이 필요한 기능입니다.");
     }
 }

@@ -301,6 +301,45 @@ tasks.register('smtpVerification', Test) {
 	outputs.upToDateWhen { false }
 }
 
+// ===== X13-B 수동 Swagger 검증 전용 로컬 SMTP 수신기 — GreenMail (2026-12-14 사용자 승인) =====
+// 사용(수동 검증 때만): .\gradlew.bat manualSmtpReceiver --offline --console=plain -PmanualSmtpApproval=x13b-manual-smtp
+// - 테스트 소스의 ManualSmtpReceiver(@Test 없음)를 실행한다. 127.0.0.1:1025(local 프로필 spring.mail 주소) SMTP만, 포트가 쓰이면 실패,
+//   전달(relay) 없음, 받은 메일은 메모리에만(본문은 사용자가 콘솔 명령 show·latest로 요청할 때만 출력). quit 또는 Ctrl+C로 종료.
+// - DB·Spring 컨텍스트 없음: unitTest와 같이 DB 관련 환경 변수를 지우고 soloproject.test.db=forbidden을 둔다.
+// - GreenMail은 기존과 같이 smtpVerificationRuntime(테스트 전용)으로만 더한다. 운영 compile·runtime·bootJar·bootRun·bootRunManual에는 없다.
+// - 어떤 작업도 이 작업에 의존하지 않는다(build·check·test·unitTest·integrationTest·smtpVerification·verify와 무관).
+//   이 클래스는 일반 Test 작업에서 제외한다(테스트가 아니므로 실행 대상도 아니다).
+// - 승인값은 이번 명령줄 -P로만 받는다(gradle.properties 등 상시 저장 값 거부). 없거나 다르면 JVM을 띄우기 전에 실패한다.
+def manualSmtpReceiverClassPattern = '**/ManualSmtpReceiver*.class'
+tasks.named('test') { exclude manualSmtpReceiverClassPattern }
+tasks.named('unitTest') { exclude manualSmtpReceiverClassPattern }
+tasks.named('integrationTest') { exclude manualSmtpReceiverClassPattern }
+tasks.named('smtpVerification') { exclude manualSmtpReceiverClassPattern }
+
+tasks.register('manualSmtpReceiver', JavaExec) {
+	description = 'Manual verification only: local GreenMail SMTP receiver on 127.0.0.1:1025 (in-memory, no relay). Requires -PmanualSmtpApproval.'
+	group = 'verification'
+	classpath = sourceSets.test.runtimeClasspath + configurations.smtpVerificationRuntime
+	mainClass = 'com.soloproject.backend.support.ManualSmtpReceiver'
+	standardInput = System.in
+	def cliProperties = gradle.startParameter.projectProperties
+	def approval = cliProperties['manualSmtpApproval'] ?: ''
+	def fromPersistentSource = project.hasProperty('manualSmtpApproval') && !cliProperties.containsKey('manualSmtpApproval')
+	systemProperty 'soloproject.manual-smtp.approval', approval
+	systemProperty 'soloproject.test.db', 'forbidden'
+	systemProperty 'user.timezone', 'Asia/Seoul'
+	jvmArgs '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+	dbEnvironmentKeys.each { k -> environment.remove(k) }
+	doFirst {
+		if (fromPersistentSource) {
+			throw new GradleException('manualSmtpApproval must be passed on this command line with -P (persistent sources are refused)')
+		}
+		if (approval != 'x13b-manual-smtp') {
+			throw new GradleException('manualSmtpReceiver requires explicit approval: -PmanualSmtpApproval=x13b-manual-smtp')
+		}
+	}
+}
+
 // ===== 테스트 실행 증거 자동 보관 (2026-12-08, AGENTS §9.4) =====
 // 각 Test 작업이 실제로 실행되면(성공·실패 모두) 결과 XML·HTML 리포트를 저장소 루트 test-evidence/(git 제외)의
 // 새 폴더 <시각>-<작업명>-<실행 식별자>/에 복사한다. 이미 있는 폴더·파일에는 쓰지 않는다(덮어쓰기 금지).

@@ -111,6 +111,16 @@
   | 급여 주기 조합 | 400 `INVALID_REQUEST` | `errors[].message` 예: 급여 주기가 매월 지급이면 급여일을 입력해 주세요. / 급여를 2주마다 받는 경우 급여일을 비워 주세요. (2026-12-08 F14 문구 변경, 요청값·enum은 `MONTHLY`·`BIWEEKLY` 그대로) |
   | 금액·날짜 형식 | 400 `INVALID_REQUEST` | `errors[].message` 끝의 예시를 괄호로: "… 숫자만 입력해 주세요. (예: 3200000)", "… YYYY-MM-DD 형식의 날짜로 입력해 주세요. (예: 2026-12-03)" |
   | 소득 시뮬레이션 금액 필드 표시명 | 400 `INVALID_REQUEST` | "변경 후 월 소득" → "변경할 월 소득" |
+- **오류 문구 개선 7건 (2026-12-15 X13, 사용자 승인)**: 상태·`code`·`field`·`reason`·응답 형식·판정 순서(401 → 503 → 403 → 404)는 그대로이고 `message`만 바뀌었다. 공통 문구(`RESOURCE_NOT_FOUND` "리소스를 찾을 수 없습니다.", `FORBIDDEN` "이 기능을 사용할 권한이 없습니다.", `INVALID_REQUEST` "입력값이 올바르지 않습니다.", 경로 없음 404)는 바꾸지 않았다.
+  | 상황 | `code` | 새 `message` (이전) |
+  |---|---|---|
+  | 마지막 관리자 회수(`PUT /api/v1/admin/users/{userId}/role`) | 409 `LAST_ADMIN_REQUIRED` | 관리자는 최소 1명 필요합니다. 다른 사용자에게 관리자 권한을 부여한 후 다시 시도해 주세요. (마지막 관리자의 권한은 회수할 수 없습니다. 다른 관리자를 먼저 지정해 주세요.) |
+  | 공개·관리자 공지 상세 조회(`GET /api/v1/notices/{id}`·`GET /api/v1/admin/notices/{id}`): 없음·초안·게시 해제·삭제·공개 기간 밖 | 404 `RESOURCE_NOT_FOUND` | 공지사항을 찾을 수 없습니다. (공통 문구). 공지 변경 API의 404는 공통 문구 그대로 |
+  | 관리자 API(`/api/v1/admin/**`)를 관리자가 아닌 사용자가 호출(보안 규칙), 잠금 후 재확인에서 권한이 회수됨(역할 변경·공지·점검 안내·점검 모드) | 403 `FORBIDDEN` | 관리자 권한이 필요한 기능입니다. (공통 문구). 그 밖의 403·`EMAIL_NOT_VERIFIED`·401은 그대로 |
+  | 프로필·런웨이 가정의 `payCycle` `IRREGULAR` + `payday` | 400 `INVALID_REQUEST` | `errors[].message` 비정기 소득이면 지급일을 입력하지 말아 주세요. (급여 주기가 비정기 소득이면 급여일을 비워 주세요.) field `payday`·reason `must be null when payCycle is IRREGULAR` 그대로. 다른 주기·필드 문구는 그대로 |
+  | 예측·런웨이·시뮬레이션 관측 일수 30일 미만 | 422 `INSUFFICIENT_TRANSACTION_DATA` | 분석을 하려면 최소 30일의 거래 데이터가 필요합니다. (분석에 필요한 거래 데이터가 부족합니다.) |
+  | 거래 조회·수정·삭제·분류 확정(`/api/v1/me/transactions/{id}`·`/expense-type`): 없음·다른 사용자·삭제됨 | 404 `RESOURCE_NOT_FOUND` | 거래 내역을 찾을 수 없습니다. (공통 문구). 삭제된 거래의 재삭제는 `204` 그대로 |
+  | 업로드 상세 조회(`GET /api/v1/me/imports/{importId}`): 없음·다른 사용자 | 404 `RESOURCE_NOT_FOUND` | 업로드 내역을 찾을 수 없습니다. (공통 문구) |
 ### 1.6 커서 페이지네이션
 목록 API는 모두 같은 방식이다.
 

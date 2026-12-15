@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorityAuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -39,6 +40,9 @@ public class JsonSecurityErrorHandler implements AuthenticationEntryPoint, Acces
 
     private static final Logger log = LoggerFactory.getLogger(JsonSecurityErrorHandler.class);
 
+    /** {@code SecurityConfig}의 {@code hasRole("ADMIN")}이 요구하는 권한 이름 */
+    static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
+
     private final ErrorResponseFactory factory;
     private final JsonMapper jsonMapper;
 
@@ -68,7 +72,23 @@ public class JsonSecurityErrorHandler implements AuthenticationEntryPoint, Acces
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException e)
             throws IOException {
         ErrorCode code = emailNotVerified(e) ? ErrorCode.EMAIL_NOT_VERIFIED : ErrorCode.FORBIDDEN;
+        if (code == ErrorCode.FORBIDDEN && adminRoleRequired(e)) {
+            // 2026-12-15 X13 오류 문구 개선 1-3: 관리자 API 역할 규칙 거부만 관리자 문구. 코드·상태·형식은 그대로
+            write(response, factory.create(code, ErrorCode.ADMIN_REQUIRED_MESSAGE, request, null), code);
+            return;
+        }
         write(response, factory.create(code, request), code);
+    }
+
+    /**
+     * 관리자 API 역할 규칙({@code hasRole("ADMIN")})의 거부만 구분한다. 결과 타입과 요구 권한으로만 판단하고 요청 경로·예외 메시지는 보지 않는다.
+     * 그 밖의 거부(일반 FORBIDDEN·이메일 인증)는 기존 문구를 쓴다.
+     */
+    static boolean adminRoleRequired(AccessDeniedException e) {
+        return e instanceof AuthorizationDeniedException denied
+                && denied.getAuthorizationResult() instanceof AuthorityAuthorizationDecision decision
+                && !decision.isGranted()
+                && decision.getAuthorities().stream().anyMatch(a -> ADMIN_AUTHORITY.equals(a.getAuthority()));
     }
 
     /** 이메일 인증 전용 거부만 구분한다. 결과 타입으로만 판단하고 요청 경로·예외 메시지는 보지 않는다 */

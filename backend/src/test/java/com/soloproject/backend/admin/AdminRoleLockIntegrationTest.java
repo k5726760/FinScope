@@ -140,6 +140,7 @@ class AdminRoleLockIntegrationTest extends AdminApiTestSupport {
         Res r = request.get(30, TimeUnit.SECONDS);
         assertThat(r.status()).isEqualTo(403);
         assertThat(r.json().get("code").asString()).isEqualTo("FORBIDDEN");
+        assertThat(r.json().get("message").asString()).isEqualTo("관리자 권한이 필요한 기능입니다.");   // X13 오류 문구 1-3: 잠금 뒤 서비스 재확인
         assertThat(state(target.id())).isEqualTo(before);
         assertThat(auditCount()).isZero();
     }

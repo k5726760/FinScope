@@ -72,7 +72,7 @@ class IncomeTypeValidationX12UnitTest {
     @Test
     void profileIrregularRejectsScheduleFieldsThenPayAmount() {
         assertThat(profileErrors("IRREGULAR", 5, 25, ANCHOR, List.of("MON"), 100L, TODAY.plusDays(1))).containsExactly(
-                mustBeNull("payday", "IRREGULAR", "급여 주기가 비정기 소득이면 급여일을 비워 주세요."),
+                mustBeNull("payday", "IRREGULAR", "비정기 소득이면 지급일을 입력하지 말아 주세요."),
                 mustBeNull("payAnchorDate", "IRREGULAR", "급여 주기가 비정기 소득이면 기준 지급일을 비워 주세요."),
                 mustBeNull("workDays", "IRREGULAR", "급여 주기가 비정기 소득이면 근무 요일을 비워 주세요."),
                 IRREGULAR_PAY, FUTURE);
@@ -147,7 +147,7 @@ class IncomeTypeValidationX12UnitTest {
         assertThat(mergeErrors(IRR, "{\"payCycle\":\"NONE\",\"expectedMonthlyIncome\":1,\"payAmount\":1}")).containsExactly(
                 mustBeNull("expectedMonthlyIncome", "NONE", "급여 주기가 정기 소득 없음이면 예상 월 소득을 비워 주세요."), NONE_PAY);
         assertThat(mergeErrors(MONTHLY, "{\"payCycle\":\"IRREGULAR\",\"payday\":25,\"payAmount\":5}")).containsExactly(
-                mustBeNull("payday", "IRREGULAR", "급여 주기가 비정기 소득이면 급여일을 비워 주세요."), IRREGULAR_PAY);
+                mustBeNull("payday", "IRREGULAR", "비정기 소득이면 지급일을 입력하지 말아 주세요."), IRREGULAR_PAY);
         assertThat(mergeErrors(IRR, "{\"payAmount\":1}")).containsExactly(IRREGULAR_PAY);
         assertThat(mergeErrors(IRR, "{\"payCycle\":\"WEEKLY\",\"expectedMonthlyIncome\":5}")).containsExactly(
                 FieldErrorDetail.of("payAnchorDate", "is required when payCycle changes", InputErrorKind.REQUIRED,

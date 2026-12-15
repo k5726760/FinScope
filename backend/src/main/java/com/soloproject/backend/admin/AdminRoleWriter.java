@@ -42,7 +42,7 @@ public class AdminRoleWriter {
         // 인증 필터가 요청 시작 때 읽은 역할은 잠금 대기 중 회수됐을 수 있다: 잠금 뒤 다시 읽는다
         String actorRole = procedure.currentRole(actorUserId).orElse(null);
         if (!RoleChangeProcedure.ROLE_ADMIN.equals(actorRole)) {
-            throw new ApiException(ErrorCode.FORBIDDEN);
+            throw new ApiException(ErrorCode.FORBIDDEN, ErrorCode.ADMIN_REQUIRED_MESSAGE);
         }
         if (target.role().equals(newRole)) {
             return new RoleChangeResponse(targetUserId, newRole, false);

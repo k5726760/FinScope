@@ -73,6 +73,12 @@ public final class InputErrorMessages {
 
     private static final String FALLBACK_LABEL = "입력값";
 
+    /**
+     * IRREGULAR(비정기 소득)에 payday를 넣었을 때의 상세 문구 (2026-12-15 X13 오류 문구 개선 1-4). field·reason·코드는 그대로이고,
+     * {@link #mustBeEmptyForCycle}의 다른 주기·필드 문구와 공통 INVALID_REQUEST 문구는 바꾸지 않는다.
+     */
+    public static final String IRREGULAR_PAYDAY_MUST_BE_EMPTY = "비정기 소득이면 지급일을 입력하지 말아 주세요.";
+
     private InputErrorMessages() {
     }
 
@@ -282,6 +288,9 @@ public final class InputErrorMessages {
      * BIWEEKLY(호출하는 곳은 payday뿐)는 "급여를 2주마다 받는 경우"로 안내한다(2026-12-08 F14, 문구만 변경).
      */
     public static String mustBeEmptyForCycle(String label, String cycle) {
+        if ("IRREGULAR".equals(cycle) && label("payday").equals(label)) {
+            return IRREGULAR_PAYDAY_MUST_BE_EMPTY;   // 2026-12-15 X13 오류 문구 개선 1-4: IRREGULAR의 payday만
+        }
         if ("BIWEEKLY".equals(cycle)) {
             return "급여를 2주마다 받는 경우 " + object(label) + " 비워 주세요.";
         }
