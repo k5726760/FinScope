@@ -4,7 +4,9 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSourceResolvable;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -44,9 +46,20 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private final ErrorResponseFactory factory;
+    private final WithdrawnUserForeignKeyResolver withdrawnUserFk;
 
+    /**
+     * 기존 단위 테스트용(Spring 컨텍스트 없이 만든 처리기). 23503 → 401 판단기가 없으므로 무결성 오류는 PY Y3 전과 같은 공통 500이다
+     * (fail-closed). 운영 빈은 아래 {@code @Autowired} 생성자를 쓴다.
+     */
     public GlobalExceptionHandler(ErrorResponseFactory factory) {
+        this(factory, null);
+    }
+
+    @Autowired
+    public GlobalExceptionHandler(ErrorResponseFactory factory, WithdrawnUserForeignKeyResolver withdrawnUserFk) {
         this.factory = factory;
+        this.withdrawnUserFk = withdrawnUserFk;
     }
 
     /** 업무 오류. Retry-After 값이 있으면(503 RESOURCE_BUSY, PX X1) 헤더로도 준다(API §1.3) */
@@ -176,6 +189,25 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorResponse> handleNotFound(NoResourceFoundException e, HttpServletRequest request) {
         return respond(HttpStatus.NOT_FOUND, factory.create(ErrorCode.RESOURCE_NOT_FOUND, request));
+    }
+
+    /**
+     * 무결성 오류 (PY Y3, SPEC §11.4, 설계 §7.3). 탈퇴와 겹친 진행 중 HTTP 요청의 users FK 위반(23503)이고 인증 주체 행이 이미 없을 때만
+     * 401이다({@link WithdrawnUserForeignKeyResolver}의 조건 4개). 그 밖의 무결성 오류는 이 처리기 전과 같은 공통 500이다. 재확인 조회가
+     * 실패하면 그 예외로 500이다(인증 우회 없음). 이 처리기는 트랜잭션 경계 밖에서 실행되므로 실패한 트랜잭션은 이미 롤백됐다.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException e, HttpServletRequest request) {
+        boolean withdrawn;
+        try {
+            withdrawn = withdrawnUserFk != null && withdrawnUserFk.isWithdrawnUserViolation(e);
+        } catch (RuntimeException lookupFailure) {
+            return handleUnexpected(lookupFailure, request);
+        }
+        if (withdrawn) {
+            return respond(HttpStatus.UNAUTHORIZED, factory.create(ErrorCode.UNAUTHORIZED, request));
+        }
+        return handleUnexpected(e, request);
     }
 
     /** 예상하지 못한 예외 → 500. 내부 정보는 로그에만 남기고 응답에는 traceId만 준다. */

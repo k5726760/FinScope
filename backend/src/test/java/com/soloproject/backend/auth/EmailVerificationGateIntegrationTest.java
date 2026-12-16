@@ -336,6 +336,21 @@ class EmailVerificationGateIntegrationTest extends HttpApiTest {
         assertThat(ok.status()).isEqualTo(200);
     }
 
+    /**
+     * PY Y3 (설계 §4·§5.7, 의도된 계약 변경의 별도 단언): 금융 17개 목록은 그대로 두고, 회원 탈퇴 {@code POST /api/v1/me/withdrawal}은
+     * 이메일 인증 예외라 미인증 사용자도 탈퇴할 수 있다(204, 사용자 행 삭제, 감사 1건). 인증 상태를 바꾸는 경로가 아니다.
+     */
+    @Test
+    void anUnverifiedUserCanWithdrawBecauseWithdrawalIsExemptFromEmailVerification() {
+        Account a = unverified("y3-gate-unverified@example.com");
+        assertEmailNotVerified(call("GET", "/api/v1/me/transactions", a.jwt(), "y3-gate-before"), "y3-gate-before");
+        Res r = postJson("/api/v1/me/withdrawal", json("currentPassword", PASSWORD), "Authorization", bearer(a.jwt()));
+        assertThat(r.status()).as(r.body()).isEqualTo(204);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM users WHERE id = ?", Long.class, a.id())).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM admin_audit_logs WHERE action = 'ACCOUNT_WITHDRAWAL' AND target_id = ?",
+                Long.class, a.id())).isOne();
+    }
+
     // ------------------------------------------------------------------ 8·10·11
 
     @Test

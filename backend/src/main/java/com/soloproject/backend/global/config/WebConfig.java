@@ -16,6 +16,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.handler.MappedInterceptor;
 
+import com.soloproject.backend.account.withdrawal.WithdrawalRequest;
 import com.soloproject.backend.admin.dto.RoleChangeRequest;
 import com.soloproject.backend.auth.dto.LoginRequest;
 import com.soloproject.backend.auth.dto.PasswordChangeRequest;
@@ -57,11 +58,13 @@ public class WebConfig implements WebMvcConfigurer {
      * PX X8(2026-12-11 D7): X7 역할 변경 요청(등록 누락 보완)과 공지 생성·수정 요청을 추가했다. 운영 Controller의 모든 {@code @RequestBody}
      * 타입이 여기 있거나 JsonNode 예외인지 {@code StrictRequestBodyCompletenessUnitTest}가 확인한다.
      * PX X9: 점검 안내 등록·수정 요청과 점검 모드 변경 요청을 추가했다.
+     * PY Y3: 회원 탈퇴 요청을 추가했다.
      */
     static final List<Class<?>> STRICT_BODY_TYPES = List.of(SignupRequest.class, LoginRequest.class, ProfileRequest.class,
             CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class,
             PasswordResetRequest.class, PasswordResetConfirmRequest.class, EmailVerificationConfirmRequest.class,
-            RoleChangeRequest.class, NoticeRequest.class, MaintenanceWindowRequest.class, ServiceModeRequest.class);
+            RoleChangeRequest.class, NoticeRequest.class, MaintenanceWindowRequest.class, ServiceModeRequest.class,
+            WithdrawalRequest.class);
 
     /** JSON 변환기의 기본 지원 형식과 같게 둔다. 등록한 타입은 여기 없는 형식이면 이 변환기로 읽지 않는다 */
     static final List<MediaType> STRICT_MEDIA_TYPES = List.of(MediaType.APPLICATION_JSON, new MediaType("application", "*+json"));

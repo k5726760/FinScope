@@ -63,6 +63,20 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query(nativeQuery = true, value = "SELECT password_hash FROM users WHERE id = :id")
     Optional<String> findPasswordHash(@Param("id") long id);
 
+    /** PY Y3 회원 탈퇴의 트랜잭션 밖 확인값 (설계 §7.1 3단계) */
+    interface WithdrawalState {
+        String getPasswordHash();
+
+        long getTokenVersion();
+    }
+
+    /**
+     * PY Y3 회원 탈퇴: 잠그지 않는 SELECT 1회로 해시와 {@code token_version}을 함께 읽는다(트랜잭션 밖에서 JWT {@code ver} 확인과 BCrypt 비교에
+     * 쓴다). 사용자가 없으면 빈 값(401). 잠금 뒤 같은 값인지 쓰기 트랜잭션이 다시 확인한다.
+     */
+    @Query(nativeQuery = true, value = "SELECT password_hash AS passwordHash, token_version AS tokenVersion FROM users WHERE id = :id")
+    Optional<WithdrawalState> findWithdrawalState(@Param("id") long id);
+
     /**
      * users 잠금 뒤, 해시가 트랜잭션 밖에서 읽은 값과 아직 같을 때만 새 해시와 {@code token_version + 1}을 <b>한 문장</b>으로 쓴다
      * (SPEC §10.1 "password_hash를 바꾸는 UPDATE는 같은 문장에서 token_version을 올린다"). 버전은 읽은 값이 아니라 현재 컬럼 값에 +1이므로

@@ -924,7 +924,7 @@
 - DB가 허용하는 소득 유형과 코드가 처리하는 유형은 항상 같아야 한다. V12는 X11 코드와, V13은 X12 코드와 **같은 빌드·같은 커밋**으로 나가며, 마이그레이션이 적용된 DB에서는 그 빌드 이상만 기동한다. V12/V13을 나눈 이유가 이것이다(D16).
 - 기존 API 필드는 지우거나 이름을 바꾸지 않는다. 새 응답 필드는 추가형이고 값이 없으면 `null`이다.
 - 동작이 바뀌는 점(문서화 대상): `ver` 없는 기존 JWT 401(X1), 삭제된 사용자 토큰은 모든 API 401(X1), 미인증 사용자 금융 API 403(X6), 역할 변경 후 기존 토큰 401(X7), 점검 모드 중 차단 API 503(X9).
-## 11. PY 계정 프로필·회원 탈퇴 확장 (2026-12-16 Y0 최종 명세, **Y1 DONE, Y2 DONE, Y3·Y4 미구현**)
+## 11. PY 계정 프로필·회원 탈퇴 확장 (2026-12-16 Y0 최종 명세, **Y1 DONE, Y2 DONE, Y3 DONE(2026-12-16 로컬 커밋 `feat: PY Y3 회원 탈퇴 및 탈퇴 경쟁 검증 (DONE)`, 해시는 `git log`), Y4 미구현**)
 > **상태:** 2026-12-16 사용자 1·2·3차 승인 정책을 반영한 Y0 최종 명세다. Y0는 이 명세를 담은 로컬 커밋 `docs: PY Y0 계정 프로필·회원 탈퇴 명세 확정 (DONE)`으로 DONE이다(해시는 `git log`). 구현·마이그레이션은 하지 않았고 Y1~Y3 구현 전까지 §1~§10 계약과 현재 코드가 유효하다. 상세 설계·결정 28개 분류·경쟁 시나리오 25개·테스트 수치는 `docs/design/PY_ACCOUNT_PROFILE_WITHDRAWAL_DESIGN.md`(v3)가 근거다. API는 API §10, DB는 SCHEMA §13, 잠금·테스트는 AGENTS §2·§5·§9.7이 기준이다. 표기: **[별도 승인]** 실행·운영 승인 필요. 표기가 없으면 확정이다(2026-12-16 3차 결정으로 미확정 항목 없음).
 ### 11.1 단계와 유지 정책
 - 순서: Y0 → Y1 닉네임 → Y2 프로필 사진 → Y3 회원 탈퇴 → Y4 통합 회귀·수동 검증 → P7-B → P7. PX(X0~X14) DONE과 커밋은 그대로다. P7-D 기존 목업 수정은 프론트 설계 단계로 넘긴다.
@@ -950,9 +950,10 @@
 ### 11.4 회원 탈퇴 (Y3)
 - `POST /api/v1/me/withdrawal` `{"currentPassword":"..."}` → `204`. 기존 JWT 재사용·재전송은 `401`. DB 물리 삭제, 유예기간 없음, 미인증 허용, 점검 중 차단, 같은 이메일 즉시 재가입, 금융 데이터·사진·업로드 원본 삭제, 마지막 관리자 `409 LAST_ADMIN_REQUIRED`(다른 관리자가 있으면 허용), 공지·점검 안내 보존(작성자 SET NULL), 기존 감사 보존(행위자 SET NULL). 탈퇴 안내 메일은 보내지 않는다.
 - 데이터: 사용자 데이터는 기존 `ON DELETE CASCADE`(SCHEMA §13.3). 최종 대상은 Y3 구현 전 TEST DB `pg_constraint`로 다시 확인한다.
-- 처리 순서: 트랜잭션 밖에서 해시·`token_version`을 읽고 JWT `ver` 확인 → 실패 예약(§11.6) → BCrypt(불일치 `400 CURRENT_PASSWORD_MISMATCH`) → 트랜잭션(`DeadlockRetry`): `lock_timeout 5s` → `ROLE_CHANGE` 배타 → ⓪ 사용자의 `import_batches`·`outbox_events`·`idempotency_keys` 행 `FOR UPDATE` → ① `users` `FOR NO KEY UPDATE` → `token_version`(401)·해시(409)·마지막 관리자(409) 재확인 → 파일 목록 수집 → `ACCOUNT_WITHDRAWAL` 감사 INSERT → `DELETE FROM users` → 커밋 후 파일 삭제(실패해도 `204`).
+- 처리 순서: 실패 예약(§11.6, 초과면 `429`·`Retry-After`, 조회·BCrypt 안 함) → 트랜잭션 밖에서 해시·`token_version`을 한 SELECT로 읽고(행 없음 `401`) JWT `ver` 확인(다르면 `401`; 두 `401`은 예약을 되돌리지 않는다) → BCrypt(불일치 `400 CURRENT_PASSWORD_MISMATCH`·예약 유지, 일치면 같은 창일 때 되돌림) → 트랜잭션(`DeadlockRetry`): `lock_timeout 5s` → `ROLE_CHANGE` 배타 → ⓪ 사용자의 `import_batches`·`outbox_events`·`idempotency_keys` 행 `FOR UPDATE` → ① `users` `FOR NO KEY UPDATE` → `token_version`(401)·해시(409)·마지막 관리자(409) 재확인 → 파일 목록 수집 → `ACCOUNT_WITHDRAWAL` 감사 INSERT → `DELETE FROM users` → 커밋 후 파일 삭제(실패해도 `204`).
 - 감사: 모든 탈퇴에 `ACCOUNT_WITHDRAWAL` 1건(`actor_user_id = NULL`, `target_type = USER`, `target_id` = 삭제된 id, detail은 `source`·`role`·`userCreatedAt`·서버 생성 `requestId`만). 이메일·닉네임·비밀번호·토큰·사진 키·금융 원문 금지. 삭제와 같은 트랜잭션이라 실패한 탈퇴는 감사가 남지 않는다. V16에서 action CHECK에 추가. 보존: 기존 감사 보존 방식(삭제 경로·보존 기간 규정 없음)을 유지하고 PY에서 삭제 배치·보존 기간 정책을 추가하지 않는다. 이는 운영 환경의 영구 보존 정책 확정이 아니며, 개인정보 보호·회원 탈퇴·감사·백업 보존 정책은 P8에서 함께 검토한다.
 - 경쟁: CSV 적재 중 `503 RESOURCE_BUSY`, Relay·CSV 워커 늦은 저장은 ⓪ 선점 확인에서 롤백, 탈퇴 뒤 데이터 재생성은 FK가 막는다. 탈퇴 뒤 진행 중 요청의 SQLSTATE `23503`은 ① HTTP 인증 요청 ② 위반 FK가 `users(id)` 참조 허용 목록 ③ 실패 트랜잭션 종료 뒤 새 조회로 인증 주체 행 없음 — 모두일 때만 `401`, 그 밖은 `500`. 자동 재시도는 `DeadlockRetry`(40P01 1회)뿐이다. 경쟁 시나리오 25개는 Y3 통합 테스트로 확인한다.
+- (2026-12-16 Y3 문서 정정, 사용자 승인) 위 처리 순서는 설계 §5.6·§7.1·기존 비밀번호 변경(`PasswordChangeService`)과 Y3 구현에 맞춰 "실패 예약 → 사용자 조회 → BCrypt"로 고쳤다. 이전 문구("조회 → 예약 → BCrypt")는 순서 서술 불일치였고 정책(공유 카운터·BCrypt 전 예약·일치 시 되돌림·`Retry-After`·오류 판정 순서)은 바뀌지 않는다. 오래된 `ver`는 요청마다 인증 필터(SPEC §10.1)가 먼저 `401`로 거부하므로 서비스 안의 `ver` 확인은 인증 뒤 경쟁 구간에만 해당한다.
 - [별도 승인] 백업 보존 기간, 복원 후 탈퇴 재적용 명령. 로그나 DB 안 감사 기록만으로는 재등장 방지를 보장하지 못하므로 복원 전 현재 DB에서 탈퇴 목록(id·`userCreatedAt`·탈퇴 시각, 체크섬)을 꺼내 두고, 복원 후 서비스 재개 전 id와 가입 시각이 모두 같은 사용자만 다시 삭제하는 절차를 검토했다(설계 §8.5).
 ### 11.5 이메일 인증·점검 접근
 | 엔드포인트 | 이메일 인증 | 점검 중 |

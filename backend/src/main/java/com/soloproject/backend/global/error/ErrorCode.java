@@ -88,6 +88,13 @@ public enum ErrorCode {
      */
     public static final String ADMIN_REQUIRED_MESSAGE = "관리자 권한이 필요한 기능입니다.";
 
+    /**
+     * 마지막 관리자의 회원 탈퇴 거부 문구 (PY Y0 승인 명세, SPEC §11.4·API §10.4·설계 §5.7). 코드는 {@link #LAST_ADMIN_REQUIRED} 그대로이고
+     * 회원 탈퇴에만 쓴다. 역할 회수의 기본 문구는 바꾸지 않는다.
+     */
+    public static final String LAST_ADMIN_WITHDRAWAL_MESSAGE =
+            "관리자는 최소 1명 필요합니다. 다른 사용자에게 관리자 권한을 부여한 후 탈퇴해 주세요.";
+
     private final HttpStatus status;
     private final String defaultMessage;
 

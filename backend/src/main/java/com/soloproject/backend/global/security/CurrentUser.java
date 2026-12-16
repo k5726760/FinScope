@@ -14,6 +14,11 @@ public final class CurrentUser {
     private CurrentUser() {
     }
 
+    /** JWT의 {@code ver} 클레임(SPEC §10.1). 없거나 형식이 틀리면 -1 (PY Y3 회원 탈퇴의 트랜잭션 밖·안 재확인용) */
+    public static long tokenVersion(Jwt jwt) {
+        return jwt == null ? -1 : JwtConfig.tokenVersion(jwt);
+    }
+
     public static long id(Jwt jwt) {
         if (jwt == null || jwt.getSubject() == null) {
             throw new ApiException(ErrorCode.UNAUTHORIZED);

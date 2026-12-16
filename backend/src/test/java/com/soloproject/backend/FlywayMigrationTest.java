@@ -51,7 +51,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
 
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(Arrays.stream(flyway.info().applied()).map(MigrationInfo::getVersion).map(Object::toString))
-                .contains("1", "2", "3", "4", "5", "9", "10", "11", "12", "13", "14", "15");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
+                .contains("1", "2", "3", "4", "5", "9", "10", "11", "12", "13", "14", "15", "16");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
         assertThat(Arrays.stream(flyway.info().applied()).allMatch(m -> m.getState().isApplied())).isTrue();
 
         List<String> tables = jdbcTemplate.queryForList(
@@ -292,7 +292,8 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         assertThat(flyway.info().pending()).isEmpty();
         // PY Y1(2026-12-16, 의도된 변경): V14가 생겨 최신 버전은 14다. V13 적용 여부는 위 success로 확인하고, 최신 버전 단언은 V14 테스트에도 있다
         // PY Y2(2026-12-16, 의도된 변경): V15가 생겨 최신 버전은 15다(V15 테스트에도 같은 단언)
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("15");
+        // PY Y3(2026-12-16, 의도된 변경): V16이 생겨 최신 버전은 16이다(V16 테스트에도 같은 단언)
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("16");
 
         String sql;
         try (java.io.InputStream in = getClass().getResourceAsStream("/db/migration/V13__irregular_income.sql")) {
@@ -348,7 +349,8 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '14'", Boolean.class)).isTrue();
         assertThat(flyway.info().pending()).isEmpty();
         // PY Y2(2026-12-16, 의도된 변경): V15가 생겨 최신 버전은 15다. V14 적용 여부는 위 success로 확인한다
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("15");
+        // PY Y3(2026-12-16, 의도된 변경): V16이 생겨 최신 버전은 16이다
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("16");
 
         // 새 컬럼을 넣지 않은 행(V14 전 행과 같은 모양)은 nickname NULL·profile_version 0이고 다른 값은 넣은 그대로다
         jdbcTemplate.update("INSERT INTO users (email, password_hash, role, ledger_version, analysis_version, token_version) "
@@ -414,7 +416,8 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
                 .isEqualTo(1933445726);   // V14 체크섬 그대로 (V1~V14 불변)
         assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '15'", Boolean.class)).isTrue();
         assertThat(flyway.info().pending()).isEmpty();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("15");
+        // PY Y3(2026-12-16, 의도된 변경): V16이 생겨 최신 버전은 16이다. V15 적용 여부는 위 success로 확인한다
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("16");
 
         // 새 컬럼을 넣지 않은 행(V15 전 행과 같은 모양)은 두 사진 컬럼이 NULL이고 다른 값은 넣은 그대로다
         jdbcTemplate.update("INSERT INTO users (email, password_hash, role, ledger_version, analysis_version, token_version, nickname, "
@@ -440,6 +443,74 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         assertThat(statements.get(2)).contains("ADD CONSTRAINT CK_USERS_PROFILE_IMAGE_KEY", "PROFILE_IMAGE_KEY IS NULL");
         assertThat(statements.get(3)).contains("ADD CONSTRAINT CK_USERS_PROFILE_IMAGE_PAIR",
                 "NUM_NONNULLS(PROFILE_IMAGE_KEY, PROFILE_IMAGE_UPDATED_AT) IN (0, 2)");
+    }
+
+    /**
+     * V16 회원 탈퇴 감사 동작 (PY Y3, SCHEMA §13.3): {@code ck_admin_audit_logs_action}이 기존 14개 값과 {@code ACCOUNT_WITHDRAWAL}을 허용한다.
+     * 같은 이름으로 다시 만들고 다른 제약·FK 삭제 정책은 바꾸지 않는다. V8~V15 체크섬은 그대로다(V1~V15 불변). V16 파일은 이 CHECK 하나의
+     * DROP·ADD만 한다(UPDATE·DELETE·INSERT·TRUNCATE·테이블 DROP 없음 → 기존 감사 행 불변). clean 없이 현재 스키마와 클래스패스 파일만 읽는다.
+     */
+    /** 대문자로 바꾼 SQL 문장에서 문자열 리터럴('...', '' 이스케이프 포함)을 지운 뒤 남은 금지 명령을 찾는다 */
+    private static List<String> forbiddenSqlCommands(String upperStatement) {
+        String outsideLiterals = upperStatement.replaceAll("'(?:[^']|'')*'", "''");
+        return List.of("UPDATE", "DELETE", "INSERT", "TRUNCATE", "DROP TABLE", "DROP COLUMN").stream()
+                .filter(cmd -> java.util.regex.Pattern.compile("\\b" + cmd.replace(" ", "\\s+") + "\\b").matcher(outsideLiterals).find())
+                .toList();
+    }
+
+    @Test
+    void v16AllowsAccountWithdrawalAuditActionOnly() throws Exception {
+        String def = jdbcTemplate.queryForObject("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'admin_audit_logs'::regclass "
+                + "AND conname = 'ck_admin_audit_logs_action'", String.class);
+        for (String action : List.of("BOOTSTRAP_PROMOTE", "ROLE_GRANT", "ROLE_REVOKE", "NOTICE_CREATE", "NOTICE_UPDATE", "NOTICE_DELETE",
+                "NOTICE_PUBLISH", "NOTICE_UNPUBLISH", "MAINTENANCE_WINDOW_CREATE", "MAINTENANCE_WINDOW_UPDATE", "MAINTENANCE_WINDOW_CANCEL",
+                "SERVICE_MODE_ON", "SERVICE_MODE_OFF", "SERVICE_MODE_EMERGENCY_OFF", "ACCOUNT_WITHDRAWAL")) {
+            assertThat(def).contains("'" + action + "'");
+        }
+        assertThat(def.split("'", -1).length).isEqualTo(15 * 2 + 1);                  // 정확히 15개 값
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM pg_constraint WHERE conrelid = 'admin_audit_logs'::regclass "
+                + "AND conname = 'ck_admin_audit_logs_action'", Integer.class)).isOne();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '8'", Integer.class))
+                .isEqualTo(-1580981439);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '9'", Integer.class))
+                .isEqualTo(-2098650743);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '10'", Integer.class))
+                .isEqualTo(1807263998);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '11'", Integer.class))
+                .isEqualTo(871991750);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '12'", Integer.class))
+                .isEqualTo(1732097778);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '13'", Integer.class))
+                .isEqualTo(-1070917741);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '14'", Integer.class))
+                .isEqualTo(1933445726);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '15'", Integer.class))
+                .isEqualTo(-760844741);   // V15 체크섬 그대로 (V1~V15 불변)
+        assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '16'", Boolean.class)).isTrue();
+        assertThat(flyway.info().pending()).isEmpty();
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("16");
+
+        String sql;
+        try (java.io.InputStream in = getClass().getResourceAsStream("/db/migration/V16__admin_audit_logs_account_withdrawal.sql")) {
+            assertThat(in).isNotNull();
+            sql = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String code = sql.lines().map(l -> l.replaceAll("--.*$", "")).collect(java.util.stream.Collectors.joining("\n"))
+                .toUpperCase(java.util.Locale.ROOT);
+        List<String> statements = Arrays.stream(code.split(";")).map(String::strip).filter(st -> !st.isEmpty()).toList();
+        assertThat(statements).hasSize(2).allSatisfy(st -> assertThat(st).startsWith("ALTER TABLE ADMIN_AUDIT_LOGS"));
+        // 금지 명령 검사는 SQL 문자열 리터럴('NOTICE_DELETE' 같은 감사 action 값)을 빼고 명령 부분만 본다. 리터럴 밖의 명령은 그대로 잡힌다
+        assertThat(statements).allSatisfy(st -> assertThat(forbiddenSqlCommands(st)).as(st).isEmpty());
+        // 대조 사례: 허용 문자열은 통과하고 실제 파괴적 명령(리터럴 밖)은 검출된다
+        assertThat(forbiddenSqlCommands("CHECK (ACTION IN ('NOTICE_DELETE', 'ROLE_UPDATE'))")).isEmpty();
+        assertThat(forbiddenSqlCommands("DELETE FROM ADMIN_AUDIT_LOGS WHERE ACTION = 'NOTICE_DELETE'")).containsExactly("DELETE");
+        assertThat(forbiddenSqlCommands("UPDATE USERS SET ROLE = 'X'")).containsExactly("UPDATE");
+        assertThat(forbiddenSqlCommands("INSERT INTO T VALUES ('it''s DELETE')")).containsExactly("INSERT");
+        assertThat(forbiddenSqlCommands("TRUNCATE ADMIN_AUDIT_LOGS")).containsExactly("TRUNCATE");
+        assertThat(forbiddenSqlCommands("DROP TABLE ADMIN_AUDIT_LOGS")).containsExactly("DROP TABLE");
+        assertThat(statements.get(0)).isEqualTo("ALTER TABLE ADMIN_AUDIT_LOGS DROP CONSTRAINT CK_ADMIN_AUDIT_LOGS_ACTION");
+        assertThat(statements.get(1)).contains("ADD CONSTRAINT CK_ADMIN_AUDIT_LOGS_ACTION", "'ACCOUNT_WITHDRAWAL'");
     }
 
     /**

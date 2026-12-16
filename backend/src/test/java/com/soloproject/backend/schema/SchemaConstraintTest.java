@@ -812,7 +812,8 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
         void acceptsEveryPxActionAndNullableColumns() {
             for (String action : java.util.List.of("BOOTSTRAP_PROMOTE", "ROLE_GRANT", "ROLE_REVOKE", "NOTICE_CREATE", "NOTICE_UPDATE",
                     "NOTICE_DELETE", "NOTICE_PUBLISH", "NOTICE_UNPUBLISH", "MAINTENANCE_WINDOW_CREATE", "MAINTENANCE_WINDOW_UPDATE",
-                    "MAINTENANCE_WINDOW_CANCEL", "SERVICE_MODE_ON", "SERVICE_MODE_OFF", "SERVICE_MODE_EMERGENCY_OFF")) {
+                    "MAINTENANCE_WINDOW_CANCEL", "SERVICE_MODE_ON", "SERVICE_MODE_OFF", "SERVICE_MODE_EMERGENCY_OFF",
+                    "ACCOUNT_WITHDRAWAL")) {   // PY Y3 V16: ACCOUNT_WITHDRAWAL 추가
                 assertAccepted("admin_audit_logs", with(valid(), "action", action));
             }
             for (String type : java.util.List.of("USER", "NOTICE", "MAINTENANCE_WINDOW", "SERVICE_MODE")) {
@@ -827,6 +828,8 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
         void rejectsUnknownAndNullActionAndTargetType() {
             assertRejected("ck_admin_audit_logs_action", "admin_audit_logs", with(valid(), "action", "ROLE_DELETE"));
             assertRejected("ck_admin_audit_logs_action", "admin_audit_logs", with(valid(), "action", "role_grant"));
+            assertRejected("ck_admin_audit_logs_action", "admin_audit_logs", with(valid(), "action", "account_withdrawal"));   // PY Y3 V16
+            assertRejected("ck_admin_audit_logs_action", "admin_audit_logs", with(valid(), "action", "ACCOUNT_DELETE"));
             assertRejected("ck_admin_audit_logs_target_type", "admin_audit_logs", with(valid(), "target_type", "TRANSACTION"));
             assertRejected("action", "admin_audit_logs", with(valid(), "action", null));
             assertRejected("target_type", "admin_audit_logs", with(valid(), "target_type", null));

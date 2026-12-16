@@ -517,6 +517,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `ck_users_profile_image_pair`: `CHECK (num_nonnulls(profile_image_key, profile_image_updated_at) IN (0, 2))`(NULL 안전, AGENTS §8).
 - 파일 자체는 DB 밖(로컬 폴더). DB가 참조하지 않는 서버 형식 파일은 고아다.
 ### 13.3 V16 — 회원 탈퇴 감사 action (Y3)
+> **Y3 상태 (2026-12-16, Y3 DONE(2026-12-16 로컬 커밋 `feat: PY Y3 회원 탈퇴 및 탈퇴 경쟁 검증 (DONE)`, 해시는 `git log`)):** `V16__admin_audit_logs_account_withdrawal.sql` 작성(DROP → ADD 2문장, 기존 14개 + `ACCOUNT_WITHDRAWAL`), `soloproject_test`에만 적용(Flyway 체크섬 -1580764056). V1~V15 파일 SHA-256·체크섬 불변, 개발·수동 DB 미적용. 구현 전 TEST DB `pg_constraint` 재확인: `users(id)` 참조 FK 15개, 삭제 정책이 아래 표와 같음(테스트 `WithdrawalForeignKeyY3IntegrationTest#theAllowlist…`가 허용 목록 = 실제 FK를 매번 대조).
 - `admin_audit_logs`의 `ck_admin_audit_logs_action`을 같은 이름으로 DROP → ADD하며 기존 목록에 `ACCOUNT_WITHDRAWAL`을 더한다. 기존 행 불변, `target_type`은 기존 `USER`를 쓴다. §12.3의 "V9에서 PX 전체 목록을 한 번에 정의" 서술은 PX 범위의 설명이며 이 교체는 PY의 의도된 변경이다.
 - 탈퇴 감사 행: `actor_user_id = NULL`, `target_type = 'USER'`, `target_id` = 삭제된 사용자 id(FK 없음, IDENTITY라 재사용 안 됨), `detail` = `source`·`role`·`userCreatedAt`·서버 생성 `requestId`만.
 - 탈퇴 시 테이블 처리(스키마 변경 없음):

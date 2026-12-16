@@ -68,7 +68,10 @@ class DatabaseTestTaggingTest {
                     "실제 Flyway 객체 + 가짜 JDBC DataSource"),
             Map.entry("com/soloproject/backend/global/db/HibernateSchemaActionGuardTest.java", "URL 문자열만, 접속 없음"),
             Map.entry("com/soloproject/backend/global/db/DatabaseGuardContextTest.java",
-                    "ApplicationContextRunner + 가짜 JDBC DataSource"));
+                    "ApplicationContextRunner + 가짜 JDBC DataSource"),
+            // 2026-12-16 PY Y3: 사용자 명시 승인(A안)으로 이 파일 1개만 추가. 실제 DB 미접속은 읽기 전용 확인으로 검토함
+            Map.entry("com/soloproject/backend/global/exception/WithdrawnUserForeignKeyResolverY3UnitTest.java",
+                    "JdbcTemplate 및 트랜잭션 관리자 모의 객체만 사용하며, 실제 DB 연결과 SQL 실행이 없는 순수 단위 테스트"));
 
     private static List<Path> sourceFiles() throws IOException {
         try (Stream<Path> files = Files.walk(TEST_SOURCES)) {

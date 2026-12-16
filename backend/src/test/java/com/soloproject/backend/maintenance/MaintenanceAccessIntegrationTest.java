@@ -110,6 +110,17 @@ class MaintenanceAccessIntegrationTest extends MaintenanceApiTestSupport {
                 com.soloproject.backend.global.ratelimit.RateLimitPolicy.PROFILE_IMAGE_UPLOAD_USER, Long.toString(verified.id()))).isZero();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM users WHERE profile_image_key IS NOT NULL OR profile_version <> 0",
                 Long.class)).isZero();
+        // 1-2) PY Y3 회원 탈퇴: 이메일 인증 예외이지만 점검 중 차단. 인증·미인증 모두 503(맞는 비밀번호여도), 토큰 없음 401.
+        //      비밀번호 확인 전 차단이라 불일치 카운트를 세지 않고 사용자·감사 변화 없음
+        for (Account a : new Account[] {verified, unverified, admin}) {
+            assertBlocked(postJson("/api/v1/me/withdrawal", json("currentPassword", PASSWORD), auth(a)), code, retryAfter,
+                    "withdrawal " + a.email());
+            assertThat(RateLimiterTestAccess.currentCount(rateLimiter,
+                    com.soloproject.backend.global.ratelimit.RateLimitPolicy.CURRENT_PASSWORD_MISMATCH_USER, Long.toString(a.id()))).isZero();
+        }
+        assertThat(postJson("/api/v1/me/withdrawal", json("currentPassword", PASSWORD)).status()).as("withdrawal anonymous").isEqualTo(401);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM admin_audit_logs WHERE action = 'ACCOUNT_WITHDRAWAL'", Long.class))
+                .isZero();
         // 2) 앞으로 생길 /me 하위 경로도 차단(존재하지 않아도 404 전에 503)
         assertBlocked(get("/api/v1/me/future-api", auth(verified)), code, retryAfter, "future /me");
         // 3) 회원가입: 익명 503(익명 거부 401로 바뀌지 않음), 잘못된 토큰은 401, 사용자 행 없음

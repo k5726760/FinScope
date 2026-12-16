@@ -14,6 +14,10 @@ import org.springframework.mock.web.MockHttpServletRequest;
  * <p>
  * PY Y2 (2026-12-16, 의도된 계약 변경): 프로필 사진 조회 {@code GET}·삭제 {@code DELETE /api/v1/me/profile-image}가 더해져 4 → 6개다
  * (메서드 이름 {@code exactlyFour…} → {@code exactlySix…}). 사진 등록 {@code PUT}은 이메일 인증이 필요하고, 세 사진 API 모두 점검 중 차단이다.
+ * <p>
+ * PY Y3 (2026-12-16, 의도된 계약 변경): 회원 탈퇴 {@code POST /api/v1/me/withdrawal}이 더해져 6 → 7개다(메서드 이름 {@code exactlySix…} →
+ * {@code exactlySeven…}). Y1에서 "아직 예외 아님"을 확인하던 {@code laterPyEndpointsAreNotExemptYet}은 대상이 예외가 되어
+ * {@code withdrawalPostIsExemptButBlockedDuringMaintenanceAndOnlyExactly}로 바꿨다(다른 메서드·비슷한 경로가 예외가 아니고 점검 중 차단됨을 더 확인).
  */
 class EmailVerificationPathPolicyUnitTest {
 
@@ -35,19 +39,21 @@ class EmailVerificationPathPolicyUnitTest {
     }
 
     @Test
-    void exactlySixMethodAndPathPairsAreExempt() {   // X6 3개 + PY Y1 PATCH /me + PY Y2 GET·DELETE /me/profile-image
+    void exactlySevenMethodAndPathPairsAreExempt() {   // X6 3개 + PY Y1 PATCH /me + PY Y2 GET·DELETE /me/profile-image + PY Y3 POST /me/withdrawal
         assertThat(exempt("GET", "/api/v1/me")).isTrue();
         assertThat(exempt("POST", "/api/v1/me/logout-all")).isTrue();
         assertThat(exempt("PUT", "/api/v1/me/password")).isTrue();
         assertThat(exempt("PATCH", "/api/v1/me")).isTrue();
         assertThat(exempt("GET", "/api/v1/me/profile-image")).isTrue();
         assertThat(exempt("DELETE", "/api/v1/me/profile-image")).isTrue();
+        assertThat(exempt("POST", "/api/v1/me/withdrawal")).isTrue();
         assertThat(needsEmailVerification("GET", "/api/v1/me")).isFalse();
         assertThat(needsEmailVerification("POST", "/api/v1/me/logout-all")).isFalse();
         assertThat(needsEmailVerification("PUT", "/api/v1/me/password")).isFalse();
         assertThat(needsEmailVerification("PATCH", "/api/v1/me")).isFalse();
         assertThat(needsEmailVerification("GET", "/api/v1/me/profile-image")).isFalse();
         assertThat(needsEmailVerification("DELETE", "/api/v1/me/profile-image")).isFalse();
+        assertThat(needsEmailVerification("POST", "/api/v1/me/withdrawal")).isFalse();
     }
 
     /** PY Y2: 사진 등록 PUT은 이메일 인증 예외가 아니다(이메일 인증 필요). 사진 세 API 모두 점검 중 차단이다 */
@@ -81,11 +87,16 @@ class EmailVerificationPathPolicyUnitTest {
         }
     }
 
-    /** PY Y1: Y3 API는 아직 이메일 인증 예외에 없다(해당 단계에서 더한다). PY Y2(의도된 변경): 사진 GET·DELETE는 예외가 되어 뺐고 PUT은 위 테스트가 본다 */
+    /** PY Y3: 회원 탈퇴는 POST만 이메일 인증 예외이고 점검 중 차단이다. 다른 메서드·비슷한 경로는 예외가 아니다 */
     @Test
-    void laterPyEndpointsAreNotExemptYet() {
-        for (String[] c : new String[][] {{"POST", "/api/v1/me/withdrawal"}}) {
+    void withdrawalPostIsExemptButBlockedDuringMaintenanceAndOnlyExactly() {
+        assertThat(SecurityConfig.MAINTENANCE_ALLOWED.matches(request("POST", "/api/v1/me/withdrawal"))).isFalse();
+        assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(request("POST", "/api/v1/me/withdrawal"))).isTrue();
+        for (String[] c : new String[][] {{"GET", "/api/v1/me/withdrawal"}, {"PUT", "/api/v1/me/withdrawal"},
+                {"DELETE", "/api/v1/me/withdrawal"}, {"POST", "/api/v1/me/withdrawal/x"}, {"POST", "/api/v1/me/withdrawals"},
+                {"POST", "/api/v1/me/withdrawal/"}}) {
             assertThat(exempt(c[0], c[1])).as(c[0] + " " + c[1]).isFalse();
+            assertThat(needsEmailVerification(c[0], c[1])).as(c[0] + " " + c[1]).isTrue();
         }
     }
 
