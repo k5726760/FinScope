@@ -51,7 +51,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class WebConfig implements WebMvcConfigurer {
 
     /**
-     * 알 수 없는 필드를 거부하는 요청 본문 DTO (F7). 이미 JsonNode로 직접 검사하는 소득·런웨이·거래 PATCH 본문은 제외.
+     * 알 수 없는 필드를 거부하는 요청 본문 DTO (F7). 이미 JsonNode로 직접 검사하는 소득·런웨이·거래 PATCH 본문과 PY Y1 내 정보 수정
+     * ({@code PATCH /api/v1/me}, 누락과 null 구분) 본문은 제외(지원하지 않는 필드는 각 파서가 400으로 거부한다).
      * PX X3에서 비밀번호 변경 요청을 추가했다(API §9 새 요청 DTO는 엄격).
      * PX X8(2026-12-11 D7): X7 역할 변경 요청(등록 누락 보완)과 공지 생성·수정 요청을 추가했다. 운영 Controller의 모든 {@code @RequestBody}
      * 타입이 여기 있거나 JsonNode 예외인지 {@code StrictRequestBodyCompletenessUnitTest}가 확인한다.

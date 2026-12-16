@@ -7,7 +7,10 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 /**
  * PX X6 경로 분류 단위 테스트 (DB·Spring 컨텍스트 없음, SPEC §10.4, 2026-12-11 U2 확정).
- * 이메일 인증 예외는 정확한 메서드·경로 3개뿐이고, 그 밖의 {@code /api/v1/me/**}는 모두 이메일 인증 기본 보호 대상이다.
+ * 이메일 인증 예외는 정확한 메서드·경로 조합뿐이고, 그 밖의 {@code /api/v1/me/**}는 모두 이메일 인증 기본 보호 대상이다.
+ * <p>
+ * PY Y1 (2026-12-16, 의도된 계약 변경): 닉네임 수정 {@code PATCH /api/v1/me}가 이메일 인증 예외에 더해져 3 → 4개다. 점검 허용 목록
+ * ({@link SecurityConfig#MAINTENANCE_ALLOWED})은 이메일 인증 예외와 독립이며 기존 3개 그대로다.
  */
 class EmailVerificationPathPolicyUnitTest {
 
@@ -29,19 +32,46 @@ class EmailVerificationPathPolicyUnitTest {
     }
 
     @Test
-    void exactlyThreeMethodAndPathPairsAreExempt() {
+    void exactlyFourMethodAndPathPairsAreExempt() {   // X6 3개 + PY Y1 PATCH /me
         assertThat(exempt("GET", "/api/v1/me")).isTrue();
         assertThat(exempt("POST", "/api/v1/me/logout-all")).isTrue();
         assertThat(exempt("PUT", "/api/v1/me/password")).isTrue();
+        assertThat(exempt("PATCH", "/api/v1/me")).isTrue();
         assertThat(needsEmailVerification("GET", "/api/v1/me")).isFalse();
         assertThat(needsEmailVerification("POST", "/api/v1/me/logout-all")).isFalse();
         assertThat(needsEmailVerification("PUT", "/api/v1/me/password")).isFalse();
+        assertThat(needsEmailVerification("PATCH", "/api/v1/me")).isFalse();
+    }
+
+    /** PY Y1: 점검 허용은 이메일 인증 예외와 독립된 3개다. 닉네임 수정은 이메일 인증 예외지만 점검 중에는 차단된다 */
+    @Test
+    void maintenanceAllowedListIsIndependentAndStaysThree() {
+        for (String[] c : new String[][] {{"GET", "/api/v1/me"}, {"POST", "/api/v1/me/logout-all"}, {"PUT", "/api/v1/me/password"}}) {
+            assertThat(SecurityConfig.MAINTENANCE_ALLOWED.matches(request(c[0], c[1]))).as(c[0] + " " + c[1]).isTrue();
+            assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(request(c[0], c[1]))).as(c[0] + " " + c[1]).isFalse();
+        }
+        assertThat(SecurityConfig.MAINTENANCE_ALLOWED.matches(request("PATCH", "/api/v1/me"))).isFalse();
+        assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(request("PATCH", "/api/v1/me"))).isTrue();
+        for (String[] c : new String[][] {{"POST", "/api/v1/me"}, {"PUT", "/api/v1/me"}, {"DELETE", "/api/v1/me"},
+                {"GET", "/api/v1/me/password"}, {"GET", "/api/v1/me/profile-image"}, {"POST", "/api/v1/me/withdrawal"}}) {
+            assertThat(SecurityConfig.MAINTENANCE_ALLOWED.matches(request(c[0], c[1]))).as(c[0] + " " + c[1]).isFalse();
+            assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(request(c[0], c[1]))).as(c[0] + " " + c[1]).isTrue();
+        }
+    }
+
+    /** PY Y1: Y2·Y3 API는 아직 이메일 인증 예외에 없다(해당 단계에서 더한다) */
+    @Test
+    void laterPyEndpointsAreNotExemptYet() {
+        for (String[] c : new String[][] {{"GET", "/api/v1/me/profile-image"}, {"PUT", "/api/v1/me/profile-image"},
+                {"DELETE", "/api/v1/me/profile-image"}, {"POST", "/api/v1/me/withdrawal"}}) {
+            assertThat(exempt(c[0], c[1])).as(c[0] + " " + c[1]).isFalse();
+        }
     }
 
     @Test
     void otherMethodsOnTheExemptPathsAreNotExempt() {
         for (String[] c : new String[][] {
-                {"POST", "/api/v1/me"}, {"PUT", "/api/v1/me"}, {"DELETE", "/api/v1/me"}, {"PATCH", "/api/v1/me"},
+                {"POST", "/api/v1/me"}, {"PUT", "/api/v1/me"}, {"DELETE", "/api/v1/me"},   // PY Y1: PATCH /me는 예외가 되어 뺐다
                 {"GET", "/api/v1/me/logout-all"}, {"PUT", "/api/v1/me/logout-all"},
                 {"GET", "/api/v1/me/password"}, {"POST", "/api/v1/me/password"}, {"PATCH", "/api/v1/me/password"}}) {
             assertThat(exempt(c[0], c[1])).as(c[0] + " " + c[1]).isFalse();

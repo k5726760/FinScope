@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
+import com.soloproject.backend.auth.dto.MeResponse;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.auth.dto.TokenResponse;
 import com.soloproject.backend.auth.dto.UserResponse;
@@ -49,11 +50,12 @@ public class AuthService {
      * 이미 있는 이메일(대소문자 무시)이면 409 EMAIL_ALREADY_EXISTS. PX X5(SPEC §10.4 R12): 같은 트랜잭션에서 새 사용자 행을 잠그고 최초
      * 이메일 인증 토큰을 발급하며, 인증 메일은 커밋 후에만 큐에 넣는다. 토큰 발급 등 DB 오류는 가입 전체 롤백(공통 500, 메일 없음)이고
      * 409로 바꾸지 않는다(409는 INSERT 0건일 때만). 커밋 후 메일 큐 등록·SMTP 실패는 가입 결과(201)를 바꾸지 않는다. 응답은 기존 그대로다.
+     * PY Y1: 검증을 통과한 선택 닉네임(정규화 값, 미등록이면 NULL)을 같은 INSERT로 넣는다. 닉네임은 이메일 인증·로그인·역할과 무관하다.
      */
     @Transactional
     public UserResponse signup(SignupRequest request) {
         String hash = passwordEncoder.encode(request.password());
-        if (users.insertIfEmailAvailable(request.email(), hash) == 0) {
+        if (users.insertIfEmailAvailable(request.email(), hash, request.normalizedNickname()) == 0) {
             throw new ApiException(ErrorCode.EMAIL_ALREADY_EXISTS, DUPLICATE_EMAIL_MESSAGE);
         }
         User user = users.findByEmailIgnoringCase(request.email())
@@ -82,13 +84,13 @@ public class AuthService {
     }
 
     /**
-     * 토큰은 유효하지만 사용자가 없으면 401 UNAUTHORIZED. PX X1부터 role·emailVerified를 함께 준다.
-     * 이 업무 조회는 요청당 인증 조회(AuthenticatedUserConverter)와 별개다.
+     * 토큰은 유효하지만 사용자가 없으면 401 UNAUTHORIZED. PX X1부터 role·emailVerified를, PY Y1부터 nickname과 ETag용 profile_version을
+     * 함께 준다. 이 업무 조회는 요청당 인증 조회(AuthenticatedUserConverter)와 별개다.
      */
     @Transactional(readOnly = true)
-    public UserResponse me(long userId) {
+    public MeResponse me(long userId) {
         return users.findById(userId)
-                .map(UserResponse::withAuthState)
+                .map(MeResponse::from)
                 .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
     }
 

@@ -30,7 +30,10 @@ import com.soloproject.backend.support.HttpApiTest;
  *       {@code org.springdoc.}이면 프레임워크 핸들러(Spring Boot 오류 처리기·springdoc)로 제외하고 목록을 출력·단언한다.
  *       로드 위치를 알 수 없거나 위 셋 중 어디에도 맞지 않으면 조용히 제외하지 않고 실패한다.</li>
  *   <li>분류: PUBLIC(permitAll), JWT(JWT만, /me 예외 3개), JWT_SPECIAL(기존 특수: /api/v1/auth 아래이지만 JWT 필요한 인증 재요청),
- *       EMAIL_VERIFIED(JWT + 이메일 인증, 금융 API 17개), ADMIN(관리자, X7부터 4개).</li>
+ *       EMAIL_VERIFIED(JWT + 이메일 인증, 금융 API 17개), ADMIN(관리자, X7부터 4개),
+ *       JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED(PY Y1부터: JWT만·이메일 인증 예외이지만 점검 중 차단, Y1에서는 PATCH /me 1개).</li>
+ *   <li>(2026-12-16 PY Y1, 의도된 계약 변경) 닉네임 수정 {@code PATCH /api/v1/me}가 생겨 운영 엔드포인트가 50개 → 51개가 되었다. 기존 JWT
+ *       분류(이메일 인증 예외 + 점검 허용)의 "점검 중 허용" 단언을 약화하지 않으려고 새 분류로 나눴다. Y3 완료 목표(55개)는 Y2·Y3에서 더한다.</li>
  *   <li>(2026-12-11 X7, 의도된 계약 변경) 관리자 API 4개가 생겨 운영 엔드포인트가 28개 → 32개, ADMIN이 0개 → 4개가 되었다.
  *       ADMIN 경로는 {@code /api/v1/admin/} 아래이고 이메일 인증 matcher에 걸리지 않으며(역할로만 보호), 토큰 없이 호출하면 401이다.</li>
  *   <li>확인: ① 열거 결과 = 분류표 ② 이메일 분류는 SecurityConfig의 실제 matcher로 판정(예외 3개·/me/** 기본 보호)
@@ -39,7 +42,7 @@ import com.soloproject.backend.support.HttpApiTest;
  */
 class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
 
-    enum Access { PUBLIC, JWT, JWT_SPECIAL, EMAIL_VERIFIED, ADMIN }
+    enum Access { PUBLIC, JWT, JWT_SPECIAL, EMAIL_VERIFIED, ADMIN, JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED }
 
     /** "메서드 경로패턴" → 분류. 새 운영 엔드포인트는 여기에 명시적으로 분류해야 한다(미래의 비금융 /me API는 별도 결정, U2) */
     private static final Map<String, Access> POLICY = new TreeMap<>(Map.ofEntries(
@@ -54,6 +57,8 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
             Map.entry("POST /api/v1/me/logout-all", Access.JWT),
             Map.entry("PUT /api/v1/me/password", Access.JWT),
             Map.entry("POST /api/v1/auth/email-verification/request", Access.JWT_SPECIAL),
+            // 2026-12-16 PY Y1: 닉네임 수정 (이메일 인증 예외, 점검 중 차단)
+            Map.entry("PATCH /api/v1/me", Access.JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED),
             Map.entry("GET /api/v1/me/financial-profile", Access.EMAIL_VERIFIED),
             Map.entry("PUT /api/v1/me/financial-profile", Access.EMAIL_VERIFIED),
             Map.entry("POST /api/v1/me/transactions", Access.EMAIL_VERIFIED),
@@ -169,7 +174,9 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT).count()).isEqualTo(3);
         assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isEqualTo(18);  // X7: 0 → 4, X8: 4 → 11, X9: 11 → 18 (의도된 변경)
         assertThat(POLICY.values().stream().filter(a -> a == Access.PUBLIC).count()).isEqualTo(11); // X8: 7 → 9 (공개 공지 GET 2개), X9: 9 → 11 (점검 안내·서비스 상태 GET)
-        assertThat(POLICY).hasSize(50);                                                               // X7: 28 → 32, X8: 32 → 41, X9: 41 → 50
+        assertThat(POLICY.values().stream().filter(a -> a == Access.JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED).count()).isEqualTo(1);  // PY Y1: 0 → 1
+        assertThat(POLICY.values().stream().filter(a -> a == Access.JWT_SPECIAL).count()).isEqualTo(1);
+        assertThat(POLICY).hasSize(51);                                                               // X7: 28 → 32, X8: 32 → 41, X9: 41 → 50, PY Y1: 50 → 51
         POLICY.forEach((endpoint, access) -> assertThat(endpoint.split(" ", 2)[1].startsWith("/api/v1/admin/"))
                 .as(endpoint).isEqualTo(access == Access.ADMIN));
 
@@ -194,7 +201,7 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
             boolean required = SecurityConfig.EMAIL_VERIFICATION_REQUIRED.matches(request);
             switch (access) {
                 case EMAIL_VERIFIED -> assertThat(required && !exempt).as(endpoint).isTrue();
-                case JWT -> assertThat(exempt).as(endpoint).isTrue();
+                case JWT, JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED -> assertThat(exempt).as(endpoint).isTrue();
                 case PUBLIC, JWT_SPECIAL, ADMIN -> assertThat(required || exempt).as(endpoint).isFalse();
             }
         });
@@ -237,10 +244,20 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
             MockHttpServletRequest request = new MockHttpServletRequest(mp[0], concrete(mp[1]));
             boolean anonymousBlocked = SecurityConfig.MAINTENANCE_ANONYMOUS_BLOCKED.matches(request);
             boolean authenticatedBlocked = SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(request);
-            assertThat(authenticatedBlocked).as(endpoint).isEqualTo(access == Access.EMAIL_VERIFIED);
+            assertThat(authenticatedBlocked).as(endpoint)
+                    .isEqualTo(access == Access.EMAIL_VERIFIED || access == Access.JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED);   // PY Y1
             assertThat(anonymousBlocked).as(endpoint).isEqualTo("POST /api/v1/auth/signup".equals(endpoint));
         });
-        // 앞으로 생길 /me 하위 업무 API도 자동으로 차단 대상이다(예외 3개는 정확한 메서드·경로만)
+        // PY Y1: 점검 시 인증 요청 차단 대상 수 = 금융 17 + 닉네임 수정 1 = 18, 점검 허용은 기존 JWT 3개 그대로
+        assertThat(POLICY.entrySet().stream().filter(e -> {
+            String[] mp = e.getKey().split(" ", 2);
+            return SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(new MockHttpServletRequest(mp[0], concrete(mp[1])));
+        }).count()).isEqualTo(18);
+        assertThat(POLICY.entrySet().stream().filter(e -> {
+            String[] mp = e.getKey().split(" ", 2);
+            return SecurityConfig.MAINTENANCE_ALLOWED.matches(new MockHttpServletRequest(mp[0], concrete(mp[1])));
+        }).map(Map.Entry::getValue)).containsExactly(Access.JWT, Access.JWT, Access.JWT);
+        // 앞으로 생길 /me 하위 업무 API도 자동으로 차단 대상이다(점검 허용 3개는 정확한 메서드·경로만)
         assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(new MockHttpServletRequest("GET", "/api/v1/me/future-api"))).isTrue();
         assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(new MockHttpServletRequest("POST", "/api/v1/me"))).isTrue();
         assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(new MockHttpServletRequest("GET", "/api/v1/me/password"))).isTrue();

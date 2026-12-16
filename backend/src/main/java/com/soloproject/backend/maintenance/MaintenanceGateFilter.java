@@ -21,8 +21,9 @@ import jakarta.servlet.http.HttpServletResponse;
  * 점검 차단 필터 (SPEC §10.7 접근표·§10.1 판정 순서, PX X9). SecurityConfig가 JWT 인증 필터 <b>뒤</b>, 인가 필터 <b>앞</b>에 둔다
  * (빈으로 등록하지 않는다: 서블릿 필터로 한 번 더 실행되지 않게).
  * <ul>
- *   <li>차단 대상은 두 가지뿐이다: 익명 허용 경로 중 회원가입({@code anonymousBlocked}), 그리고 인증된 요청의 {@code /api/v1/me/**} 중 이메일 인증
- *       예외 3개를 뺀 경로({@code authenticatedBlocked}, 금융 API 17개와 앞으로 생길 /me 하위 업무 API 포함). 그 밖의 요청은 상태를 조회하지 않고 지나간다.</li>
+ *   <li>차단 대상은 두 가지뿐이다: 익명 허용 경로 중 회원가입({@code anonymousBlocked}), 그리고 인증된 요청의 {@code /api/v1/me/**} 중 점검 허용
+ *       3개(PY Y1부터 이메일 인증 예외와 독립된 {@code SecurityConfig.MAINTENANCE_ALLOWED})를 뺀 경로({@code authenticatedBlocked}, 금융 API 17개·
+ *       PY Y1 닉네임 수정과 앞으로 생길 /me 하위 업무 API 포함). 그 밖의 요청은 상태를 조회하지 않고 지나간다.</li>
  *   <li>판정 순서 401 → 503 → 403 → 404: 잘못된 JWT는 이 필터 전에 401이다. 토큰 없는 /me 요청은 판정하지 않고 넘겨 인가 단계가 401을 준다.
  *       인증된 요청만 여기서 503이고, 이메일 미인증(403)·역할(403)·소유권(404)은 그 뒤 단계다. 회원가입은 익명 허용이라 인가 단계의 익명 거부(401
  *       변환)를 거치지 않도록 여기서 직접 503을 쓴다.</li>

@@ -1,5 +1,7 @@
 package com.soloproject.backend.global.exception;
 
+import com.soloproject.backend.account.profile.NicknamePolicy;
+import com.soloproject.backend.account.profile.ValidNickname;
 import com.soloproject.backend.auth.dto.LoginRequest;
 import com.soloproject.backend.auth.dto.PasswordChangeRequest;
 import com.soloproject.backend.auth.dto.PasswordResetConfirmRequest;
@@ -28,6 +30,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.exc.PropertyBindingException;
@@ -72,6 +75,11 @@ final class InputErrorClassifier {
         String label = InputErrorMessages.label(field);
         boolean passwordField = "password".equals(field);
 
+        if (type == ValidNickname.class) {
+            // PY Y1: 사유 문자열을 해석하지 않고 같은 정책을 검사 대상 값에 다시 적용해 유형·문구를 정한다(값은 응답·로그에 쓰지 않는다)
+            NicknamePolicy.Result result = NicknamePolicy.evaluate((JsonNode) violation.getInvalidValue());
+            return result.valid() ? new FieldErrorDetail(field, reason) : result.error(field);
+        }
         if (type == NotNull.class) {
             return FieldErrorDetail.of(field, reason, InputErrorKind.REQUIRED, InputErrorMessages.required(label));
         }

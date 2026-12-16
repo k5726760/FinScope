@@ -14,14 +14,16 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * 이메일(대소문자 무시)이 없을 때만 가입시킨다. 0이면 이미 있는 이메일이다.
      * 유니크 충돌을 예외로 잡지 않고 ON CONFLICT DO NOTHING + 건수로 판단한다 (AGENTS §2).
      * 같은 이메일로 동시에 가입하면 두 번째 INSERT는 첫 트랜잭션이 끝날 때까지 기다린 뒤 0건이 된다.
+     * PY Y1: 선택 닉네임(검증·정규화를 마친 값, 없으면 NULL)을 같은 INSERT로 넣는다. profile_version은 기본값 0이다(가입 때 닉네임을 넣어도 0).
      */
     @Modifying
     @Query(nativeQuery = true, value = """
-            INSERT INTO users (email, password_hash, role)
-            VALUES (:email, :passwordHash, 'ROLE_USER')
+            INSERT INTO users (email, password_hash, role, nickname)
+            VALUES (:email, :passwordHash, 'ROLE_USER', :nickname)
             ON CONFLICT ((lower(email))) DO NOTHING
             """)
-    int insertIfEmailAvailable(@Param("email") String email, @Param("passwordHash") String passwordHash);
+    int insertIfEmailAvailable(@Param("email") String email, @Param("passwordHash") String passwordHash,
+                               @Param("nickname") String nickname);
 
     /**
      * uq_users_email_lower 인덱스를 타도록 lower(email)로 찾는다.
@@ -109,6 +111,26 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query(nativeQuery = true, value = "SELECT email FROM users WHERE id = :id")
     Optional<String> findEmail(@Param("id") long id);
+
+    // ------------------------------------------------------------------ 닉네임 (PY Y1, SPEC §11.2, AGENTS §2 닉네임 트랜잭션)
+
+    /** 닉네임 수정 트랜잭션에서 users 잠금 뒤 읽는 현재 닉네임·프로필 버전 */
+    interface ProfileState {
+        String getNickname();
+
+        long getProfileVersion();
+    }
+
+    @Query(nativeQuery = true, value = "SELECT nickname AS nickname, profile_version AS profileVersion FROM users WHERE id = :id")
+    Optional<ProfileState> findProfileState(@Param("id") long id);
+
+    /**
+     * 닉네임 변경과 {@code profile_version + 1}을 한 문장으로 쓴다(값이 실제로 바뀔 때만 호출). token_version·ledger_version·analysis_version을
+     * 바꾸지 않고 Outbox 이벤트를 만들지 않는다. 호출자는 반환값이 1인지 확인한다.
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = "UPDATE users SET nickname = :nickname, profile_version = profile_version + 1 WHERE id = :id")
+    int updateNickname(@Param("id") long id, @Param("nickname") String nickname);
 
     // ------------------------------------------------------------------ 잠금 순서 ① users (SPEC §3.0, AGENTS §2)
     // 트랜잭션 시작 직후 네이티브 쿼리로 바로 잠근다. 버전 증가는 실제 변경이 확정된 뒤 같은 트랜잭션 끝에서 한다.

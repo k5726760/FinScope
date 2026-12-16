@@ -15,6 +15,7 @@ import jakarta.persistence.Table;
  * 버전 카운터(ledger_version, analysis_version)는 P2 이후 잠금 순서 규칙에 따라 네이티브 쿼리로만 바꾼다.
  * 인증 상태(token_version, email_verified_at, V7·PX X1)도 엔티티로는 쓰지 않는다. token_version은 인증 전용 카운터이며
  * 분석 근거 버전이 아니다(SPEC §10.1).
+ * PY Y1(V14): 닉네임·profile_version도 읽기 전용이다. 쓰기는 {@link UserRepository#updateNickname}(네이티브)로만 한다.
  */
 @Entity
 @Table(name = "users")
@@ -50,6 +51,14 @@ public class User {
     /** 이메일 인증 완료 시각. NULL = 미인증 (V7) */
     @Column(name = "email_verified_at", insertable = false, updatable = false)
     private Instant emailVerifiedAt;
+
+    /** 표시용 닉네임 (V14, PY Y1). NULL = 미등록. 식별·권한 판정에 쓰지 않는다 */
+    @Column(name = "nickname", length = 12, insertable = false, updatable = false)
+    private String nickname;
+
+    /** 프로필 버전 (V14, PY Y1). GET /api/v1/me의 ETag. token_version·분석 버전과 별개 */
+    @Column(name = "profile_version", nullable = false, insertable = false, updatable = false)
+    private long profileVersion;
 
     protected User() {
     }
@@ -88,5 +97,13 @@ public class User {
 
     public Instant getEmailVerifiedAt() {
         return emailVerifiedAt;
+    }
+
+    public String getNickname() {
+        return nickname;
+    }
+
+    public long getProfileVersion() {
+        return profileVersion;
     }
 }

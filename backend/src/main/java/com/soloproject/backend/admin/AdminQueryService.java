@@ -21,7 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 관리자 조회 3종 (API §9.3, SPEC §10.5). 다른 사용자의 금융 데이터(거래·프로필·잔액·알림·분석 결과)를 읽지 않으며 그 리포지토리에 의존하지 않는다.
- * 운영 요약은 집계 5종만 준다(사용자별 금액·이메일·거래 정보 없음). 관리자 목록은 관리자 본인들의 id·이메일·지정 시각만 준다.
+ * 운영 요약은 집계 5종만 준다(사용자별 금액·이메일·거래 정보 없음). 관리자 목록은 관리자 본인들의 id·이메일·닉네임(PY Y1, 보조 정보)·지정 시각만
+ * 준다. 닉네임은 표시용이며 권한 판정·대상 지정은 계속 userId·role이다.
  */
 @Service
 public class AdminQueryService {
@@ -46,7 +47,7 @@ public class AdminQueryService {
     @Transactional(readOnly = true)
     public AdminList admins() {
         List<AdminList.Item> items = jdbc.query("""
-                SELECT u.id, u.email,
+                SELECT u.id, u.email, u.nickname,
                        (SELECT max(l.created_at) FROM admin_audit_logs l
                          WHERE l.target_type = 'USER' AND l.target_id = u.id
                            AND l.action IN ('ROLE_GRANT', 'BOOTSTRAP_PROMOTE')) AS granted_at
@@ -55,7 +56,7 @@ public class AdminQueryService {
                  ORDER BY u.id
                 """, (rs, n) -> {
             OffsetDateTime granted = rs.getObject("granted_at", OffsetDateTime.class);
-            return new AdminList.Item(rs.getLong("id"), rs.getString("email"),
+            return new AdminList.Item(rs.getLong("id"), rs.getString("email"), rs.getString("nickname"),
                     granted == null ? null : display(granted.toInstant()));
         });
         return new AdminList(items);

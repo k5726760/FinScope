@@ -505,6 +505,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 ## 13. PY 예정 스키마 V14~V16 (2026-12-16 Y0 최종 명세, **미작성·미적용**)
 > V1~V13은 바꾸지 않는다. 각 V는 해당 기능 코드와 같은 커밋으로 나간다(SPEC §10.10). 적용은 `soloproject_test`만이고 개발·수동 DB 적용은 별도 승인이다(AGENTS §9.4). 새 Flyway clean·TRUNCATE·DROP 경로는 없다(8 그대로). 설계 `docs/design/PY_ACCOUNT_PROFILE_WITHDRAWAL_DESIGN.md`(v3) §9.
 ### 13.1 V14 — `users` 닉네임·프로필 버전 (Y1)
+> **Y1 상태 (2026-12-16):** `V14__users_nickname.sql` 작성(ALTER TABLE 4문장, 아래 정의 그대로), `soloproject_test`에만 적용(Flyway 체크섬 1933445726). V1~V13 파일 SHA-256·체크섬 불변, 개발·수동 DB 미적용, V15·V16 미작성. 13자 이상은 CHECK보다 먼저 컬럼 타입 `VARCHAR(12)`가 거부한다(SQLSTATE 22001). 닉네임 인덱스 없음(중복 허용). Y1 DONE(2026-12-16 로컬 커밋 `feat: PY Y1 닉네임 및 내 정보 수정 API 구현 (DONE)`, 해시는 `git log`).
 - `nickname VARCHAR(12) NULL`, `profile_version BIGINT NOT NULL DEFAULT 0`.
 - `ck_users_nickname_format`: `CHECK (nickname IS NULL OR (char_length(nickname) BETWEEN 2 AND 12 AND nickname !~ '[[:space:]]'))`. 허용 문자·예약어·NFC·앞뒤 공백 제거는 애플리케이션 검증이다. 빈 문자열은 길이 조건으로 거부되며 앱은 빈 값을 `NULL`로 저장한다.
 - `ck_users_profile_version`: `CHECK (profile_version >= 0)`.

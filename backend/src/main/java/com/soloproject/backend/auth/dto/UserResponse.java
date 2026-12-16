@@ -14,6 +14,9 @@ import com.soloproject.backend.user.User;
  * <p>
  * PX X1 (API §2.4 {@code GET /api/v1/me}·§9.2): 내 정보에만 role·emailVerified를 추가한다(추가형). 회원가입 응답은 API §9.2에 따라
  * "그대로"이므로 두 필드를 null로 두고 직렬화하지 않는다. 이메일 인증 상태는 X1에서 읽기만 한다.
+ * <p>
+ * PY Y1: 내 정보({@code GET}·{@code PATCH /api/v1/me})는 닉네임을 항상(미등록이면 null) 주어야 해서 {@link MeResponse}로 옮겼다. 이 레코드는
+ * 이제 회원가입 응답 전용이며 응답 JSON(기존 세 필드)은 바뀌지 않는다.
  */
 @Schema(description = "사용자 정보 (비밀번호 해시는 나가지 않음)")
 public record UserResponse(
@@ -30,12 +33,6 @@ public record UserResponse(
     /** 회원가입 응답: 기존 세 필드만 (API §9.2 "그대로") */
     public static UserResponse from(User user) {
         return new UserResponse(user.getId(), user.getEmail(), createdAt(user), null, null);
-    }
-
-    /** 내 정보 응답: 기존 세 필드 + 현재 DB의 role·emailVerified(email_verified_at IS NOT NULL) */
-    public static UserResponse withAuthState(User user) {
-        return new UserResponse(user.getId(), user.getEmail(), createdAt(user), user.getRole(),
-                user.getEmailVerifiedAt() != null);
     }
 
     private static OffsetDateTime createdAt(User user) {

@@ -69,6 +69,7 @@ public final class InputErrorMessages {
             Map.entry("isAnomaly", "이상 지출 여부"),
             Map.entry("includeExcluded", "집계 제외 거래 포함 여부"),
             Map.entry("q", "검색어"),
+            Map.entry("nickname", "닉네임"),   // PY Y1
             Map.entry("body", "요청 본문"));
 
     private static final String FALLBACK_LABEL = "입력값";
@@ -369,6 +370,38 @@ public final class InputErrorMessages {
     /** 새 비밀번호가 현재 비밀번호와 같음 (reason {@code must differ from the current password}) */
     public static String newPasswordSameAsCurrent() {
         return "현재 비밀번호와 다른 비밀번호를 입력해 주세요.";
+    }
+
+    // ================================================================== 닉네임 (PY Y1, 2026-12-16 Y0 확정 문구, SPEC §11.2)
+
+    /** {@code PATCH /api/v1/me}에서 nickname 필드를 보내지 않음 (reason {@code must be present}) */
+    public static String nicknameMissing() {
+        return "변경할 닉네임 정보를 보내 주세요.";
+    }
+
+    /** 문자열·null이 아닌 JSON 값 (reason {@code must be a string}) */
+    public static String nicknameNotString() {
+        return "닉네임은 문자로 입력해 주세요.";
+    }
+
+    /** 앞뒤 공백을 지운 뒤에도 중간에 공백이 있음 (reason {@code must not contain spaces}) */
+    public static String nicknameSpaces() {
+        return "닉네임 중간에는 공백을 사용할 수 없습니다.";
+    }
+
+    /** 코드 포인트 기준 길이 밖 (reason {@code must be between 2 and 12 characters}) */
+    public static String nicknameLength(int min, int max) {
+        return "닉네임은 " + min + "~" + max + "자로 입력해 주세요.";
+    }
+
+    /** 허용 문자 밖 (reason {@code must contain only Korean, letters, digits, '_' or '-'}) */
+    public static String nicknameChars() {
+        return "닉네임은 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다.";
+    }
+
+    /** 예약어 (reason {@code is reserved}). 어떤 예약어에 걸렸는지 알려 주지 않는다 */
+    public static String nicknameReserved() {
+        return "사용할 수 없는 닉네임입니다. 다른 닉네임을 입력해 주세요.";
     }
 
     // ================================================================== JsonNode 금액 검사 (파서 공용)

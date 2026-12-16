@@ -51,7 +51,9 @@ class StrictRequestBodyIntegrationTest extends HttpApiTest {
     void signupRejectsUnknownFieldsWithoutCreatingAUser() {
         String ok = json("email", "f7-ok@example.com", "password", PASSWORD);
         assertUnsupported(postJson("/api/v1/auth/signup", plus(ok, "\"role\":\"ADMIN\"")), "role");
-        assertUnsupported(postJson("/api/v1/auth/signup", plus(ok, "\"nickname\":null")), "nickname");
+        // PY Y1 (설계 C7, 의도된 변경): nickname은 이제 지원 필드라 다른 미지원 필드로 엄격 DTO 거부를 확인한다
+        assertUnsupported(postJson("/api/v1/auth/signup", plus(ok, "\"displayName\":null")), "displayName");
+        assertUnsupported(postJson("/api/v1/auth/signup", plus(ok, "\"profileVersion\":3")), "profileVersion");
         assertUnsupported(postJson("/api/v1/auth/signup",
                 json("emial", "f7-ok@example.com", "email", "f7-ok@example.com", "password", PASSWORD)), "emial");
         // 섞인 오류: 알 수 없는 필드 + 비밀번호 정책 위반 → 역직렬화 오류 하나만

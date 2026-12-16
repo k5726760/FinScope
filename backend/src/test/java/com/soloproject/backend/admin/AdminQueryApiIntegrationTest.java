@@ -63,12 +63,13 @@ class AdminQueryApiIntegrationTest extends AdminApiTestSupport {
         assertThat(items.get(0).get("userId").asLong()).isEqualTo(first.id());
         assertThat(items.get(0).get("email").asString()).isEqualTo(first.email());
         assertThat(items.get(0).get("grantedAt").isNull()).isTrue();
+        assertThat(items.get(0).get("nickname").isNull()).isTrue();   // PY Y1: 닉네임 미등록이면 null
         assertThat(items.get(1).get("userId").asLong()).isEqualTo(second.id());
         OffsetDateTime granted = OffsetDateTime.parse(items.get(1).get("grantedAt").asString());
         assertThat(granted.getOffset().getTotalSeconds()).isEqualTo(9 * 3600);
         assertThat(granted.toInstant()).isAfter(beforeGrant).isBefore(Instant.now().plusSeconds(2));
         for (JsonNode item : items) {
-            assertThat(item.properties()).hasSize(3);
+            assertThat(item.propertyNames()).containsExactlyInAnyOrder("userId", "email", "nickname", "grantedAt");   // PY Y1: 3 → 4 (nickname)
         }
         assertThat(r.body()).doesNotContain("x7-plain@example.com", "password", "ROLE_USER", "token");
 
@@ -79,6 +80,32 @@ class AdminQueryApiIntegrationTest extends AdminApiTestSupport {
         Res again = get("/api/v1/admin/admins", "Authorization", bearer(secondJwt));
         assertThat(OffsetDateTime.parse(again.json().get("items").get(1).get("grantedAt").asString()).toInstant())
                 .isEqualTo(granted.toInstant());
+    }
+
+    /**
+     * PY Y1 (API §9.3 PY 주석, 설계 §5.8): 관리자 목록은 닉네임을 보조 정보로 준다(미등록이면 null). 일반 관리자가 아닌 사용자의 닉네임은 나가지
+     * 않고, 권한 판정은 그대로 역할이다(닉네임이 예약어와 무관한 값이어도 일반 사용자는 403).
+     */
+    @Test
+    void adminsListShowsTheNicknameAsSupplementaryInfoOnly() {
+        Account admin = admin("y1-admin@example.com");
+        Account plain = user("y1-plain@example.com");
+        assertThat(patchJson("/api/v1/me", "{\"nickname\":\"운영담당\"}", "Authorization", bearer(admin.jwt()), "If-Match", "\"0\"")
+                .status()).isEqualTo(200);
+        assertThat(patchJson("/api/v1/me", "{\"nickname\":\"일반사용자\"}", "Authorization", bearer(plain.jwt()), "If-Match", "\"0\"")
+                .status()).isEqualTo(200);
+
+        Res r = getAs(admin, "/api/v1/admin/admins");
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.json().get("items")).singleElement().satisfies(item -> {
+            assertThat(item.get("userId").asLong()).isEqualTo(admin.id());
+            assertThat(item.get("nickname").asString()).isEqualTo("운영담당");
+            assertThat(item.propertyNames()).containsExactlyInAnyOrder("userId", "email", "nickname", "grantedAt");
+        });
+        assertThat(r.body()).doesNotContain("일반사용자", plain.email());
+        Res forbidden = getAs(plain, "/api/v1/admin/admins");
+        assertThat(forbidden.status()).isEqualTo(403);
+        assertThat(forbidden.json().get("code").asString()).isEqualTo("FORBIDDEN");
     }
 
     @Test

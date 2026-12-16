@@ -99,6 +99,54 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
                     .hasMessageContaining("ck_users_role");
             assertThatThrownBy(() -> insertUser("OWNER@Example.com")).hasMessageContaining("uq_users_email_lower");
         }
+
+        /**
+         * PY Y1 V14 (SCHEMA §13.1, AGENTS §8): nickname은 NULL 허용, 2~12자·공백 없음만 DB가 확인한다(허용 문자·예약어는 앱). profile_version은
+         * NOT NULL·0 이상. NULL을 넣어도 CHECK가 통과시키지 않는지(NOT NULL)·경계 행을 직접 넣어 확인한다.
+         */
+        @Test
+        void nicknameCheckAllowsNullAndTwoToTwelveCharactersWithoutSpaces() {
+            jdbcTemplate.update("UPDATE users SET nickname = NULL WHERE id = ?", userId);
+            for (String ok : new String[] {"가나", "ab", "핀플래너", "a".repeat(12), "가".repeat(12), "a_b-1", "admin"}) {
+                assertThatCode(() -> jdbcTemplate.update("UPDATE users SET nickname = ? WHERE id = ?", ok, userId))
+                        .as(ok).doesNotThrowAnyException();
+            }
+            for (String bad : new String[] {"", "a", "가", "a b", "가\t나", "가\n나", " ab", "ab "}) {
+                assertThatThrownBy(() -> jdbcTemplate.update("UPDATE users SET nickname = ? WHERE id = ?", bad, userId))
+                        .as("[" + bad + "]").hasMessageContaining("ck_users_nickname_format");
+            }
+            // 13자 이상은 CHECK보다 먼저 컬럼 타입 VARCHAR(12)가 거부한다(SQLSTATE 22001 string_data_right_truncation)
+            for (String tooLong : new String[] {"a".repeat(13), "가".repeat(13)}) {
+                Throwable t = org.assertj.core.api.Assertions.catchThrowable(
+                        () -> jdbcTemplate.update("UPDATE users SET nickname = ? WHERE id = ?", tooLong, userId));
+                assertThat(t).as(tooLong).isNotNull();
+                assertThat(((java.sql.SQLException) org.springframework.core.NestedExceptionUtils.getMostSpecificCause(t)).getSQLState())
+                        .as(tooLong).isEqualTo("22001");
+            }
+            assertThat(jdbcTemplate.queryForObject("SELECT nickname FROM users WHERE id = ?", String.class, userId)).isEqualTo("admin");   // 마지막 허용 값 그대로(거부된 UPDATE는 반영 안 됨)
+            assertThatThrownBy(() -> jdbcTemplate.update(
+                    "INSERT INTO users (email, password_hash, role, nickname) VALUES ('n1@example.com', 'x', 'ROLE_USER', 'x')"))
+                    .hasMessageContaining("ck_users_nickname_format");
+            // 중복 허용: 같은 닉네임 두 사용자
+            jdbcTemplate.update("UPDATE users SET nickname = '같은이름' WHERE id = ?", userId);
+            assertThatCode(() -> jdbcTemplate.update(
+                    "INSERT INTO users (email, password_hash, role, nickname) VALUES ('n2@example.com', 'x', 'ROLE_USER', '같은이름')"))
+                    .doesNotThrowAnyException();
+        }
+
+        @Test
+        void profileVersionIsNotNullAndNonNegative() {
+            assertThat(jdbcTemplate.queryForObject("SELECT profile_version FROM users WHERE id = ?", Long.class, userId)).isZero();
+            assertThatThrownBy(() -> jdbcTemplate.update("UPDATE users SET profile_version = -1 WHERE id = ?", userId))
+                    .hasMessageContaining("ck_users_profile_version");
+            assertThatThrownBy(() -> jdbcTemplate.update("UPDATE users SET profile_version = NULL WHERE id = ?", userId))
+                    .hasMessageContaining("profile_version");
+            assertThatThrownBy(() -> jdbcTemplate.update(
+                    "INSERT INTO users (email, password_hash, role, profile_version) VALUES ('p1@example.com', 'x', 'ROLE_USER', NULL)"))
+                    .hasMessageContaining("profile_version");
+            assertThatCode(() -> jdbcTemplate.update("UPDATE users SET profile_version = 9223372036854775807 WHERE id = ?", userId))
+                    .doesNotThrowAnyException();
+        }
     }
 
     // ===================================================================== financial_profiles

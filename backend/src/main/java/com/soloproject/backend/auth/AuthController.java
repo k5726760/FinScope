@@ -3,6 +3,7 @@ package com.soloproject.backend.auth;
 import java.net.URI;
 import java.util.Locale;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
+import com.soloproject.backend.auth.dto.MeResponse;
 import com.soloproject.backend.auth.dto.PasswordChangeRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.auth.dto.TokenResponse;
@@ -27,11 +29,13 @@ import com.soloproject.backend.global.ratelimit.RateLimitDecision;
 import com.soloproject.backend.global.ratelimit.RateLimitPolicy;
 import com.soloproject.backend.global.ratelimit.RateLimited;
 import com.soloproject.backend.global.security.CurrentUser;
+import com.soloproject.backend.global.web.EntityTags;
 
 import com.soloproject.backend.global.openapi.OpenApiConfig;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -55,7 +59,8 @@ public class AuthController {
         this.passwordChangeService = passwordChangeService;
     }
 
-    @Operation(summary = "회원가입 (인증 불필요)", description = "email 100자 이하, password 8자 이상·UTF-8 72바이트 이하. 이메일 중복은 대소문자 무시")
+    @Operation(summary = "회원가입 (인증 불필요)", description = "email 100자 이하, password 8~20자. 이메일 중복은 대소문자 무시. "
+            + "nickname은 선택(2~12자, 한글·영문·숫자·_·-, 생략·null·빈 값이면 미등록, PY Y1)")
     @ApiResponse(responseCode = "201", description = "가입됨",
             headers = @Header(name = "Location", description = "/api/v1/me"))
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 입력 검증 실패(errors에 필드별 사유)")
@@ -97,11 +102,15 @@ public class AuthController {
     }
 
     @Operation(summary = "내 정보", security = @SecurityRequirement(name = OpenApiConfig.BEARER),
-            description = "role(ROLE_USER·ROLE_ADMIN)과 emailVerified를 함께 준다 (PX X1)")
-    @ApiResponse(responseCode = "200", description = "인증된 사용자")
+            description = "role(ROLE_USER·ROLE_ADMIN)과 emailVerified(PX X1), nickname(미등록이면 null, PY Y1)을 함께 준다. "
+                    + "ETag는 프로필 버전이며 내 정보 수정(PATCH /api/v1/me)의 If-Match에 그대로 보낸다")
+    @ApiResponse(responseCode = "200", description = "인증된 사용자",
+            headers = @Header(name = "ETag", description = "프로필 버전. 내 정보 수정 시 If-Match에 그대로 보낸다",
+                    schema = @Schema(type = "string", example = "\"0\"")))
     @GetMapping("/api/v1/me")
-    public UserResponse me(@AuthenticationPrincipal Jwt jwt) {
-        return authService.me(CurrentUser.id(jwt));
+    public ResponseEntity<MeResponse> me(@AuthenticationPrincipal Jwt jwt) {
+        MeResponse me = authService.me(CurrentUser.id(jwt));
+        return ResponseEntity.ok().header(HttpHeaders.ETAG, EntityTags.format(me.profileVersion())).body(me);
     }
 
     /**

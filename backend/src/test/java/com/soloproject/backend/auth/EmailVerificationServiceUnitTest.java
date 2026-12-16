@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -585,13 +586,13 @@ class EmailVerificationServiceUnitTest {
             when(user.getId()).thenReturn(USER);
             when(user.getEmail()).thenReturn(EMAIL);
             when(user.getCreatedAt()).thenReturn(NOW);
-            when(users.insertIfEmailAvailable(eq(EMAIL), anyString())).thenReturn(1);
+            when(users.insertIfEmailAvailable(eq(EMAIL), anyString(), isNull())).thenReturn(1);
             when(users.findByEmailIgnoringCase(EMAIL)).thenReturn(Optional.of(user));
 
             UserResponse r = s.signup(new SignupRequest(EMAIL, "Passw0rd!demo"));
 
             InOrder order = inOrder(users, emailVerification);
-            order.verify(users).insertIfEmailAvailable(eq(EMAIL), anyString());
+            order.verify(users).insertIfEmailAvailable(eq(EMAIL), anyString(), isNull());
             order.verify(users).findByEmailIgnoringCase(EMAIL);
             order.verify(emailVerification).issueAtSignup(USER, EMAIL);
             assertThat(r.userId()).isEqualTo(USER);
@@ -603,7 +604,7 @@ class EmailVerificationServiceUnitTest {
         @Test
         void aDuplicateEmailIs409WithTheConfirmedMessageAndIssuesNothing() {
             AuthService s = service();
-            when(users.insertIfEmailAvailable(eq(EMAIL), anyString())).thenReturn(0);
+            when(users.insertIfEmailAvailable(eq(EMAIL), anyString(), isNull())).thenReturn(0);
 
             ApiException e = catchThrowableOfType(ApiException.class, () -> s.signup(new SignupRequest(EMAIL, "Passw0rd!demo")));
 
@@ -619,7 +620,7 @@ class EmailVerificationServiceUnitTest {
             User user = mock(User.class);
             when(user.getId()).thenReturn(USER);
             when(user.getEmail()).thenReturn(EMAIL);
-            when(users.insertIfEmailAvailable(eq(EMAIL), anyString())).thenReturn(1);
+            when(users.insertIfEmailAvailable(eq(EMAIL), anyString(), isNull())).thenReturn(1);
             when(users.findByEmailIgnoringCase(EMAIL)).thenReturn(Optional.of(user));
             RuntimeException failure = new org.springframework.dao.DataAccessResourceFailureException("unit-test insert failure");
             doThrow(failure).when(emailVerification).issueAtSignup(USER, EMAIL);

@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.soloproject.backend.auth.dto.LoginRequest;
 import com.soloproject.backend.auth.dto.TokenResponse;
+import com.soloproject.backend.auth.dto.MeResponse;
 import com.soloproject.backend.auth.dto.UserResponse;
 import com.soloproject.backend.global.db.AccountLockTimeout;
 import com.soloproject.backend.global.error.ApiException;
@@ -166,7 +167,7 @@ class AuthServiceTokenVersionUnitTest {
         when(user.getRole()).thenReturn("ROLE_ADMIN");
         when(user.getEmailVerifiedAt()).thenReturn(null);
 
-        UserResponse me = UserResponse.withAuthState(user);
+        MeResponse me = MeResponse.from(user);   // PY Y1: 내 정보는 MeResponse로 옮김 (의도된 변경, 단언 동일)
         UserResponse signup = UserResponse.from(user);
 
         assertThat(me.role()).isEqualTo("ROLE_ADMIN");
@@ -174,6 +175,6 @@ class AuthServiceTokenVersionUnitTest {
         assertThat(signup.role()).isNull();
         assertThat(signup.emailVerified()).isNull();
         when(user.getEmailVerifiedAt()).thenReturn(NOW);
-        assertThat(UserResponse.withAuthState(user).emailVerified()).isTrue();
+        assertThat(MeResponse.from(user).emailVerified()).isTrue();
     }
 }

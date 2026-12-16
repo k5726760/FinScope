@@ -1041,10 +1041,11 @@
 - 소득 시뮬레이션(§5.4) 추가 필드의 오류 (X12, 2026-12-14 구현): 현재 유형이 `NONE`·`IRREGULAR`인데 `requestedMonthlyIncome > 0`이고 `payCycle`이 없으면 `400`(`field = payCycle`, reason `NONE`은 기존 그대로, `IRREGULAR`은 `must be provided when current payCycle is IRREGULAR and requestedMonthlyIncome is greater than 0`, 문구는 둘 다 "변경할 소득 유형을 함께 입력해 주세요." — X11 문구에서의 의도적 변경), 대상 `NONE`인데 `requestedMonthlyIncome > 0`이면 `400`(`field = requestedMonthlyIncome`, reason `must be 0 when payCycle is NONE`).
 - (X12 구현 2026-12-14) `IRREGULAR`: `payAmount` 0이 아니면 reason `must be 0 when payCycle is IRREGULAR`, 일정 필드에 값이 있으면 reason `must be null when payCycle is IRREGULAR`. `expectedMonthlyIncome` 오류: 프로필 범위 reason `must be greater than or equal to 0`·`must be less than or equal to 999999999999`, 런웨이 가정 형식·범위 reason `must be an integer between 0 and 999999999999`, 다른 유형에서 null이 아닌 값 reason `must be null when payCycle is {유형}`(비워야 할 필드 중 마지막 순서). 런웨이 가정의 상속 규칙(V6): `IRREGULAR` 유지 + 생략 → 저장값, 명시 null → 미입력, `IRREGULAR`로 전환 → 보낸 값만, 다른 유형으로 전환 → 물려받지 않음. 소득 시뮬레이션의 "N = C이면 회당 금액 유지"는 같은 유형·같은 실제 지급 일정일 때만 적용한다(SPEC §10.9 X12 구현).
 - 새 이름 매핑(§8.1에 구현 때 추가): `work_days` ↔ `workDays`, `expected_monthly_income` ↔ `expectedMonthlyIncome`, `budget_basis` ↔ `budgetBasis`, `email_verified_at` → `emailVerified`(boolean으로 변환), `token_version` → JWT `ver`.
-## 10. PY 계정 프로필·회원 탈퇴 API (2026-12-16 Y0 최종 명세, **Y1~Y3 미구현**)
+## 10. PY 계정 프로필·회원 탈퇴 API (2026-12-16 Y0 최종 명세, **Y1 DONE, Y2·Y3 미구현**)
 > 정책은 SPEC §11, DB는 SCHEMA §13, 상세 설계는 `docs/design/PY_ACCOUNT_PROFILE_WITHDRAWAL_DESIGN.md`(v3). 새 요청 DTO는 엄격 DTO(§1.5 F7). 새 오류 코드는 없다. 판정 순서 401 → 503 → 403 → 404 → 요청 제한·입력·업무.
 > 선택 정보(SPEC §11.1): 회원가입 필수 입력은 이메일·비밀번호 그대로이고 닉네임·프로필 사진은 선택이다. 닉네임·사진 등록 여부는 금융 서비스 이용 조건(이메일 인증 게이트 등)과 무관하다. 닉네임이 `NULL`이면 계정 메뉴는 이메일을, 사진이 `NULL`이면 기본 사용자 아이콘을 표시하며 기본 아이콘은 프론트엔드가 처리한다(서버는 기본 이미지를 저장·제공하지 않는다). 사진 등록·변경은 이메일 인증 완료 후에만 가능하다.
 ### 10.1 `profile_version`·ETag
+> **Y1 구현 (Y1 DONE(2026-12-16 로컬 커밋 `feat: PY Y1 닉네임 및 내 정보 수정 API 구현 (DONE)`, 해시는 `git log`)):** `GET /api/v1/me`는 기존 필드(`userId`·`email`·`createdAt`·`role`·`emailVerified`)에 `nickname`(문자열\|`null`, 항상 포함)과 `ETag: "<profileVersion>"`만 더했다. `hasProfileImage`·`profileImageUpdatedAt`은 Y2에서 더한다. 회원가입 `201` 응답은 기존 3개 필드 그대로이고 `profileVersion`은 응답 본문에 나가지 않는다(가입 직후 `"0"`, 가입 때 닉네임을 넣어도 `"0"`). `If-Match` 형식 규칙은 기존 `EntityTags` 그대로(`"3"`·`3`·`W/"3"` 허용). `PATCH /api/v1/me`는 판정 순서 401 → 503(점검) → `If-Match` 400 → 본문 400 → 잠금·버전(409·503 `RESOURCE_BUSY`)이며, 지원하지 않는 필드는 `unknown or not allowed field`, 본문이 객체가 아니면 `body`·`must be a JSON object`다.
 - `GET /api/v1/me`가 `ETag: "<profileVersion>"`과 추가 필드 `nickname`(문자열\|`null`)·`hasProfileImage`(boolean)·`profileImageUpdatedAt`(KST 초\|`null`)을 준다(기존 필드 불변).
 - `PATCH /api/v1/me`, `PUT`·`DELETE /api/v1/me/profile-image`는 `If-Match` 필수: 누락·형식 오류 `400 INVALID_REQUEST`(기존 문구), 불일치 `409 CONCURRENT_MODIFICATION`(기존 문구). no-op도 먼저 검사하고, 성공 응답은 새 `ETag`(no-op은 같은 값). 가입 직후 `profileVersion = 0`.
 ### 10.2 닉네임 — `PATCH /api/v1/me` (Y1, 이메일 인증 예외, 점검 중 차단)
@@ -1078,6 +1079,7 @@
 - 탈퇴와 겹친 같은 사용자의 진행 중 요청이 FK 위반으로 끝나면 `401`(SPEC §11.4 조건), 그 밖의 무결성 오류는 `500`.
 - 프론트는 탈퇴 요청의 `401`을 완료로 처리하고 토큰·캐시·Object URL을 정리한다. 탈퇴 안내 메일은 없다.
 ### 10.5 접근 정책 (Y3 완료 시 운영 엔드포인트 50 → 55)
+> **Y1 실제 (Y1 DONE 2026-12-16):** 운영 엔드포인트 50 → 51. 신규 분류 "이메일 인증 예외 + 점검 차단" 1개(`PATCH /api/v1/me`), PUBLIC 11·JWT 3·JWT_SPECIAL 1·EMAIL_VERIFIED 17·ADMIN 18 그대로. 아래 표의 "Y3 후" 값은 Y2·Y3 목표다.
 | 분류 | 현재 | Y3 후 | 추가된 엔드포인트 |
 |---|---|---|---|
 | PUBLIC | 11 | 11 | — |
