@@ -193,6 +193,7 @@
 {"userId":1,"email":"demo@example.com","createdAt":"2026-11-24T15:31:00+09:00"}
 ```
 - 이미 있는 이메일(대소문자 무시): `409 EMAIL_ALREADY_EXISTS`
+- **(PY Y0, 2026-12-16 사용자 승인 명세, 미구현)** Y1부터 선택 필드 `nickname`을 받는다. 누락·`null`·앞뒤 공백 제거 후 빈 문자열이면 미등록(`NULL`), 값이 있으면 §10.2 규칙(위반 시 `400 INVALID_REQUEST`·`field = nickname`, 사용자 생성 안 함). 다른 미지원 필드는 계속 `400`이고 응답(3필드)·`409`·점검 차단은 그대로다.
 #### `POST /api/v1/auth/login` — 로그인 (인증 불필요)
 ```json
 {"email":"demo@example.com","password":"Passw0rd!demo"}
@@ -207,6 +208,7 @@
 {"userId":1,"email":"demo@example.com","createdAt":"2026-11-24T15:31:00+09:00"}
 ```
 - **(PX X1, 2026-12-10 구현)** 응답에 `role`(`"ROLE_USER"`·`"ROLE_ADMIN"`)과 `emailVerified`(boolean)를 추가한다(추가형). 계정 관련 PX API는 §9.2.
+- **(PY Y0, 2026-12-16 사용자 승인 명세, 미구현)** 응답 본문에 `nickname`(문자열\|`null`)·`hasProfileImage`(boolean)·`profileImageUpdatedAt`(KST 초 단위\|`null`)을, 헤더에 `ETag: "<profileVersion>"`을 추가한다(추가형, 기존 필드 불변, §10).
 ## 3. 재무 프로필
 #### `GET /api/v1/me/financial-profile`
 - `200 OK`, `ETag: "3"`
@@ -432,7 +434,8 @@
 - `fixedByRule`: SPEC §3.A 카테고리 규칙으로 `FIXED`가 되는지. `recurrenceExcluded`: 반복 판정 제외 목록인지.
 - `displayName` (2026-12-03 P6-7d 개선 WU-D, 결정 D5): 화면 표시용 한국어 이름. **표시 전용**이다 — 요청·CSV·저장·분석 값은 계속 `code`이고, `displayName`을 요청 값으로 보내면 기존처럼 `400`. 22개: Restaurants 외식, Fast Food 패스트푸드, Coffee Shops 카페, Alcohol & Bars 주류·주점, Food & Dining 기타 식비, Groceries 장보기, Gas & Fuel 주유·연료비, Shopping 쇼핑, Electronics & Software 전자제품·소프트웨어, Entertainment 공연·여가, Movies & DVDs 영화·영상, Music 음악, Television TV·OTT, Haircut 미용, Home Improvement 인테리어·집수리, Mortgage & Rent 주거비, Utilities 공과금, Internet 인터넷, Mobile Phone 휴대폰 요금, Auto Insurance 자동차 보험, Credit Card Payment 카드 대금, Paycheck 급여. 코드·순서·규칙·`Credit Card Payment` 제외·`Paycheck` 정책은 바뀌지 않는다.
 ### 4.6 제공하지 않는 것
-- CSV 거래의 수정·삭제, 삭제된 수동 거래 되살리기, 업로드 취소, 회원 탈퇴.
+- CSV 거래의 수정·삭제, 삭제된 수동 거래 되살리기, 업로드 취소.
+- (2026-12-16 PY Y0, 사용자 승인 C2) 이전 문구의 "회원 탈퇴"는 지원 대상으로 바뀌었다. Y3 구현 전까지는 실제로 제공되지 않는다. 계약은 §10.4.
 - 데모 데이터를 다시 올리고 싶으면 새 계정으로 업로드한다.
 ## 5. 분석 결과
 ### 5.0 공통 규칙 (예측이 필요한 조회, 2026-12-01 P6-0 사용자 승인)
@@ -981,6 +984,7 @@
 - 관리자 API도 점검 중 허용이며, 인증·권한 확인은 건너뛰지 않는다.
 - `grantedAt`은 마지막 `ROLE_GRANT`·`BOOTSTRAP_PROMOTE` 감사 기록 시각이다(감사 기록이 없으면 `null`).
 - 관리자용 사용자 검색·목록 API, 다른 사용자의 금융 데이터 API는 없다(D15, SPEC §10.5).
+- (PY Y0, 2026-12-16 사용자 승인 명세, 미구현) Y1부터 `GET /api/v1/admin/admins` 항목에 `nickname`(문자열\|`null`)을 보조 정보로 추가한다(`{"userId","email","nickname","grantedAt"}`). 권한 판정·대상 지정에 쓰지 않으며 사용자 검색·전체 목록 API는 계속 없다. Y3부터 `GET /api/v1/admin/audit-logs`에 `ACCOUNT_WITHDRAWAL` action이 나타난다(§10.4).
 - (X7 2026-12-11 DONE) 세부:
   - 역할 변경 요청의 `role`이 없거나 두 값 밖이면 `400 INVALID_REQUEST`(`errors[].field = role`). 경로 `userId` 형식 오류도 `400`. 바뀐 경우에만 대상의 `token_version`이 오르고(기존 토큰 401) 감사 1건이 남는다. `503 RESOURCE_BUSY`는 `Retry-After: 5`, 자동 재시도 없음.
   - `GET /api/v1/admin/admins`: `userId` 오름차순. `grantedAt`은 KST 초 단위이고 감사 기록이 없으면 `null`.
@@ -1037,3 +1041,50 @@
 - 소득 시뮬레이션(§5.4) 추가 필드의 오류 (X12, 2026-12-14 구현): 현재 유형이 `NONE`·`IRREGULAR`인데 `requestedMonthlyIncome > 0`이고 `payCycle`이 없으면 `400`(`field = payCycle`, reason `NONE`은 기존 그대로, `IRREGULAR`은 `must be provided when current payCycle is IRREGULAR and requestedMonthlyIncome is greater than 0`, 문구는 둘 다 "변경할 소득 유형을 함께 입력해 주세요." — X11 문구에서의 의도적 변경), 대상 `NONE`인데 `requestedMonthlyIncome > 0`이면 `400`(`field = requestedMonthlyIncome`, reason `must be 0 when payCycle is NONE`).
 - (X12 구현 2026-12-14) `IRREGULAR`: `payAmount` 0이 아니면 reason `must be 0 when payCycle is IRREGULAR`, 일정 필드에 값이 있으면 reason `must be null when payCycle is IRREGULAR`. `expectedMonthlyIncome` 오류: 프로필 범위 reason `must be greater than or equal to 0`·`must be less than or equal to 999999999999`, 런웨이 가정 형식·범위 reason `must be an integer between 0 and 999999999999`, 다른 유형에서 null이 아닌 값 reason `must be null when payCycle is {유형}`(비워야 할 필드 중 마지막 순서). 런웨이 가정의 상속 규칙(V6): `IRREGULAR` 유지 + 생략 → 저장값, 명시 null → 미입력, `IRREGULAR`로 전환 → 보낸 값만, 다른 유형으로 전환 → 물려받지 않음. 소득 시뮬레이션의 "N = C이면 회당 금액 유지"는 같은 유형·같은 실제 지급 일정일 때만 적용한다(SPEC §10.9 X12 구현).
 - 새 이름 매핑(§8.1에 구현 때 추가): `work_days` ↔ `workDays`, `expected_monthly_income` ↔ `expectedMonthlyIncome`, `budget_basis` ↔ `budgetBasis`, `email_verified_at` → `emailVerified`(boolean으로 변환), `token_version` → JWT `ver`.
+## 10. PY 계정 프로필·회원 탈퇴 API (2026-12-16 Y0 최종 명세, **Y1~Y3 미구현**)
+> 정책은 SPEC §11, DB는 SCHEMA §13, 상세 설계는 `docs/design/PY_ACCOUNT_PROFILE_WITHDRAWAL_DESIGN.md`(v3). 새 요청 DTO는 엄격 DTO(§1.5 F7). 새 오류 코드는 없다. 판정 순서 401 → 503 → 403 → 404 → 요청 제한·입력·업무.
+> 선택 정보(SPEC §11.1): 회원가입 필수 입력은 이메일·비밀번호 그대로이고 닉네임·프로필 사진은 선택이다. 닉네임·사진 등록 여부는 금융 서비스 이용 조건(이메일 인증 게이트 등)과 무관하다. 닉네임이 `NULL`이면 계정 메뉴는 이메일을, 사진이 `NULL`이면 기본 사용자 아이콘을 표시하며 기본 아이콘은 프론트엔드가 처리한다(서버는 기본 이미지를 저장·제공하지 않는다). 사진 등록·변경은 이메일 인증 완료 후에만 가능하다.
+### 10.1 `profile_version`·ETag
+- `GET /api/v1/me`가 `ETag: "<profileVersion>"`과 추가 필드 `nickname`(문자열\|`null`)·`hasProfileImage`(boolean)·`profileImageUpdatedAt`(KST 초\|`null`)을 준다(기존 필드 불변).
+- `PATCH /api/v1/me`, `PUT`·`DELETE /api/v1/me/profile-image`는 `If-Match` 필수: 누락·형식 오류 `400 INVALID_REQUEST`(기존 문구), 불일치 `409 CONCURRENT_MODIFICATION`(기존 문구). no-op도 먼저 검사하고, 성공 응답은 새 `ETag`(no-op은 같은 값). 가입 직후 `profileVersion = 0`.
+### 10.2 닉네임 — `PATCH /api/v1/me` (Y1, 이메일 인증 예외, 점검 중 차단)
+- 처리 순서: 문자열 또는 `null` → NFC → 앞뒤 공백 제거 → 빈 값이면 `NULL` → 내부 공백 → 길이 2~12(코드 포인트) → 허용 문자(한글 완성형·ASCII 영문·숫자·`_`·`-`) → 예약어 9개(SPEC §11.2: `관리자`, `운영자`, `시스템`, `핀스코프`, `FinScope`, `admin`, `administrator`, `system`, `operator`).
+- 입력: 필드 누락 `400`(`must be present`), `null`·빈 문자열 → 비우기. 성공 `200` + `GET /api/v1/me` 본문 + 새 `ETag`. 정규화 결과가 기존과 같으면 no-op.
+- `errors[]`(`field = nickname`):
+
+  | reason | 문구 |
+  |---|---|
+  | `must be present` | 변경할 닉네임 정보를 보내 주세요. |
+  | `must be a string` | 닉네임은 문자로 입력해 주세요. |
+  | `must not contain spaces` | 닉네임 중간에는 공백을 사용할 수 없습니다. |
+  | `must be between 2 and 12 characters` | 닉네임은 2~12자로 입력해 주세요. |
+  | `must contain only Korean, letters, digits, '_' or '-'` | 닉네임은 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다. |
+  | `is reserved` | 사용할 수 없는 닉네임입니다. 다른 닉네임을 입력해 주세요. |
+- 오류: `400`, `401`, `409`, 점검 `503`, `503 RESOURCE_BUSY`(`Retry-After: 5`).
+### 10.3 프로필 사진 (Y2)
+| 메서드·경로 | 이메일 인증 | 요청 → 응답 | 주요 오류 |
+|---|---|---|---|
+| `GET /api/v1/me/profile-image` | 예외 | → `200 image/jpeg`(256×256), 미등록 `204` | `401`, 점검 `503`, 키는 있는데 파일 없음·읽기 실패 `500` |
+| `PUT /api/v1/me/profile-image` | 필요 | `If-Match` + `multipart/form-data` 파트 `file`(JPEG·PNG, 2MB, 64~4096px) → `200` 내 정보 본문 + 새 `ETag` | `401`, 점검 `503`, `403 EMAIL_NOT_VERIFIED`, `429`(사용자 1시간 10회, `Retry-After`), `413 FILE_TOO_LARGE`, `400`(`If-Match`·`file`), `409`, `503 RESOURCE_BUSY` |
+| `DELETE /api/v1/me/profile-image` | 예외 | `If-Match` → `200` 내 정보 본문 + `ETag`(미등록이면 no-op) | `401`, 점검 `503`, `400`, `409`, `503 RESOURCE_BUSY` |
+- `PUT` 순서: 인증 → 점검 → 이메일 인증 → 사전 검사 필터(요청 제한 1 증가, `Content-Length` > 2MB + 64KiB면 본문 없이 `413`) → 멀티파트 해석 → `If-Match` → 크기(2MB 정확히 허용) → 시그니처 → 헤더 해상도(디코딩 전) → 디코딩·재인코딩. 요청 제한은 성공·실패와 관계없이 시도 수다.
+- `file` 오류: `must not be empty` "사진 파일을 선택해 주세요." / `must be a JPEG or PNG image` "JPG 또는 PNG 사진만 올릴 수 있습니다." / `must be between 64x64 and 4096x4096 pixels` "가로·세로 64~4096픽셀 사진을 올려 주세요." / `could not be read as an image` "사진을 읽을 수 없습니다. 다른 사진을 선택해 주세요." 2MB 초과 `413` "프로필 사진은 2MB 이하로 올려 주세요."
+- 응답 헤더(`200`): `Content-Type: image/jpeg`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename="profile.jpg"`, `Cache-Control: no-store`(`204`도 `no-store`). 저장 키·경로·원본 파일명은 어떤 응답에도 없다.
+- Vue: axios `responseType: 'blob'` → `URL.createObjectURL`, `profileImageUpdatedAt`이 바뀔 때만 다시 받고 변경·삭제·로그아웃·탈퇴·401 때 `revokeObjectURL`. `200` 외에는 기본 아이콘.
+### 10.4 회원 탈퇴 — `POST /api/v1/me/withdrawal` (Y3, 이메일 인증 예외, 점검 중 차단)
+- 요청 `{"currentPassword":"…"}`(필수만 검사) → `204`. `Idempotency-Key`는 받지 않는다.
+- 오류: `401`(토큰 무효, 이미 탈퇴, 기존 JWT 재사용·재전송, 처리 중 `token_version` 변경), 점검 `503`, `400 INVALID_REQUEST`(`currentPassword` 누락 "현재 비밀번호를 입력해 주세요."·알 수 없는 필드), `429 TOO_MANY_REQUESTS`(사용자 15분 불일치 5회, 비밀번호 변경과 같은 카운터 공유, `Retry-After`), `400 CURRENT_PASSWORD_MISMATCH`, `409 CONCURRENT_MODIFICATION`(방어), `409 LAST_ADMIN_REQUIRED`("관리자는 최소 1명 필요합니다. 다른 사용자에게 관리자 권한을 부여한 후 탈퇴해 주세요."), `503 RESOURCE_BUSY`(`Retry-After: 5`).
+- 성공 시 감사 `ACCOUNT_WITHDRAWAL` 1건(`actorUserId = null`, `targetType = USER`, `targetId` = 삭제된 id, `detail` = `source`·`role`·`userCreatedAt`·서버 생성 `requestId`). 실패한 요청은 감사가 없다.
+- 탈퇴와 겹친 같은 사용자의 진행 중 요청이 FK 위반으로 끝나면 `401`(SPEC §11.4 조건), 그 밖의 무결성 오류는 `500`.
+- 프론트는 탈퇴 요청의 `401`을 완료로 처리하고 토큰·캐시·Object URL을 정리한다. 탈퇴 안내 메일은 없다.
+### 10.5 접근 정책 (Y3 완료 시 운영 엔드포인트 50 → 55)
+| 분류 | 현재 | Y3 후 | 추가된 엔드포인트 |
+|---|---|---|---|
+| PUBLIC | 11 | 11 | — |
+| JWT(이메일 인증 예외 + 점검 허용) | 3 | 3 | — |
+| JWT(이메일 인증 예외 + 점검 차단, 신규 분류) | — | 4 | `PATCH /api/v1/me`, `GET`·`DELETE /api/v1/me/profile-image`, `POST /api/v1/me/withdrawal` |
+| JWT_SPECIAL | 1 | 1 | — |
+| EMAIL_VERIFIED | 17 | 18 | `PUT /api/v1/me/profile-image` |
+| ADMIN | 18 | 18 | — |
+- 변경: `POST /api/v1/auth/signup`(요청 필드), `GET /api/v1/me`·`GET /api/v1/admin/admins`(응답 필드·헤더).
+- 이름 매핑(§8.1에 구현 때 추가): `nickname` ↔ `nickname`, `profile_version` → `ETag`, `profile_image_key` → 외부 노출 없음(`hasProfileImage`), `profile_image_updated_at` ↔ `profileImageUpdatedAt`.

@@ -7,6 +7,7 @@
 - 금액: 원 단위 `BIGINT`. 소수가 생기는 계산 결과만 `NUMERIC`.
 - 상태값: `VARCHAR` + `CHECK` 제약 (PostgreSQL `ENUM` 타입은 값 추가·삭제가 번거로워서 쓰지 않음).
 - 사용자 데이터 FK는 `ON DELETE CASCADE` (회원 탈퇴 시 함께 삭제).
+  - (PY Y0, 2026-12-16 사용자 승인 명세, 미구현) 회원 탈퇴는 PY Y3에서 `DELETE FROM users` 물리 삭제로 구현한다. 사용자 데이터는 이 CASCADE, 운영 데이터 작성자는 아래 SET NULL 예외를 그대로 쓴다(§13.3).
   - **예외 (PX, 2026-12-09 X0 반영, V8~V11 구현, §12):** 운영 데이터의 작성자·행위자 FK(`notices.created_by`·`updated_by`, `maintenance_windows.created_by`·`updated_by`, `service_mode.updated_by`, `admin_audit_logs.actor_user_id`)는 `ON DELETE SET NULL`이다. 관리자가 탈퇴해도 공지·점검 기록·감사 기록은 남아야 하기 때문이다. 사용자 소유 데이터(`account_tokens` 포함)는 계속 CASCADE다.
 - 마이그레이션은 Flyway로 관리한다 (`V1__init.sql`부터).
 - `WHERE`가 붙은 UNIQUE(부분 유니크)는 테이블 제약이 아니라 `CREATE UNIQUE INDEX ... WHERE ...`로 만든다. PostgreSQL 테이블 제약 문법은 `WHERE`를 지원하지 않는다.
@@ -501,3 +502,29 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `ck_fp_expected_only_irregular`: `CHECK (pay_cycle = 'IRREGULAR' OR expected_monthly_income IS NULL)`.
 - 기존 행: `expected_monthly_income = NULL`이라 모두 만족한다.
 - (2026-12-14 X12 DONE·로컬 커밋: `V13__irregular_income.sql`) 컬럼 추가 1문장(NULL 허용, DEFAULT 없음) + 제약 추가 2문장(`ck_fp_expected_monthly_income`·`ck_fp_expected_only_irregular`) + 제약 교체 4문장(`ck_fp_pay_cycle`·`ck_fp_pay_cycle_fields` DROP·ADD 두 쌍), 모두 7문장이다. 데이터 UPDATE·백필·인덱스 변경 없음. `soloproject_test`에만 적용(체크섬 -1070917741), 개발·수동 DB 미적용, V1~V12 불변(V8 -1580981439, V9 -2098650743, V10 1807263998, V11 871991750, V12 1732097778). `ck_fp_expected_monthly_income`은 NULL을 통과시키는데 NULL = 미입력이 의도한 값이라 COALESCE를 쓰지 않는다(AGENTS §8, NULL 행 거부·허용은 `SchemaConstraintTest$FinancialProfiles` V13 3건). 알림 payload의 `budget_basis`는 JSONB 키라 마이그레이션이 필요 없다.
+## 13. PY 예정 스키마 V14~V16 (2026-12-16 Y0 최종 명세, **미작성·미적용**)
+> V1~V13은 바꾸지 않는다. 각 V는 해당 기능 코드와 같은 커밋으로 나간다(SPEC §10.10). 적용은 `soloproject_test`만이고 개발·수동 DB 적용은 별도 승인이다(AGENTS §9.4). 새 Flyway clean·TRUNCATE·DROP 경로는 없다(8 그대로). 설계 `docs/design/PY_ACCOUNT_PROFILE_WITHDRAWAL_DESIGN.md`(v3) §9.
+### 13.1 V14 — `users` 닉네임·프로필 버전 (Y1)
+- `nickname VARCHAR(12) NULL`, `profile_version BIGINT NOT NULL DEFAULT 0`.
+- `ck_users_nickname_format`: `CHECK (nickname IS NULL OR (char_length(nickname) BETWEEN 2 AND 12 AND nickname !~ '[[:space:]]'))`. 허용 문자·예약어·NFC·앞뒤 공백 제거는 애플리케이션 검증이다. 빈 문자열은 길이 조건으로 거부되며 앱은 빈 값을 `NULL`로 저장한다.
+- `ck_users_profile_version`: `CHECK (profile_version >= 0)`.
+- 기존 행: `nickname = NULL`, `profile_version = 0`(상수 DEFAULT라 테이블을 다시 쓰지 않는다). 유일 인덱스 없음(중복 허용).
+### 13.2 V15 — `users` 프로필 사진 (Y2)
+- `profile_image_key VARCHAR(40) NULL`(서버 생성 `소문자 UUID.jpg`), `profile_image_updated_at TIMESTAMPTZ NULL`.
+- `ck_users_profile_image_key`: `CHECK (profile_image_key IS NULL OR profile_image_key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$')`.
+- `ck_users_profile_image_pair`: `CHECK (num_nonnulls(profile_image_key, profile_image_updated_at) IN (0, 2))`(NULL 안전, AGENTS §8).
+- 파일 자체는 DB 밖(로컬 폴더). DB가 참조하지 않는 서버 형식 파일은 고아다.
+### 13.3 V16 — 회원 탈퇴 감사 action (Y3)
+- `admin_audit_logs`의 `ck_admin_audit_logs_action`을 같은 이름으로 DROP → ADD하며 기존 목록에 `ACCOUNT_WITHDRAWAL`을 더한다. 기존 행 불변, `target_type`은 기존 `USER`를 쓴다. §12.3의 "V9에서 PX 전체 목록을 한 번에 정의" 서술은 PX 범위의 설명이며 이 교체는 PY의 의도된 변경이다.
+- 탈퇴 감사 행: `actor_user_id = NULL`, `target_type = 'USER'`, `target_id` = 삭제된 사용자 id(FK 없음, IDENTITY라 재사용 안 됨), `detail` = `source`·`role`·`userCreatedAt`·서버 생성 `requestId`만.
+- 탈퇴 시 테이블 처리(스키마 변경 없음):
+
+| 테이블 | 참조 | 탈퇴 시 |
+|---|---|---|
+| `financial_profiles`, `import_batches`, `idempotency_keys`, `transactions`, `monthly_pattern_snapshots`, `outbox_events`, `outbox_recoveries`, `alerts`, `account_tokens` | `user_id` `ON DELETE CASCADE` | 삭제 (`transactions.refund_of_id`·`fk_recovery_active` NO ACTION은 같은 문장의 문장 끝 검사로 통과) |
+| `admin_audit_logs` | `actor_user_id` SET NULL, `target_id` FK 없음 | 보존 + `ACCOUNT_WITHDRAWAL` 1건 |
+| `notices`, `maintenance_windows`, `service_mode` | 작성자 FK SET NULL | 보존 |
+| `processed_events` | 사용자 참조 없음 | 변경 없음 |
+- Y3 구현 전 `pg_constraint`로 실제 FK 정의를 TEST DB에서 다시 확인하고, `users(id)`를 참조하는 FK 목록을 23503 처리 허용 목록과 맞춘다(SPEC §11.4).
+### 13.4 P7-B
+- P7-B 초안의 거래 부분 인덱스 후보는 V16 뒤 번호로 미룬다(측정 근거가 있을 때만, 별도 승인).
