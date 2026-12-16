@@ -132,6 +132,31 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query(nativeQuery = true, value = "UPDATE users SET nickname = :nickname, profile_version = profile_version + 1 WHERE id = :id")
     int updateNickname(@Param("id") long id, @Param("nickname") String nickname);
 
+    // ------------------------------------------------------------------ 프로필 사진 (PY Y2, SPEC §11.3)
+
+    /** 프로필 사진 트랜잭션에서 잠근 뒤 읽는 값. 키는 서비스 안에서만 쓰고 응답·로그에 내보내지 않는다 */
+    interface ProfileImageState {
+        String getProfileImageKey();
+
+        long getProfileVersion();
+    }
+
+    @Query(nativeQuery = true, value = "SELECT profile_image_key AS profileImageKey, profile_version AS profileVersion FROM users WHERE id = :id")
+    Optional<ProfileImageState> findProfileImageState(@Param("id") long id);
+
+    /**
+     * 사진 키·변경 시각과 {@code profile_version + 1}을 한 문장으로 쓴다(등록·변경은 새 키와 시각, 삭제는 둘 다 NULL). 값이 실제로 바뀔 때만 호출한다.
+     * token_version·ledger_version·analysis_version을 바꾸지 않고 Outbox 이벤트를 만들지 않는다. 호출자는 반환값이 1인지 확인한다.
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = "UPDATE users SET profile_image_key = :imageKey, profile_image_updated_at = :updatedAt, "
+            + "profile_version = profile_version + 1 WHERE id = :id")
+    int updateProfileImage(@Param("id") long id, @Param("imageKey") String imageKey, @Param("updatedAt") Instant updatedAt);
+
+    /** 고아 정리의 삭제 직전 재확인 (설계 §8.3 조건 3): 이 이름을 참조하는 사용자가 있는가 */
+    @Query(nativeQuery = true, value = "SELECT EXISTS(SELECT 1 FROM users WHERE profile_image_key = :name)")
+    boolean profileImageKeyReferenced(@Param("name") String name);
+
     // ------------------------------------------------------------------ 잠금 순서 ① users (SPEC §3.0, AGENTS §2)
     // 트랜잭션 시작 직후 네이티브 쿼리로 바로 잠근다. 버전 증가는 실제 변경이 확정된 뒤 같은 트랜잭션 끝에서 한다.
 

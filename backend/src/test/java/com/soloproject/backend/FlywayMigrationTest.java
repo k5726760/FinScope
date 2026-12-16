@@ -30,6 +30,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
     // 2026-12-13 PX X9: V11 maintenance_windows·service_mode 추가
     // 2026-12-14 PX X11: V12 financial_profiles.work_days·소득 유형 제약 (새 테이블 없음)
     // 2026-12-16 PY Y1: V14 users.nickname·profile_version (새 테이블 없음)
+    // 2026-12-16 PY Y2: V15 users.profile_image_key·profile_image_updated_at (새 테이블 없음)
     private static final List<String> SCHEMA_TABLES = List.of("account_tokens", "admin_audit_logs", "alerts", "financial_profiles", "idempotency_keys",
             "import_batches", "maintenance_windows", "monthly_pattern_snapshots", "notices", "outbox_events", "outbox_recoveries",
             "processed_events", "service_mode", "transactions", "users");
@@ -50,7 +51,7 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
 
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(Arrays.stream(flyway.info().applied()).map(MigrationInfo::getVersion).map(Object::toString))
-                .contains("1", "2", "3", "4", "5", "9", "10", "11", "12", "13", "14");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
+                .contains("1", "2", "3", "4", "5", "9", "10", "11", "12", "13", "14", "15");   // V2 import_batches.warnings (P3), V3 분석 정밀도 확대 (P5 5-1), V4 스냅샷 확장 (P5 5-6), V5 복구 상태 (P5 5-8)
         assertThat(Arrays.stream(flyway.info().applied()).allMatch(m -> m.getState().isApplied())).isTrue();
 
         List<String> tables = jdbcTemplate.queryForList(
@@ -290,7 +291,8 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
         assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '13'", Boolean.class)).isTrue();
         assertThat(flyway.info().pending()).isEmpty();
         // PY Y1(2026-12-16, 의도된 변경): V14가 생겨 최신 버전은 14다. V13 적용 여부는 위 success로 확인하고, 최신 버전 단언은 V14 테스트에도 있다
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("14");
+        // PY Y2(2026-12-16, 의도된 변경): V15가 생겨 최신 버전은 15다(V15 테스트에도 같은 단언)
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("15");
 
         String sql;
         try (java.io.InputStream in = getClass().getResourceAsStream("/db/migration/V13__irregular_income.sql")) {
@@ -345,7 +347,8 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
                 .isEqualTo(-1070917741);   // V13 체크섬 그대로 (V1~V13 불변)
         assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '14'", Boolean.class)).isTrue();
         assertThat(flyway.info().pending()).isEmpty();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("14");
+        // PY Y2(2026-12-16, 의도된 변경): V15가 생겨 최신 버전은 15다. V14 적용 여부는 위 success로 확인한다
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("15");
 
         // 새 컬럼을 넣지 않은 행(V14 전 행과 같은 모양)은 nickname NULL·profile_version 0이고 다른 값은 넣은 그대로다
         jdbcTemplate.update("INSERT INTO users (email, password_hash, role, ledger_version, analysis_version, token_version) "
@@ -370,6 +373,73 @@ class FlywayMigrationTest extends PostgresIntegrationTest {
                 "ALTER TABLE USERS\n    ADD CONSTRAINT CK_USERS_NICKNAME_FORMAT\n        CHECK (NICKNAME IS NULL OR (CHAR_LENGTH(NICKNAME) BETWEEN 2 "
                         + "AND 12 AND NICKNAME !~ '[[:SPACE:]]'))",
                 "ALTER TABLE USERS ADD CONSTRAINT CK_USERS_PROFILE_VERSION CHECK (PROFILE_VERSION >= 0)");
+    }
+
+    /**
+     * V15 프로필 사진 (PY Y2, SCHEMA §13.2): users에 profile_image_key(VARCHAR(40) NULL)·profile_image_updated_at(TIMESTAMPTZ NULL) 컬럼과
+     * 두 CHECK(키 형식·짝)가 있고 사진 인덱스는 없다. V8~V14 체크섬은 그대로다(V1~V14 불변). V15 파일은 users의 컬럼 추가와 제약 추가만 한다
+     * (UPDATE·DELETE·INSERT·TRUNCATE·DROP·인덱스·DEFAULT 없음 → 기존 행의 다른 값을 바꾸지 않고 두 컬럼 NULL). clean 없이 현재 스키마와
+     * 클래스패스의 파일만 읽는다(새 파괴적 경로 없음). 실제 V14 → V15 업그레이드 위의 기존 행은 이 테스트가 만들지 않는다.
+     */
+    @Test
+    void v15AddsProfileImageColumnsWithoutTouchingRows() throws Exception {
+        assertThat(jdbcTemplate.queryForList("SELECT column_name || ':' || data_type || ':' || coalesce(character_maximum_length::text, '-') "
+                + "|| ':' || is_nullable || ':' || coalesce(column_default, '-') FROM information_schema.columns "
+                + "WHERE table_schema = 'public' AND table_name = 'users' AND column_name IN ('profile_image_key', 'profile_image_updated_at') "
+                + "ORDER BY column_name", String.class))
+                .containsExactly("profile_image_key:character varying:40:YES:-", "profile_image_updated_at:timestamp with time zone:-:YES:-");
+        assertThat(jdbcTemplate.queryForList("SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint "
+                + "WHERE conrelid = 'users'::regclass AND conname IN ('ck_users_profile_image_key', 'ck_users_profile_image_pair') "
+                + "ORDER BY conname", String.class)).satisfiesExactly(
+                c -> assertThat(c).startsWith("ck_users_profile_image_key CHECK").contains("profile_image_key IS NULL",
+                        "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", ".jpg$"),
+                c -> assertThat(c).startsWith("ck_users_profile_image_pair CHECK").contains("num_nonnulls(profile_image_key, profile_image_updated_at)",
+                        "0", "2"));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM pg_indexes WHERE tablename = 'users' AND indexdef ILIKE '%profile_image%'",
+                Integer.class)).isZero();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '8'", Integer.class))
+                .isEqualTo(-1580981439);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '9'", Integer.class))
+                .isEqualTo(-2098650743);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '10'", Integer.class))
+                .isEqualTo(1807263998);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '11'", Integer.class))
+                .isEqualTo(871991750);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '12'", Integer.class))
+                .isEqualTo(1732097778);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '13'", Integer.class))
+                .isEqualTo(-1070917741);
+        assertThat(jdbcTemplate.queryForObject("SELECT checksum FROM flyway_schema_history WHERE version = '14'", Integer.class))
+                .isEqualTo(1933445726);   // V14 체크섬 그대로 (V1~V14 불변)
+        assertThat(jdbcTemplate.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '15'", Boolean.class)).isTrue();
+        assertThat(flyway.info().pending()).isEmpty();
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("15");
+
+        // 새 컬럼을 넣지 않은 행(V15 전 행과 같은 모양)은 두 사진 컬럼이 NULL이고 다른 값은 넣은 그대로다
+        jdbcTemplate.update("INSERT INTO users (email, password_hash, role, ledger_version, analysis_version, token_version, nickname, "
+                + "profile_version) VALUES ('v15-legacy@example.com', '$2a$10$legacyhashB', 'ROLE_ADMIN', 5, 2, 3, '핀플래너', 4)");
+        assertThat(jdbcTemplate.queryForObject("SELECT concat_ws('|', email, password_hash, role, ledger_version, analysis_version, "
+                + "token_version, nickname, profile_version, coalesce(profile_image_key, 'NULL'), "
+                + "coalesce(profile_image_updated_at::text, 'NULL')) FROM users WHERE email = 'v15-legacy@example.com'", String.class))
+                .isEqualTo("v15-legacy@example.com|$2a$10$legacyhashB|ROLE_ADMIN|5|2|3|핀플래너|4|NULL|NULL");
+
+        String sql;
+        try (java.io.InputStream in = getClass().getResourceAsStream("/db/migration/V15__users_profile_image.sql")) {
+            assertThat(in).isNotNull();
+            sql = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String code = sql.lines().map(l -> l.replaceAll("--.*$", "")).collect(java.util.stream.Collectors.joining("\n"))
+                .toUpperCase(java.util.Locale.ROOT);
+        List<String> statements = Arrays.stream(code.split(";")).map(String::strip).filter(st -> !st.isEmpty()).toList();
+        assertThat(statements).hasSize(4).allSatisfy(st -> assertThat(st).startsWith("ALTER TABLE USERS"))
+                .noneSatisfy(st -> assertThat(st).containsAnyOf("UPDATE ", "DELETE", "INSERT", "TRUNCATE", "DROP", "INDEX", "DEFAULT"));
+        assertThat(statements.subList(0, 2)).containsExactly(
+                "ALTER TABLE USERS ADD COLUMN PROFILE_IMAGE_KEY VARCHAR(40) NULL",
+                "ALTER TABLE USERS ADD COLUMN PROFILE_IMAGE_UPDATED_AT TIMESTAMPTZ NULL");
+        assertThat(statements.get(2)).contains("ADD CONSTRAINT CK_USERS_PROFILE_IMAGE_KEY", "PROFILE_IMAGE_KEY IS NULL");
+        assertThat(statements.get(3)).contains("ADD CONSTRAINT CK_USERS_PROFILE_IMAGE_PAIR",
+                "NUM_NONNULLS(PROFILE_IMAGE_KEY, PROFILE_IMAGE_UPDATED_AT) IN (0, 2)");
     }
 
     /**

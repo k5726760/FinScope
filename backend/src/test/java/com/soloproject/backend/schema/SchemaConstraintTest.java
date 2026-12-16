@@ -147,6 +147,44 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertThatCode(() -> jdbcTemplate.update("UPDATE users SET profile_version = 9223372036854775807 WHERE id = ?", userId))
                     .doesNotThrowAnyException();
         }
+
+        /**
+         * PY Y2 V15 (SCHEMA §13.2, AGENTS §8): 사진 키는 NULL이거나 소문자 UUID + .jpg, 키와 등록 시각은 함께 NULL이거나 함께 값이 있다.
+         * NULL 조합(키만·시각만)과 형식 위반 행을 직접 넣어 CHECK가 거부하는지 확인한다(NULL 결과로 통과하는 허점 없음).
+         */
+        @Test
+        void profileImageKeyFormatAndPairAreEnforcedIncludingNulls() {
+            String ok = "0f8fad5b-d9cb-469f-a165-70867728950e.jpg";
+            assertThat(jdbcTemplate.queryForObject("SELECT num_nonnulls(profile_image_key, profile_image_updated_at) FROM users WHERE id = ?",
+                    Integer.class, userId)).isZero();
+            assertThatCode(() -> jdbcTemplate.update("UPDATE users SET profile_image_key = ?, profile_image_updated_at = now() WHERE id = ?",
+                    ok, userId)).doesNotThrowAnyException();
+            assertThatCode(() -> jdbcTemplate.update("UPDATE users SET profile_image_key = NULL, profile_image_updated_at = NULL WHERE id = ?",
+                    userId)).doesNotThrowAnyException();
+            // 짝 위반: 키만 / 시각만
+            assertThatThrownBy(() -> jdbcTemplate.update("UPDATE users SET profile_image_key = ? WHERE id = ?", ok, userId))
+                    .hasMessageContaining("ck_users_profile_image_pair");
+            assertThatThrownBy(() -> jdbcTemplate.update("UPDATE users SET profile_image_updated_at = now() WHERE id = ?", userId))
+                    .hasMessageContaining("ck_users_profile_image_pair");
+            assertThatThrownBy(() -> jdbcTemplate.update("INSERT INTO users (email, password_hash, role, profile_image_key) "
+                    + "VALUES ('pi1@example.com', 'x', 'ROLE_USER', ?)", ok)).hasMessageContaining("ck_users_profile_image_pair");
+            assertThatThrownBy(() -> jdbcTemplate.update("INSERT INTO users (email, password_hash, role, profile_image_updated_at) "
+                    + "VALUES ('pi2@example.com', 'x', 'ROLE_USER', now())")).hasMessageContaining("ck_users_profile_image_pair");
+            // 형식 위반(시각을 함께 넣어 짝 조건과 분리)
+            for (String bad : new String[] {"", "x.jpg", ok.toUpperCase(), ok.replace(".jpg", ".png"), "../" + ok.substring(3),
+                    ok.replace("-", ""), " " + ok.substring(1), ok.substring(0, 39) + "x", "0f8fad5b-d9cb-469f-a165-70867728950g.jpg"}) {
+                assertThatThrownBy(() -> jdbcTemplate.update(
+                        "UPDATE users SET profile_image_key = ?, profile_image_updated_at = now() WHERE id = ?", bad, userId))
+                        .as("[" + bad + "]").hasMessageContaining("ck_users_profile_image_key");
+            }
+            // 40자 초과는 컬럼 타입이 먼저 거부(22001)
+            Throwable t = org.assertj.core.api.Assertions.catchThrowable(() -> jdbcTemplate.update(
+                    "UPDATE users SET profile_image_key = ?, profile_image_updated_at = now() WHERE id = ?", "a" + ok, userId));
+            assertThat(((java.sql.SQLException) org.springframework.core.NestedExceptionUtils.getMostSpecificCause(t)).getSQLState())
+                    .isEqualTo("22001");
+            assertThat(jdbcTemplate.queryForObject("SELECT num_nonnulls(profile_image_key, profile_image_updated_at) FROM users WHERE id = ?",
+                    Integer.class, userId)).isZero();   // 거부된 UPDATE는 반영 안 됨
+        }
     }
 
     // ===================================================================== financial_profiles

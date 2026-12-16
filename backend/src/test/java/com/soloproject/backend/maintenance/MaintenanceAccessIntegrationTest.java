@@ -32,6 +32,9 @@ class MaintenanceAccessIntegrationTest extends MaintenanceApiTestSupport {
             new String[] {"POST", "/api/v1/me/income-simulations"}, new String[] {"GET", "/api/v1/me/alerts"},
             new String[] {"PATCH", "/api/v1/me/alerts/1/read"});
 
+    /** PY Y2: 프로필 사진 3개(비금융, 점검 중 차단). 금융 17개 목록은 그대로 두고 별도로 확인한다 */
+    static final List<String> PROFILE_IMAGE_METHODS = List.of("GET", "PUT", "DELETE");
+
     private Res call(String method, String path, String json, String... headers) {
         return switch (method) {
             case "GET" -> get(path, headers);
@@ -89,6 +92,24 @@ class MaintenanceAccessIntegrationTest extends MaintenanceApiTestSupport {
             assertThat(anonymous.json().get("code").asString()).isEqualTo("UNAUTHORIZED");
             assertThat(call(e[0], e[1], "{}", "Authorization", "Bearer not-a-jwt").status()).as(what + " bad jwt").isEqualTo(401);
         }
+        // 1-1) PY Y2 프로필 사진 3개: 인증·미인증 모두 503(PUT의 403 전 503), 토큰 없음 401. 요청 제한을 세지 않고 사진·버전 변화 없음
+        byte[] png = com.soloproject.backend.support.ProfileImageFixtures.png(64, 64, java.awt.Color.RED);
+        for (String m : PROFILE_IMAGE_METHODS) {
+            String what = m + " /api/v1/me/profile-image";
+            for (Account a : new Account[] {verified, unverified}) {
+                String[] h = auth(a, "If-Match", "\"0\"");
+                Res r = switch (m) {
+                    case "PUT" -> putMultipartFile("/api/v1/me/profile-image", "me.png", "image/png", png, false, h);
+                    default -> call(m, "/api/v1/me/profile-image", "{}", h);
+                };
+                assertBlocked(r, code, retryAfter, what + " " + a.email());
+            }
+            assertThat(call(m, "/api/v1/me/profile-image", "{}").status()).as(what + " anonymous").isEqualTo(401);
+        }
+        assertThat(RateLimiterTestAccess.currentCount(rateLimiter,
+                com.soloproject.backend.global.ratelimit.RateLimitPolicy.PROFILE_IMAGE_UPLOAD_USER, Long.toString(verified.id()))).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM users WHERE profile_image_key IS NOT NULL OR profile_version <> 0",
+                Long.class)).isZero();
         // 2) 앞으로 생길 /me 하위 경로도 차단(존재하지 않아도 404 전에 503)
         assertBlocked(get("/api/v1/me/future-api", auth(verified)), code, retryAfter, "future /me");
         // 3) 회원가입: 익명 503(익명 거부 401로 바뀌지 않음), 잘못된 토큰은 401, 사용자 행 없음

@@ -41,7 +41,7 @@ import com.soloproject.backend.maintenance.ServiceModeCache;
  * <p>
  * PX X6 (SPEC §10.4, 2026-12-11 U2 확정): {@value #ME_PATHS} 아래는 <b>기본적으로</b> JWT 인증 + 이메일 인증 완료가 필요하다
  * ({@link EmailVerifiedAuthorizationManager}, 미인증이면 403 EMAIL_NOT_VERIFIED). 이메일 인증 예외는 정확한 메서드·경로 조합
- * ({@link #EMAIL_VERIFICATION_EXEMPT}, X6 3개 → PY Y1 4개)뿐이고 이 예외도 JWT 인증은 필요하다. 규칙 순서는 공개 → 이메일 인증 예외(JWT만) → /me 기본 보호
+ * ({@link #EMAIL_VERIFICATION_EXEMPT}, X6 3개 → PY Y1 4개 → PY Y2 6개)뿐이고 이 예외도 JWT 인증은 필요하다. 규칙 순서는 공개 → 이메일 인증 예외(JWT만) → /me 기본 보호
  * → 관리자 → 나머지 JWT다. 새 /me 하위 API는 자동으로 이메일 인증이 필요하며, 비금융 API를 그 아래에 둘 때는 예외 여부를 명시적으로
  * 결정한다. 기본 보호라서 미인증 사용자가 없는 /me 하위 경로나 지원하지 않는 메서드를 부르면 404·405 대신 403을 받을 수 있다.
  * 판정 순서는 401(JWT·사용자 조회) → (X9 점검 503 자리) → 403 → 404(서비스의 user_id 조건 조회)다.
@@ -89,18 +89,24 @@ public class SecurityConfig {
     public static final String LOGOUT_ALL_PATH = "/api/v1/me/logout-all";
     /** 비밀번호 변경 (X6 이메일 인증 예외, JWT 필요) */
     public static final String PASSWORD_CHANGE_PATH = "/api/v1/me/password";
+    /** PY Y2 프로필 사진 조회·등록·삭제 (JWT 필요. GET·DELETE는 이메일 인증 예외, PUT은 이메일 인증 필요, 셋 다 점검 중 차단) */
+    public static final String PROFILE_IMAGE_PATH = "/api/v1/me/profile-image";
 
     /**
      * PX X6 이메일 인증 예외: 정확한 메서드·경로 조합만 (와일드카드·접두사 없음). JWT 인증은 그대로 필요하다.
      * 예: {@code GET /api/v1/me/password}, {@code POST /api/v1/me}, {@code PUT /api/v1/me/password/x}는 예외가 아니다.
-     * PY Y1(SPEC §10.4 U2 PY 주석, 설계 §7.6): 닉네임 수정 {@code PATCH /api/v1/me}를 더해 3 → 4개. Y2·Y3 API는 해당 단계에서 더한다.
+     * PY Y1(SPEC §10.4 U2 PY 주석, 설계 §7.6): 닉네임 수정 {@code PATCH /api/v1/me}를 더해 3 → 4개.
+     * PY Y2: 프로필 사진 조회 {@code GET}·삭제 {@code DELETE /api/v1/me/profile-image}를 더해 4 → 6개. 사진 등록 {@code PUT}은 예외가 아니다
+     * (이메일 인증 필요). 회원 탈퇴(Y3)는 해당 단계에서 더한다.
      * 이메일 인증 예외라는 이유로 점검 중 허용되지 않는다(점검 허용은 {@link #MAINTENANCE_ALLOWED}, 독립 목록).
      */
     static final RequestMatcher EMAIL_VERIFICATION_EXEMPT = new OrRequestMatcher(
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, ME_PATH),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGOUT_ALL_PATH),
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, PASSWORD_CHANGE_PATH),
-            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, ME_PATH));
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PATCH, ME_PATH),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, PROFILE_IMAGE_PATH),
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, PROFILE_IMAGE_PATH));
 
     /**
      * PY Y1 점검 허용 목록 (SPEC §10.7 PY 주석, 설계 §7.6): 인증된 {@value #ME_PATHS} 요청 중 점검 {@code ON}·{@code UNKNOWN}에도 허용하는 정확한
@@ -116,7 +122,7 @@ public class SecurityConfig {
 
     /**
      * PX X9 점검 차단 대상 (SPEC §10.7 접근표). 익명으로 들어오는 회원가입 POST 하나와, 인증된 요청의 {@value #ME_PATHS} 중 점검 허용 3개를 뺀
-     * 모든 경로(금융 API, PY Y1 닉네임 수정, 앞으로 생길 /me 하위 업무 API). 관리자·로그인·계정 복구·공개 조회는 대상이 아니다.
+     * 모든 경로(금융 API, PY Y1 닉네임 수정, PY Y2 프로필 사진 조회·등록·삭제, 앞으로 생길 /me 하위 업무 API). 관리자·로그인·계정 복구·공개 조회는 대상이 아니다.
      * PY Y1: 빼는 목록을 이메일 인증 예외에서 독립 상수 {@link #MAINTENANCE_ALLOWED}로 바꿨다(이메일 인증 예외가 4개가 되어도 점검 허용은 3개).
      */
     static final RequestMatcher MAINTENANCE_ANONYMOUS_BLOCKED = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, SIGNUP_PATH);
@@ -168,7 +174,7 @@ public class SecurityConfig {
                     // 문서 화면·JSON만 연다. 문서에서 호출하는 업무 API는 아래 규칙대로 JWT가 필요하다.
                     auth.requestMatchers(API_DOC_PATHS).permitAll();
                 }
-                // PX X6: 이메일 인증 예외(JWT만, PY Y1부터 4개) → /me 기본 보호(JWT + 이메일 인증). 예외를 반드시 먼저 둔다
+                // PX X6: 이메일 인증 예외(JWT만, PY Y1부터 4개, PY Y2부터 6개) → /me 기본 보호(JWT + 이메일 인증). 예외를 반드시 먼저 둔다
                 auth.requestMatchers(EMAIL_VERIFICATION_EXEMPT).authenticated();
                 auth.requestMatchers(EMAIL_VERIFICATION_REQUIRED).access(emailVerified);
                 auth.requestMatchers(ADMIN_PATHS).hasRole("ADMIN");   // 역할은 JWT가 아니라 요청마다 읽은 현재 DB 값 (X1)

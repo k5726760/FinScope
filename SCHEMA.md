@@ -511,6 +511,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `ck_users_profile_version`: `CHECK (profile_version >= 0)`.
 - 기존 행: `nickname = NULL`, `profile_version = 0`(상수 DEFAULT라 테이블을 다시 쓰지 않는다). 유일 인덱스 없음(중복 허용).
 ### 13.2 V15 — `users` 프로필 사진 (Y2)
+> **Y2 상태 (Y2 DONE(2026-12-16 로컬 커밋 `feat: PY Y2 프로필 사진 등록·변경·삭제 및 고아 파일 정리 (DONE)`, 해시는 `git log`)):** `V15__users_profile_image.sql` 작성(ALTER TABLE 4문장, 아래 정의 그대로), `soloproject_test`에만 적용(Flyway 체크섬 -760844741). V1~V14 파일 SHA-256·체크섬 불변, 개발·수동 DB 미적용, V16 미작성. 41자 이상 키는 CHECK보다 먼저 컬럼 타입 `VARCHAR(40)`이 거부한다(SQLSTATE 22001). 사진 인덱스 없음(고아 정리의 재확인은 키 1건 `EXISTS`).
 - `profile_image_key VARCHAR(40) NULL`(서버 생성 `소문자 UUID.jpg`), `profile_image_updated_at TIMESTAMPTZ NULL`.
 - `ck_users_profile_image_key`: `CHECK (profile_image_key IS NULL OR profile_image_key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$')`.
 - `ck_users_profile_image_pair`: `CHECK (num_nonnulls(profile_image_key, profile_image_updated_at) IN (0, 2))`(NULL 안전, AGENTS §8).

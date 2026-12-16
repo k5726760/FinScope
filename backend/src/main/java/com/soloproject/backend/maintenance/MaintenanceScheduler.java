@@ -11,6 +11,7 @@ import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
+import com.soloproject.backend.account.profile.image.ProfileImageOrphanCleaner;
 import com.soloproject.backend.importbatch.ImportFileCleaner;
 import com.soloproject.backend.recovery.DeadEventRecoverySweep;
 
@@ -41,6 +42,12 @@ public class MaintenanceScheduler implements AutoCloseable {
     private final SnapshotRetentionJob snapshots;
     /** PX X2. null이면 계정 토큰 정리 일정을 건너뛴다(기존 생성자 호환) */
     private final AccountTokenCleanupJob accountTokens;
+    /**
+     * PY Y2. null이면 프로필 사진 고아 정리 일정을 건너뛴다(기존 생성자 호환). {@code MaintenanceConfig}는 전용 스위치
+     * {@code app.profile-image.cleanup.enabled}가 꺼져 있으면 null을 넘긴다
+     */
+    private final ProfileImageOrphanCleaner profileImages;
+    private final int profileImageMaxFiles;
     private final Map<String, AtomicBoolean> running = new ConcurrentHashMap<>();
 
     public MaintenanceScheduler(MaintenanceProperties props, ThreadPoolTaskExecutor executor,
@@ -55,6 +62,15 @@ public class MaintenanceScheduler implements AutoCloseable {
                                 IdempotencyCleanupJob idempotency, ImportFileCleaner uploads,
                                 OutboxRetentionJob published, SnapshotRetentionJob snapshots,
                                 AccountTokenCleanupJob accountTokens) {
+        this(props, executor, sweep, safety, idempotency, uploads, published, snapshots, accountTokens, null, 0);
+    }
+
+    public MaintenanceScheduler(MaintenanceProperties props, ThreadPoolTaskExecutor executor,
+                                DeadEventRecoverySweep sweep, ForecastSafetyBatch safety,
+                                IdempotencyCleanupJob idempotency, ImportFileCleaner uploads,
+                                OutboxRetentionJob published, SnapshotRetentionJob snapshots,
+                                AccountTokenCleanupJob accountTokens, ProfileImageOrphanCleaner profileImages,
+                                int profileImageMaxFiles) {
         this.props = props;
         this.executor = executor;
         this.sweep = sweep;
@@ -64,6 +80,8 @@ public class MaintenanceScheduler implements AutoCloseable {
         this.published = published;
         this.snapshots = snapshots;
         this.accountTokens = accountTokens;
+        this.profileImages = profileImages;
+        this.profileImageMaxFiles = profileImageMaxFiles;
     }
 
     @Scheduled(fixedDelayString = "${app.maintenance.recovery.interval:10m}")
@@ -108,6 +126,19 @@ public class MaintenanceScheduler implements AutoCloseable {
         }
         submit("accountTokens", t -> accountTokens.runOnce(props.accountTokens().batchSize(),
                 props.accountTokens().maxBatches(), t));
+    }
+
+    /**
+     * PY Y2: 03:40 KST 프로필 사진 고아 정리. 유지보수 스위치와 전용 스위치 {@code app.profile-image.cleanup.enabled}가 둘 다
+     * 켜져 있을 때만 실행한다(둘 다 기본 꺼짐. 개발·MANUAL 자동 실행은 별도 승인). 전용 스위치가 꺼져 있으면 일정은 등록되지만
+     * 아무것도 넣지 않는다. 시간 예산 안에서 한 번 실행하며, 검사 상한은 {@code app.profile-image.cleanup-max-files}다.
+     */
+    @Scheduled(cron = "0 40 3 * * *", zone = ZONE)
+    public void profileImages() {
+        if (profileImages == null) {
+            return;
+        }
+        submit("profileImages", t -> profileImages.purge(profileImageMaxFiles));
     }
 
     @FunctionalInterface

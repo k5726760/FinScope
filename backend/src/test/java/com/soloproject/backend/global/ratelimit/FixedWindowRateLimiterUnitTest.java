@@ -46,12 +46,15 @@ class FixedWindowRateLimiterUnitTest {
                 .containsExactly(10, Duration.ofMinutes(15));
         assertThat(RateLimitPolicy.CURRENT_PASSWORD_MISMATCH_USER)
                 .extracting(RateLimitPolicy::limit, RateLimitPolicy::window).containsExactly(5, Duration.ofMinutes(15));
-        // 전체 버킷 6개, 개별 정책(= overflow 버킷) 5개
+        // PY Y2: 프로필 사진 업로드 사용자 1시간 10회
+        assertThat(RateLimitPolicy.PROFILE_IMAGE_UPLOAD_USER).extracting(RateLimitPolicy::kind, RateLimitPolicy::limit,
+                RateLimitPolicy::window).containsExactly(RateLimitPolicy.Kind.KEYED, 10, Duration.ofHours(1));
+        // 전체 버킷 6개, 개별 정책(= overflow 버킷) 6개 (PY Y2 의도된 변경: 5 → 6)
         assertThat(java.util.Arrays.stream(RateLimitPolicy.values())
                 .filter(p -> p.kind() == RateLimitPolicy.Kind.ENDPOINT_TOTAL)).hasSize(6);
         assertThat(java.util.Arrays.stream(RateLimitPolicy.values())
-                .filter(p -> p.kind() == RateLimitPolicy.Kind.KEYED)).hasSize(5);
-        assertThat(limiter.fixedEntries()).isEqualTo(11);
+                .filter(p -> p.kind() == RateLimitPolicy.Kind.KEYED)).hasSize(6);
+        assertThat(limiter.fixedEntries()).isEqualTo(12);   // PY Y2: 11 → 12
         assertThat(FixedWindowRateLimiter.MAX_KEYS).isEqualTo(10_000);
     }
 
@@ -281,7 +284,7 @@ class FixedWindowRateLimiterUnitTest {
         RateLimiterTestAccess.reset(limiter);
         assertThat(limiter.trackedKeyCount()).isZero();
         assertThat(limiter.keyedEntries()).isZero();
-        assertThat(limiter.fixedEntries()).isEqualTo(11);
+        assertThat(limiter.fixedEntries()).isEqualTo(12);   // PY Y2: 11 → 12
         assertThat(limiter.currentCount(RateLimitPolicy.LOGIN_TOTAL, null)).isZero();
         assertThat(limiter.tryAcquire(RateLimitPolicy.LOGIN_IP, "a").allowed()).isTrue();
     }

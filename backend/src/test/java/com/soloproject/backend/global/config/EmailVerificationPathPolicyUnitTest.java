@@ -11,6 +11,9 @@ import org.springframework.mock.web.MockHttpServletRequest;
  * <p>
  * PY Y1 (2026-12-16, 의도된 계약 변경): 닉네임 수정 {@code PATCH /api/v1/me}가 이메일 인증 예외에 더해져 3 → 4개다. 점검 허용 목록
  * ({@link SecurityConfig#MAINTENANCE_ALLOWED})은 이메일 인증 예외와 독립이며 기존 3개 그대로다.
+ * <p>
+ * PY Y2 (2026-12-16, 의도된 계약 변경): 프로필 사진 조회 {@code GET}·삭제 {@code DELETE /api/v1/me/profile-image}가 더해져 4 → 6개다
+ * (메서드 이름 {@code exactlyFour…} → {@code exactlySix…}). 사진 등록 {@code PUT}은 이메일 인증이 필요하고, 세 사진 API 모두 점검 중 차단이다.
  */
 class EmailVerificationPathPolicyUnitTest {
 
@@ -32,15 +35,34 @@ class EmailVerificationPathPolicyUnitTest {
     }
 
     @Test
-    void exactlyFourMethodAndPathPairsAreExempt() {   // X6 3개 + PY Y1 PATCH /me
+    void exactlySixMethodAndPathPairsAreExempt() {   // X6 3개 + PY Y1 PATCH /me + PY Y2 GET·DELETE /me/profile-image
         assertThat(exempt("GET", "/api/v1/me")).isTrue();
         assertThat(exempt("POST", "/api/v1/me/logout-all")).isTrue();
         assertThat(exempt("PUT", "/api/v1/me/password")).isTrue();
         assertThat(exempt("PATCH", "/api/v1/me")).isTrue();
+        assertThat(exempt("GET", "/api/v1/me/profile-image")).isTrue();
+        assertThat(exempt("DELETE", "/api/v1/me/profile-image")).isTrue();
         assertThat(needsEmailVerification("GET", "/api/v1/me")).isFalse();
         assertThat(needsEmailVerification("POST", "/api/v1/me/logout-all")).isFalse();
         assertThat(needsEmailVerification("PUT", "/api/v1/me/password")).isFalse();
         assertThat(needsEmailVerification("PATCH", "/api/v1/me")).isFalse();
+        assertThat(needsEmailVerification("GET", "/api/v1/me/profile-image")).isFalse();
+        assertThat(needsEmailVerification("DELETE", "/api/v1/me/profile-image")).isFalse();
+    }
+
+    /** PY Y2: 사진 등록 PUT은 이메일 인증 예외가 아니다(이메일 인증 필요). 사진 세 API 모두 점검 중 차단이다 */
+    @Test
+    void profileImagePutNeedsEmailVerificationAndAllThreeAreBlockedDuringMaintenance() {
+        assertThat(exempt("PUT", "/api/v1/me/profile-image")).isFalse();
+        assertThat(needsEmailVerification("PUT", "/api/v1/me/profile-image")).isTrue();
+        for (String m : new String[] {"GET", "PUT", "DELETE"}) {
+            assertThat(SecurityConfig.MAINTENANCE_ALLOWED.matches(request(m, "/api/v1/me/profile-image"))).as(m).isFalse();
+            assertThat(SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(request(m, "/api/v1/me/profile-image"))).as(m).isTrue();
+        }
+        for (String[] c : new String[][] {{"POST", "/api/v1/me/profile-image"}, {"PATCH", "/api/v1/me/profile-image"},
+                {"GET", "/api/v1/me/profile-image/x"}, {"GET", "/api/v1/me/profile-images"}, {"DELETE", "/api/v1/me/profile-image/"}}) {
+            assertThat(exempt(c[0], c[1])).as(c[0] + " " + c[1]).isFalse();
+        }
     }
 
     /** PY Y1: 점검 허용은 이메일 인증 예외와 독립된 3개다. 닉네임 수정은 이메일 인증 예외지만 점검 중에는 차단된다 */
@@ -59,11 +81,10 @@ class EmailVerificationPathPolicyUnitTest {
         }
     }
 
-    /** PY Y1: Y2·Y3 API는 아직 이메일 인증 예외에 없다(해당 단계에서 더한다) */
+    /** PY Y1: Y3 API는 아직 이메일 인증 예외에 없다(해당 단계에서 더한다). PY Y2(의도된 변경): 사진 GET·DELETE는 예외가 되어 뺐고 PUT은 위 테스트가 본다 */
     @Test
     void laterPyEndpointsAreNotExemptYet() {
-        for (String[] c : new String[][] {{"GET", "/api/v1/me/profile-image"}, {"PUT", "/api/v1/me/profile-image"},
-                {"DELETE", "/api/v1/me/profile-image"}, {"POST", "/api/v1/me/withdrawal"}}) {
+        for (String[] c : new String[][] {{"POST", "/api/v1/me/withdrawal"}}) {
             assertThat(exempt(c[0], c[1])).as(c[0] + " " + c[1]).isFalse();
         }
     }

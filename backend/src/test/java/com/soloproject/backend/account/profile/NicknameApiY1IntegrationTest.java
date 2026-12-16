@@ -153,7 +153,9 @@ class NicknameApiY1IntegrationTest extends HttpApiTest {
         String jwt = signupAndLoginReset("y1-me@example.com");
         Res r = me(jwt);
         assertThat(r.status()).isEqualTo(200);
-        assertThat(r.json().propertyNames()).containsExactlyInAnyOrder("userId", "email", "createdAt", "role", "emailVerified", "nickname");
+        // PY Y2(2026-12-16, 의도된 계약 변경): 내 정보에 사진 필드 2개(hasProfileImage·profileImageUpdatedAt)가 더해졌다
+        assertThat(r.json().propertyNames()).containsExactlyInAnyOrder("userId", "email", "createdAt", "role", "emailVerified", "nickname",
+                "hasProfileImage", "profileImageUpdatedAt");
         assertThat(r.json().get("nickname").isNull()).isTrue();
         assertThat(r.json().get("role").asString()).isEqualTo("ROLE_USER");
         assertThat(r.json().get("emailVerified").asBoolean()).isFalse();
@@ -184,7 +186,7 @@ class NicknameApiY1IntegrationTest extends HttpApiTest {
         assertThat(registered.status()).as(registered.body()).isEqualTo(200);
         assertThat(registered.json().get("nickname").asString()).isEqualTo("핀플래너");
         assertThat(registered.json().propertyNames()).containsExactlyInAnyOrder("userId", "email", "createdAt", "role", "emailVerified",
-                "nickname");
+                "nickname", "hasProfileImage", "profileImageUpdatedAt");   // PY Y2 의도된 계약 변경: 사진 필드 2개
         assertThat(registered.header("ETag")).isEqualTo("\"1\"");
 
         Res changed = patch(jwt, "\"1\"", "{\"nickname\":\"Kim_01\"}");

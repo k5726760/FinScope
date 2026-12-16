@@ -82,6 +82,58 @@ public abstract class HttpApiTest extends PostgresIntegrationTest {
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())), headers);
     }
 
+    /**
+     * PY Y2: 프로필 사진 등록용 PUT multipart (파트 이름 file). {@code file}이 null이면 파트 없이 보낸다. {@code chunked}면 길이를 모르는 스트림으로
+     * 보내 {@code Content-Length} 없이(청크 전송) 간다.
+     */
+    protected Res putMultipartFile(String path, String fileName, String contentType, byte[] file, boolean chunked,
+                                   String... headers) {
+        String boundary = "----soloTestBoundary" + java.util.UUID.randomUUID();
+        java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+        java.util.function.Consumer<String> w = s -> body.writeBytes(s.getBytes(StandardCharsets.UTF_8));
+        if (file != null) {
+            w.accept("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + fileName
+                    + "\"\r\nContent-Type: " + contentType + "\r\n\r\n");
+            body.writeBytes(file);
+            w.accept("\r\n");
+        }
+        w.accept("--" + boundary + "--\r\n");
+        return putRaw(path, "multipart/form-data; boundary=" + boundary, body.toByteArray(), chunked, headers);
+    }
+
+    /** PY Y2: 임의 본문 PUT ({@code chunked}면 Content-Length 없이) */
+    protected Res putRaw(String path, String contentType, byte[] body, boolean chunked, String... headers) {
+        HttpRequest.BodyPublisher publisher = chunked
+                ? HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(body))
+                : HttpRequest.BodyPublishers.ofByteArray(body);
+        return send(HttpRequest.newBuilder(uri(path)).header("Content-Type", contentType).PUT(publisher), headers);
+    }
+
+    /** PY Y2: 바이너리 응답 (사진 조회) */
+    protected record BinaryRes(int status, Map<String, String> headers, byte[] body) {
+        public String header(String name) {
+            return headers.get(name.toLowerCase());
+        }
+    }
+
+    protected BinaryRes getBytes(String path, String... headers) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path)).GET();
+        for (int i = 0; i + 1 < headers.length; i += 2) {
+            builder.header(headers[i], headers[i + 1]);
+        }
+        try {
+            HttpResponse<byte[]> r = http.send(builder.timeout(Duration.ofSeconds(10)).build(), HttpResponse.BodyHandlers.ofByteArray());
+            Map<String, String> h = new LinkedHashMap<>();
+            r.headers().map().forEach((k, v) -> h.put(k.toLowerCase(), String.join(",", v)));
+            return new BinaryRes(r.statusCode(), h, r.body());
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     protected Res delete(String path, String... headers) {
         return send(HttpRequest.newBuilder(uri(path)).DELETE(), headers);
     }

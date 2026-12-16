@@ -118,6 +118,18 @@ public class JsonSecurityErrorHandler implements AuthenticationEntryPoint, Acces
         write(response, factory.create(code, request), code);
     }
 
+    /**
+     * 필터에서 직접 쓰는 오류 응답에 기본 문구 대신 지정 문구를 쓴다 (PY Y2 프로필 사진 사전 검사의 {@code 413 FILE_TOO_LARGE} 사진 문구).
+     * 상태·코드·형식은 {@link #writeError(HttpServletRequest, HttpServletResponse, ErrorCode, Long)}와 같다.
+     */
+    public void writeError(HttpServletRequest request, HttpServletResponse response, ErrorCode code, String message,
+                           Long retryAfterSeconds) throws IOException {
+        if (retryAfterSeconds != null) {
+            response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds));
+        }
+        write(response, factory.create(code, message, request, null), code);
+    }
+
     private void write(HttpServletResponse response, ErrorResponse body, ErrorCode code) throws IOException {
         response.setStatus(code.status().value());
         response.setCharacterEncoding("UTF-8");

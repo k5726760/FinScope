@@ -152,9 +152,17 @@ public class GlobalExceptionHandler {
                 factory.create(ErrorCode.INVALID_REQUEST, "지원하지 않는 Content-Type입니다.", request, null));
     }
 
-    /** 업로드 크기 한도 초과 (multipart 10MB, SPEC §2.5) → 413 FILE_TOO_LARGE */
+    /**
+     * 업로드 크기 한도 초과 (multipart 10MB, SPEC §2.5) → 413 FILE_TOO_LARGE. CSV 업로드 문구·한도는 그대로다.
+     * PY Y2: 프로필 사진 등록 경로({@code Content-Length} 없이 전역 멀티파트 한도를 넘은 경우)만 사진 문구를 준다(코드·상태 같음).
+     */
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleUploadTooLarge(Exception e, HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (com.soloproject.backend.global.config.SecurityConfig.PROFILE_IMAGE_PATH.equals(path)) {
+            return respond(HttpStatus.CONTENT_TOO_LARGE, factory.create(ErrorCode.FILE_TOO_LARGE,
+                    com.soloproject.backend.account.profile.image.ProfileImageErrors.TOO_LARGE_MESSAGE, request, null));
+        }
         return respond(HttpStatus.CONTENT_TOO_LARGE, factory.create(ErrorCode.FILE_TOO_LARGE, request));
     }
 

@@ -304,6 +304,38 @@ class EmailVerificationGateIntegrationTest extends HttpApiTest {
                 .isTrue();                                                                    // 예외 경로는 인증 상태를 바꾸지 않는다
     }
 
+    /**
+     * PY Y2 (설계 §4·§4.1, 의도된 계약 변경의 별도 단언): 금융 17개 목록은 그대로 두고, 비금융 인증 필요 API인 사진 등록 {@code PUT}은 미인증이면
+     * 403(요청 제한·파일·DB 변화 없음), 사진 조회 {@code GET}(204)·삭제 {@code DELETE}(no-op 200)는 미인증에도 허용된다.
+     */
+    @Test
+    void profileImagePutIs403ForAnUnverifiedUserWhileGetAndDeleteStayReachable() {
+        Account a = unverified("y2-gate-unverified@example.com");
+        Map<String, Object> before = state(a.id());
+        byte[] png = com.soloproject.backend.support.ProfileImageFixtures.png(64, 64, java.awt.Color.RED);
+        Res put = putMultipartFile("/api/v1/me/profile-image", "me.png", "image/png", png, false,
+                "Authorization", bearer(a.jwt()), "X-Request-Id", "y2-gate-put", "If-Match", "\"0\"");
+        assertEmailNotVerified(put, "y2-gate-put");
+        assertThat(com.soloproject.backend.global.ratelimit.RateLimiterTestAccess.currentCount(rateLimiter,
+                com.soloproject.backend.global.ratelimit.RateLimitPolicy.PROFILE_IMAGE_UPLOAD_USER, Long.toString(a.id()))).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT profile_image_key IS NULL AND profile_version = 0 FROM users WHERE id = ?",
+                Boolean.class, a.id())).isTrue();
+
+        BinaryRes image = getBytes("/api/v1/me/profile-image", "Authorization", bearer(a.jwt()));
+        assertThat(image.status()).isEqualTo(204);
+        Res remove = delete("/api/v1/me/profile-image", "Authorization", bearer(a.jwt()), "If-Match", "\"0\"");
+        assertThat(remove.status()).isEqualTo(200);
+        assertThat(remove.header("ETag")).isEqualTo("\"0\"");
+        assertThat(remove.json().get("hasProfileImage").asBoolean()).isFalse();
+        assertThat(state(a.id())).isEqualTo(before);
+
+        // 인증 완료 사용자는 같은 등록 요청이 통과한다(403 이유가 이메일 인증뿐임을 확인)
+        String verified = signupVerifiedAndLogin("y2-gate-verified@example.com", PASSWORD);
+        Res ok = putMultipartFile("/api/v1/me/profile-image", "me.png", "image/png", png, false,
+                "Authorization", bearer(verified), "If-Match", "\"0\"");
+        assertThat(ok.status()).isEqualTo(200);
+    }
+
     // ------------------------------------------------------------------ 8·10·11
 
     @Test

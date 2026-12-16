@@ -60,6 +60,14 @@ public class User {
     @Column(name = "profile_version", nullable = false, insertable = false, updatable = false)
     private long profileVersion;
 
+    /** 프로필 사진 저장 키 (V15, PY Y2). 서버 생성 소문자 UUID + .jpg. NULL = 미등록. 응답·로그에 내보내지 않는다 */
+    @Column(name = "profile_image_key", length = 40, insertable = false, updatable = false)
+    private String profileImageKey;
+
+    /** 프로필 사진 마지막 등록·변경 시각 (V15, PY Y2). 키와 함께 NULL */
+    @Column(name = "profile_image_updated_at", insertable = false, updatable = false)
+    private Instant profileImageUpdatedAt;
+
     protected User() {
     }
 
@@ -105,5 +113,13 @@ public class User {
 
     public long getProfileVersion() {
         return profileVersion;
+    }
+
+    public String getProfileImageKey() {
+        return profileImageKey;
+    }
+
+    public Instant getProfileImageUpdatedAt() {
+        return profileImageUpdatedAt;
     }
 }

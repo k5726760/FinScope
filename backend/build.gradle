@@ -410,16 +410,22 @@ def evidenceRoot = rootProject.file('../test-evidence')
 // - 상속된 DB_*·TEST_DB_*·SPRING_DATASOURCE_*·SPRING_FLYWAY_*·SPRING_APPLICATION_JSON·PG*는 지운다.
 // - 대상은 localhost의 soloproject_manual / soloproject_manual만 허용. 아니면 서버를 띄우기 전에 실패한다.
 // - local 프로필(Swagger·기존 업무 설정 그대로), 127.0.0.1 바인딩, Flyway clean 금지 유지, 업로드 저장 위치는 MANUAL_IMPORT_STORAGE_DIR.
+// - PY Y2(2026-12-16): 프로필 사진 저장 위치는 MANUAL_PROFILE_IMAGE_STORAGE_DIR(필수, 절대 경로, 저장소 밖, CSV 업로드 폴더와 분리).
+//   APP_PROFILE_IMAGE_STORAGE_DIR 환경 변수는 덮어쓰기 경로라 거부한다. 고아 정리 자동 실행은 켜지 않는다(유지보수 스위치 false 고정).
+//   보완(2026-12-16 A안): 사진 고아 정리 전용 스위치 APP_PROFILE_IMAGE_CLEANUP_ENABLED도 비우거나 false가 아니면 시작 전에 실패하고,
+//   명령줄 인수 --app.profile-image.cleanup.enabled=false로 항상 끈다(환경 변수 허용 목록에도 없어 서버로 넘어가지 않음).
 // - 값(비밀번호·토큰)은 출력하지 않는다. 일반 bootRun·테스트 작업은 바꾸지 않는다.
 def manualEnvFile = { -> rootProject.file(project.findProperty('manualEnvFile') ?: '../.env.manual') }
 def protectedManualStorage = ['D:/soloProject-manual/p6-7d-final-storage']   // 기존 수동 검증 업로드 4개 보존 위치
+def manualRequiredKeys = ['MANUAL_DB_URL', 'MANUAL_DB_USERNAME', 'MANUAL_DB_PASSWORD', 'MANUAL_IMPORT_STORAGE_DIR',
+		'MANUAL_PROFILE_IMAGE_STORAGE_DIR']   // PY Y2: 사진 폴더 추가
 def resolveManualEnv = { ->
 	File f = manualEnvFile()
 	if (!f.exists()) {
 		throw new GradleException("수동 검증 환경 파일이 없습니다: ${f.name} (scripts/db/setup-manual-db.ps1, 별도 승인 후 생성)")
 	}
 	def v = readEnvFile(f.absolutePath)
-	['MANUAL_DB_URL', 'MANUAL_DB_USERNAME', 'MANUAL_DB_PASSWORD', 'MANUAL_IMPORT_STORAGE_DIR'].each { k ->
+	manualRequiredKeys.each { k ->
 		if (!v[k]) { throw new GradleException("${f.name}에 ${k}가 없습니다.") }
 	}
 	def m = (v['MANUAL_DB_URL'] =~ /^jdbc:postgresql:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/([^\/?#]+)(\?.*)?$/)
@@ -438,6 +444,19 @@ def resolveManualEnv = { ->
 	if (norm == repo || norm.startsWith(repo + '/')) {
 		throw new GradleException('MANUAL_IMPORT_STORAGE_DIR은 저장소 밖 폴더여야 합니다(자동 테스트 저장 위치와 분리).')
 	}
+	// PY Y2: 프로필 사진 폴더도 절대 경로·보존 폴더 밖·저장소 밖이고, CSV 업로드 폴더와 서로 겹치지 않아야 한다
+	def photo = new File(v['MANUAL_PROFILE_IMAGE_STORAGE_DIR'])
+	if (!photo.absolute) { throw new GradleException('MANUAL_PROFILE_IMAGE_STORAGE_DIR은 절대 경로여야 합니다.') }
+	def photoNorm = photo.canonicalPath.replace('\\', '/').toLowerCase()
+	if (protectedManualStorage.any { photoNorm == it.toLowerCase() || photoNorm.startsWith(it.toLowerCase() + '/') }) {
+		throw new GradleException('MANUAL_PROFILE_IMAGE_STORAGE_DIR이 보존 대상 기존 업로드 폴더입니다. 새 폴더를 쓰세요.')
+	}
+	if (photoNorm == repo || photoNorm.startsWith(repo + '/')) {
+		throw new GradleException('MANUAL_PROFILE_IMAGE_STORAGE_DIR은 저장소 밖 폴더여야 합니다(자동 테스트 저장 위치와 분리).')
+	}
+	if (photoNorm == norm || photoNorm.startsWith(norm + '/') || norm.startsWith(photoNorm + '/')) {
+		throw new GradleException('MANUAL_PROFILE_IMAGE_STORAGE_DIR은 MANUAL_IMPORT_STORAGE_DIR과 겹치지 않는 별도 폴더여야 합니다.')
+	}
 	if (System.getenv('SPRING_PROFILES_ACTIVE') && System.getenv('SPRING_PROFILES_ACTIVE') != 'local') {
 		throw new GradleException('bootRunManual은 local 프로필만 씁니다. SPRING_PROFILES_ACTIVE를 지우거나 local로 두세요.')
 	}
@@ -445,7 +464,7 @@ def resolveManualEnv = { ->
 		if (!System.getenv(k)) { throw new GradleException("세션 비밀값 ${k}가 OS 환경 변수에 없습니다(값은 출력하지 않음).") }
 	}
 	return [url: v['MANUAL_DB_URL'], username: v['MANUAL_DB_USERNAME'], password: v['MANUAL_DB_PASSWORD'],
-			storage: storage.canonicalPath, database: m.group(3)]
+			storage: storage.canonicalPath, profileImageStorage: photo.canonicalPath, database: m.group(3)]
 }
 
 // 수동 DB 마이그레이션 승인값 (2026-12-08 승인): 이번 Gradle 명령줄의 -PmanualMigrationApproval=soloproject_manual:<버전>으로만 받는다.
@@ -472,6 +491,7 @@ tasks.register('checkManualEnv') {
 		def e = resolveManualEnv()
 		def approval = resolveManualMigrationApproval()
 		logger.lifecycle("manual env OK: database=${e.database}, username=${e.username}, password=set, storage=${e.storage}, "
+				+ "profileImageStorage=${e.profileImageStorage}, "
 				+ "profile=local, address=127.0.0.1, flyway.clean-disabled=true, db-guard.mode=MANUAL, "
 				+ "migrationApproval=${approval ?: 'none'}, APP_JWT_SECRET=set, ANALYTICS_INTERNAL_TOKEN=set")
 	}
@@ -491,7 +511,7 @@ def manualInheritedOsEnv = ['SystemRoot', 'SYSTEMROOT', 'windir', 'WINDIR', 'Sys
 		'HOMEPATH', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'OS', 'JAVA_HOME', 'LANG']
 def manualAppEnv = ['APP_JWT_SECRET', 'ANALYTICS_INTERNAL_TOKEN', 'ANALYTICS_BASE_URL', 'APP_OUTBOX_RELAY_ENABLED',
 		'APP_MAINTENANCE_ENABLED', 'APP_CORS_ALLOWED_ORIGINS']
-def manualForbiddenEnvPattern = ~/^(DB_.*|TEST_DB_.*|MANUAL_DB_.*|SPRING_.*|FLYWAY_.*|SERVER_.*|PG.*|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|JAVA_OPTS|APP_IMPORT_STORAGE_DIR|APP_DB_GUARD_.*|ORG_GRADLE_PROJECT_.*)$/
+def manualForbiddenEnvPattern = ~/^(DB_.*|TEST_DB_.*|MANUAL_DB_.*|SPRING_.*|FLYWAY_.*|SERVER_.*|PG.*|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|JAVA_OPTS|APP_IMPORT_STORAGE_DIR|APP_PROFILE_IMAGE_STORAGE_DIR|APP_DB_GUARD_.*|ORG_GRADLE_PROJECT_.*)$/
 def manualOverrideFiles = { ->
 	def home = System.getProperty('user.home')
 	def files = ['.spring-boot-devtools.properties', '.spring-boot-devtools.yml', '.spring-boot-devtools.yaml'].collect { new File(home, it) }
@@ -500,6 +520,17 @@ def manualOverrideFiles = { ->
 			'application-local.properties', 'config'].collect { project.file(it) }
 	files += [project.file('build/resources/main/application-secret.yml')]
 	return files.findAll { it.exists() }
+}
+// 수동 서버에서 켤 수 없는 자동 작업 스위치: 유지보수 전체(P5)와 프로필 사진 고아 정리 전용(PY Y2 A안). 비우거나 false만 허용
+def manualOffSwitches = ['APP_MAINTENANCE_ENABLED': '수동 검증 서버는 유지보수 작업을 켜지 않습니다(APP_MAINTENANCE_ENABLED는 비우거나 false).',
+		'APP_PROFILE_IMAGE_CLEANUP_ENABLED': '수동 검증 서버는 프로필 사진 고아 정리를 켜지 않습니다(APP_PROFILE_IMAGE_CLEANUP_ENABLED는 비우거나 false).']
+// 명령줄 인수(Spring 최우선 순위)로 사진 고아 정리 전용 스위치를 항상 끈다
+def manualFixedSwitchArgs = ['--app.profile-image.cleanup.enabled=false']
+def checkManualSwitches = { Map<String, String> osEnv ->
+	manualOffSwitches.each { name, message ->
+		def value = osEnv[name]
+		if (value && value != 'false') { throw new GradleException(message) }
+	}
 }
 // checkManualEnv·bootRunManual 공통: 이름만 출력하고 값은 출력하지 않는다
 def checkManualProcessEnv = { Map<String, String> osEnv ->
@@ -513,8 +544,7 @@ def checkManualProcessEnv = { Map<String, String> osEnv ->
 	}
 	def relay = osEnv['APP_OUTBOX_RELAY_ENABLED']
 	if (relay && !(relay in ['true', 'false'])) { throw new GradleException('APP_OUTBOX_RELAY_ENABLED는 true 또는 false여야 합니다.') }
-	def maintenance = osEnv['APP_MAINTENANCE_ENABLED']
-	if (maintenance && maintenance != 'false') { throw new GradleException('수동 검증 서버는 유지보수 작업을 켜지 않습니다(APP_MAINTENANCE_ENABLED는 비우거나 false).') }
+	checkManualSwitches(osEnv)
 	def files = manualOverrideFiles()
 	if (files) {
 		throw new GradleException("수동 서버 설정을 덮어쓸 수 있는 파일이 있습니다: ${files*.name.join(', ')} (DevTools 전역 설정·작업 폴더 설정·application-secret.yml)")
@@ -557,11 +587,13 @@ tasks.register('bootRunManual', org.springframework.boot.gradle.tasks.run.BootRu
 				'--server.address=127.0.0.1',
 				'--spring.flyway.clean-disabled=true',
 				"--app.import.storage-dir=${e.storage}",
+				"--app.profile-image.storage-dir=${e.profileImageStorage}",   // PY Y2 수동 전용 사진 폴더
 				// DB 연결 대상 보호(2026-12-08): 서버가 migrate 전에 soloproject_manual / soloproject_manual·로컬 5432인지 확인
-				'--app.db-guard.mode=MANUAL']
+				'--app.db-guard.mode=MANUAL'] + manualFixedSwitchArgs   // PY Y2 A안: 사진 고아 정리 전용 스위치 false 고정
 		if (approval) { manualArgs << "--app.db-guard.migration-approval=${approval}" }
 		args(manualArgs)
 		logger.lifecycle("bootRunManual: database=${e.database}, username=${e.username}, password=set, storage=${e.storage}, "
+				+ "profileImageStorage=${e.profileImageStorage}, "
 				+ "address=127.0.0.1, db-guard.mode=MANUAL, migrationApproval=${approval ?: 'none'}, inheritedEnv=${env.keySet().findAll { !(it in manualAppEnv) && it != 'SPRING_DATASOURCE_PASSWORD' }.size()}, "
 				+ "appEnv=${env.keySet().findAll { it in manualAppEnv }.sort()}")
 	}
@@ -593,6 +625,24 @@ tasks.register('checkManualRunIsolation') {
 		def bad = seen.findAll { it instanceof JavaExec || it instanceof Test || it.name in ['check', 'build'] }*.path
 		if (bad) { throw new GradleException("bootRunManual이 금지된 작업에 의존합니다: ${bad}") }
 		if (root.mainClass.get() != manualMainClass) { throw new GradleException('bootRunManual 메인 클래스가 예상과 다릅니다.') }
+		// PY Y2: 사진 폴더가 수동 필수 키이고, 개발용 사진 폴더 환경 변수가 덮어쓰기 금지 목록에 있는지(설정 회귀 방지)
+		if (!('MANUAL_PROFILE_IMAGE_STORAGE_DIR' in manualRequiredKeys)) { throw new GradleException('수동 사진 폴더 키가 필수 목록에 없습니다.') }
+		if (!('APP_PROFILE_IMAGE_STORAGE_DIR' ==~ manualForbiddenEnvPattern)) {
+			throw new GradleException('APP_PROFILE_IMAGE_STORAGE_DIR이 수동 서버 덮어쓰기 금지 목록에 없습니다.')
+		}
+		// PY Y2 A안: 유지보수·사진 고아 정리 스위치를 켜면 시작 전에 실패하고, 비우거나 false면 통과하며, 사진 스위치가 명령줄에서 false로 고정되는지
+		['APP_MAINTENANCE_ENABLED', 'APP_PROFILE_IMAGE_CLEANUP_ENABLED'].each { name ->
+			['true', 'TRUE', '1', 'yes', 'on', ' false'].each { v ->
+				def rejected = false
+				try { checkManualSwitches([(name): v]) } catch (GradleException ignored) { rejected = true }
+				if (!rejected) { throw new GradleException("${name}=${v.trim() ?: '(공백)'}이 수동 서버에서 거부되지 않습니다.") }
+			}
+			[null, '', 'false'].each { v -> checkManualSwitches([(name): v]) }
+			if (name in manualAppEnv && name != 'APP_MAINTENANCE_ENABLED') { throw new GradleException("${name}이 수동 서버 환경 변수 허용 목록에 있습니다.") }
+		}
+		if (!('--app.profile-image.cleanup.enabled=false' in manualFixedSwitchArgs)) {
+			throw new GradleException('사진 고아 정리 스위치가 수동 서버 명령줄에서 false로 고정되지 않습니다.')
+		}
 		logger.lifecycle("manual run isolation OK: dependencies=${seen*.path.sort()}")
 	}
 }
