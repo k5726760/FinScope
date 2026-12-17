@@ -67,10 +67,10 @@ class SignupNicknameValidationY1UnitTest {
         assertOne("\"nickname\":\"a\"", "must be between 2 and 12 characters", InputErrorKind.RANGE, "닉네임은 2~12자로 입력해 주세요.");
         assertOne("\"nickname\":\"a b\"", "must not contain spaces", InputErrorKind.FORMAT, "닉네임 중간에는 공백을 사용할 수 없습니다.");
         assertOne("\"nickname\":\"ab!\"", "must contain only Korean, letters, digits, '_' or '-'", InputErrorKind.FORMAT,
-                "닉네임은 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다.");
+                "닉네임에는 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다.");
         assertOne("\"nickname\":\"Admin01\"", "is reserved", InputErrorKind.UNSUPPORTED_VALUE, "사용할 수 없는 닉네임입니다. 다른 닉네임을 입력해 주세요.");
         for (String v : new String[] {"12", "true", "{}", "[\"ab\"]"}) {      // 문자열로 바꿔 받지 않는다
-            assertOne("\"nickname\":" + v, "must be a string", InputErrorKind.FORMAT, "닉네임은 문자로 입력해 주세요.");
+            assertOne("\"nickname\":" + v, "must be a string", InputErrorKind.FORMAT, "닉네임을 올바른 형식으로 입력해 주세요.");
         }
     }
 

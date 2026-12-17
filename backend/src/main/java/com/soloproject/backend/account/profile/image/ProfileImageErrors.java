@@ -15,12 +15,12 @@ public final class ProfileImageErrors {
     public static final String EMPTY_REASON = "must not be empty";
     public static final String EMPTY_MESSAGE = "사진 파일을 선택해 주세요.";
     public static final String FORMAT_REASON = "must be a JPEG or PNG image";
-    public static final String FORMAT_MESSAGE = "JPG 또는 PNG 사진만 올릴 수 있습니다.";
+    public static final String FORMAT_MESSAGE = "JPG, JPEG 또는 PNG 형식의 이미지 파일을 선택해 주세요.";
     public static final String DIMENSIONS_REASON = "must be between 64x64 and 4096x4096 pixels";
-    public static final String DIMENSIONS_MESSAGE = "가로·세로 64~4096픽셀 사진을 올려 주세요.";
+    public static final String DIMENSIONS_MESSAGE = "지원하지 않는 이미지 크기입니다. 다른 이미지를 선택해 주세요.";
     public static final String UNREADABLE_REASON = "could not be read as an image";
     public static final String UNREADABLE_MESSAGE = "사진을 읽을 수 없습니다. 다른 사진을 선택해 주세요.";
-    public static final String TOO_LARGE_MESSAGE = "프로필 사진은 2MB 이하로 올려 주세요.";
+    public static final String TOO_LARGE_MESSAGE = "2MB 이하의 이미지 파일을 선택해 주세요.";
 
     private ProfileImageErrors() {
     }

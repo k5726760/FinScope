@@ -95,7 +95,7 @@ class AdminErrorMessageX13IntegrationTest extends AdminApiTestSupport {
         Res me = get("/api/v1/me/transactions", "Authorization", bearer(unverified.jwt()));
         assertThat(me.status()).isEqualTo(403);
         assertThat(me.json().get("code").asString()).isEqualTo("EMAIL_NOT_VERIFIED");
-        assertThat(me.json().get("message").asString()).isEqualTo("이메일 인증이 필요합니다. 이메일 인증을 완료한 후 다시 이용해 주세요.");
+        assertThat(me.json().get("message").asString()).isEqualTo("이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요.");
 
         // 관리자 대상 사용자 없음은 공통 404 문구 (적용 범위 밖)
         Res missing = changeRole(admin, admin.id() + 10_000, "ROLE_ADMIN");

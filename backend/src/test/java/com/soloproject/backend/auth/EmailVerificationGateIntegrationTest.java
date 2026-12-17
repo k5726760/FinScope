@@ -63,7 +63,7 @@ class EmailVerificationGateIntegrationTest extends HttpApiTest {
     private static final Instant T0 = Instant.parse("2026-12-11T03:00:00Z");
     private static final String PASSWORD = "Passw0rd!x6gate";
     private static final String NEW_PASSWORD = "N3w-Passw0rd!x6";
-    private static final String MESSAGE = "이메일 인증이 필요합니다. 이메일 인증을 완료한 후 다시 이용해 주세요.";
+    private static final String MESSAGE = "이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요.";
     private static final String ADMIN_PATH = "/api/v1/admin/users";
     private static final Pattern VERIFY_LINK = Pattern.compile("/email-verification#token=([A-Za-z0-9_-]{43})$", Pattern.MULTILINE);
     private static final Pattern RESET_LINK = Pattern.compile("#token=([A-Za-z0-9_-]{43})$", Pattern.MULTILINE);

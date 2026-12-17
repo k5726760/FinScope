@@ -138,7 +138,7 @@ class PasswordChangeServiceUnitTest {
 
         assertThat(e.errorCode()).isEqualTo(ErrorCode.CURRENT_PASSWORD_MISMATCH);
         assertThat(e.errorCode().status().value()).isEqualTo(400);
-        assertThat(e.getMessage()).isEqualTo("현재 비밀번호가 올바르지 않습니다.");
+        assertThat(e.getMessage()).isEqualTo("현재 비밀번호가 일치하지 않습니다. 다시 입력해 주세요.");
         assertThat(e.errors()).isNull();
         assertThat(mismatchCount(USER_KEY)).isEqualTo(1);
         verify(encoder, never()).encode(anyString());

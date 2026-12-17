@@ -15,8 +15,12 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -58,6 +62,8 @@ public final class ManualSmtpReceiver {
     private static final AtomicReference<Object> SERVER = new AtomicReference<>();
     private static final AtomicBoolean STOPPED = new AtomicBoolean();
     private static final List<Received> RECEIVED = new ArrayList<>();
+    /** 이미 번호를 붙인 메일 (객체 동일성, RECEIVED와 같은 잠금 아래에서만 쓴다) */
+    private static final Set<MimeMessage> SEEN = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Clock CLOCK = Clock.system(ZONE);
 
     private record Received(int no, ZonedDateTime receivedAt, MimeMessage message) {
@@ -179,15 +185,39 @@ public final class ManualSmtpReceiver {
 
     // ---------------------------------------------------------------- 수신 알림
 
+    /**
+     * 새 메일 찾기 (2026-12-17 PY Y4 보완). GreenMail은 받은 메일을 도착 순서가 아니라 수신자 메일함별로 묶어 돌려주므로, 이미 메일함이 있는
+     * 수신자에게 새 메일이 오면 배열 중간에 끼어든다. 그래서 배열 위치가 아니라 <b>저장된 메일 객체 자체</b>(GreenMail이 메일마다 같은
+     * {@link MimeMessage} 인스턴스를 돌려준다)로 이미 본 메일을 구분한다. Message-ID는 보낸 쪽이 넣지 않을 수 있고 메일함별 UID는 메일함 사이에
+     * 겹치므로 식별자로 쓰지 않는다. 같은 수신자·같은 제목이어도 저장된 메일이 다르면 다른 메일이다. 한 번에 여러 통이 보이면 GreenMail
+     * 수신 시각 순(같으면 배열 순)으로 번호를 붙이고, 번호와 메일 객체는 {@link Received}에 함께 묶여 바뀌지 않는다.
+     */
+    static List<MimeMessage> unseen(List<com.icegreen.greenmail.store.StoredMessage> stored, Set<MimeMessage> seen) {
+        List<com.icegreen.greenmail.store.StoredMessage> fresh = new ArrayList<>();
+        for (com.icegreen.greenmail.store.StoredMessage m : stored) {
+            if (!seen.contains(m.getMimeMessage())) {
+                fresh.add(m);
+            }
+        }
+        fresh.sort(Comparator.comparing(com.icegreen.greenmail.store.StoredMessage::getReceivedDate,
+                Comparator.nullsLast(Comparator.naturalOrder())));   // 안정 정렬: 같은 시각은 배열 순서 유지
+        List<MimeMessage> out = new ArrayList<>(fresh.size());
+        for (com.icegreen.greenmail.store.StoredMessage m : fresh) {
+            out.add(m.getMimeMessage());
+        }
+        return out;
+    }
+
     private static void pollLoop() {
         while (!STOPPED.get()) {
             try {
                 Object s = SERVER.get();
                 if (s instanceof com.icegreen.greenmail.util.GreenMail server) {
-                    MimeMessage[] all = server.getReceivedMessages();
+                    List<com.icegreen.greenmail.store.StoredMessage> stored = server.getManagers().getImapHostManager().getAllMessages();
                     synchronized (RECEIVED) {
-                        for (int i = RECEIVED.size(); i < all.length; i++) {
-                            Received r = new Received(i + 1, ZonedDateTime.now(CLOCK), all[i]);
+                        for (MimeMessage m : unseen(stored, SEEN)) {
+                            SEEN.add(m);
+                            Received r = new Received(RECEIVED.size() + 1, ZonedDateTime.now(CLOCK), m);
                             RECEIVED.add(r);
                             say("#" + r.no() + " received " + TIME.format(r.receivedAt()) + " KST  to=" + recipients(r.message())
                                     + "  subject=" + subject(r.message()));

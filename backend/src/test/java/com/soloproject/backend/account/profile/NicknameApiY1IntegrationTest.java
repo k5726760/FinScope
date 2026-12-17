@@ -288,7 +288,7 @@ class NicknameApiY1IntegrationTest extends HttpApiTest {
             });
         }
         JsonNode missing = error(patch(jwt, "\"0\"", "{}"), 400, "INVALID_REQUEST");
-        assertThat(missing.get("errors").get(0).get("message").asString()).isEqualTo("변경할 닉네임 정보를 보내 주세요.");
+        assertThat(missing.get("errors").get(0).get("message").asString()).isEqualTo("변경할 닉네임을 입력해 주세요.");
         assertThat(patch(jwt, "\"0\"", "{\"nickname\":").status()).isEqualTo(400);     // 깨진 JSON
         assertThat(patchJson(ME, "", "Authorization", bearer(jwt), "If-Match", "\"0\"").status()).isEqualTo(400);
         assertThat(userRow("y1-body@example.com")).isEqualTo(before);

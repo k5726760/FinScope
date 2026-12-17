@@ -176,7 +176,7 @@ class EmailVerificationRequestValidationUnitTest {
         ApiException e = ApiException.withRetryAfter(ErrorCode.TOO_MANY_REQUESTS, 42);
         ResponseEntity<ErrorResponse> r = handler.handleApi(e, request());
         assertThat(r.getStatusCode().value()).isEqualTo(429);
-        assertThat(r.getBody().message()).isEqualTo("요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+        assertThat(r.getBody().message()).isEqualTo("시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.");
         assertThat(r.getHeaders().getFirst("Retry-After")).isEqualTo("42");
     }
 }

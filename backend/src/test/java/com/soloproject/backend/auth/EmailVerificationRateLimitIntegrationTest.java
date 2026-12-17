@@ -86,7 +86,7 @@ class EmailVerificationRateLimitIntegrationTest extends HttpApiTest {
                 .andReturn().getResponse();
     }
 
-    private static final String COMMON_MESSAGE = "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
+    private static final String COMMON_MESSAGE = "시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.";
 
     /** 전체·IP 요청 제한 429: 공통 문구 그대로(X5 사용자별 발급 한도 문구를 쓰지 않는다) */
     private static void assertTooMany(Res r, String retryAfter) {

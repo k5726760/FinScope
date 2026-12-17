@@ -942,7 +942,7 @@
 - 인증: 기존 JWT + `ver` 클레임(§2.1). 응답 구분 401 → 점검 503 → 403 → 404는 SPEC §10.1.
 - 새 오류 응답: `403 FORBIDDEN`, `403 EMAIL_NOT_VERIFIED`, `429 TOO_MANY_REQUESTS`(`Retry-After`), `503 SERVICE_MAINTENANCE`(조건부 `Retry-After`), `503 SERVICE_STATUS_UNAVAILABLE`(`Retry-After: 30`), `503 RESOURCE_BUSY`(`Retry-After: 5`), `400 INVALID_TOKEN`, `400 CURRENT_PASSWORD_MISMATCH`, `400 TARGET_EMAIL_NOT_VERIFIED`, `409 LAST_ADMIN_REQUIRED`, `409 NOTICE_PIN_LIMIT_EXCEEDED` (2026-12-09 Q1~Q8·U1 확정, SPEC §6). 본문은 기존 공통 형식이고 `errors`는 입력 검증 실패에만 있다.
 - 목록은 §1.6 커서 방식(`limit` 1~100, 기본 50).
-- **X6 이메일 인증 보호 (2026-12-11 확정·구현·검증 완료, X6 DONE, SPEC §10.4 "X6 세부"):** 기존 금융 API 17개 조합(`GET`·`PUT /api/v1/me/financial-profile`, `POST`·`GET /api/v1/me/transactions`, `GET`·`PATCH`·`DELETE /api/v1/me/transactions/{transactionId}`, `PATCH /api/v1/me/transactions/{transactionId}/expense-type`, `POST`·`GET /api/v1/me/imports`, `GET /api/v1/me/imports/{importId}`, `GET /api/v1/me/forecast`, `GET /api/v1/me/runway`, `POST /api/v1/me/runway/simulations`, `POST /api/v1/me/income-simulations`, `GET /api/v1/me/alerts`, `PATCH /api/v1/me/alerts/{alertId}/read`)은 JWT와 이메일 인증이 모두 필요하다. 이메일 미인증이면 `403 EMAIL_NOT_VERIFIED`("이메일 인증이 필요합니다. 이메일 인증을 완료한 후 다시 이용해 주세요.", 공통 오류 형식)다. `/api/v1/me/**`에서 JWT만 필요한 예외는 `GET /api/v1/me`, `POST /api/v1/me/logout-all`, `PUT /api/v1/me/password` 3개뿐이다. 토큰 문제는 기존대로 `401`이 먼저이고, 관리자 경로의 권한 거부는 `403 FORBIDDEN`이다. 미인증이면 없는 `/me` 하위 경로·지원하지 않는 메서드도 `404`·`405` 대신 `403`이다. 요청·응답 본문은 바뀌지 않았고 각 API의 OpenAPI 응답에 `403`을 추가했다. 인증 확인 뒤에는 같은 JWT를 그대로 쓴다.
+- **X6 이메일 인증 보호 (2026-12-11 확정·구현·검증 완료, X6 DONE, SPEC §10.4 "X6 세부"):** 기존 금융 API 17개 조합(`GET`·`PUT /api/v1/me/financial-profile`, `POST`·`GET /api/v1/me/transactions`, `GET`·`PATCH`·`DELETE /api/v1/me/transactions/{transactionId}`, `PATCH /api/v1/me/transactions/{transactionId}/expense-type`, `POST`·`GET /api/v1/me/imports`, `GET /api/v1/me/imports/{importId}`, `GET /api/v1/me/forecast`, `GET /api/v1/me/runway`, `POST /api/v1/me/runway/simulations`, `POST /api/v1/me/income-simulations`, `GET /api/v1/me/alerts`, `PATCH /api/v1/me/alerts/{alertId}/read`)은 JWT와 이메일 인증이 모두 필요하다. 이메일 미인증이면 `403 EMAIL_NOT_VERIFIED`("이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요."(2026-12-17 PY Y4 최종 문구, 적용 범위 그대로), 공통 오류 형식)다. `/api/v1/me/**`에서 JWT만 필요한 예외는 `GET /api/v1/me`, `POST /api/v1/me/logout-all`, `PUT /api/v1/me/password` 3개뿐이다. 토큰 문제는 기존대로 `401`이 먼저이고, 관리자 경로의 권한 거부는 `403 FORBIDDEN`이다. 미인증이면 없는 `/me` 하위 경로·지원하지 않는 메서드도 `404`·`405` 대신 `403`이다. 요청·응답 본문은 바뀌지 않았고 각 API의 OpenAPI 응답에 `403`을 추가했다. 인증 확인 뒤에는 같은 JWT를 그대로 쓴다.
 - 요청 제한(U1·Q2 확정): 엔드포인트 전체 한도는 로그인 1분 120회, 재설정 요청 1시간 120회, 재설정 확인 1분 120회, 인증 확인 1분 120회, 인증 메일 재요청 1분 60회, 비밀번호 변경 1분 60회이고 IP·이메일·사용자 한도와 함께 항상 적용한다. 검사 순서·창·`Retry-After`·포화 처리는 SPEC §10.3. 문자열 길이는 유니코드 코드 포인트 수로 센다(SPEC §10.7).
 - 관리자 쓰기 요청 중 수정 대상에 `version`이 있는 것(공지·점검 일정·점검 모드)은 `If-Match` 필수(없으면 `400`, 다르면 `409 CONCURRENT_MODIFICATION`)이고 응답에 새 `ETag`를 준다.
 ### 9.2 계정 (X1·X3~X5)
@@ -968,7 +968,7 @@
 - (X5, 2026-12-11 사용자 확정 결정 1~10) 이메일 인증:
   - 회원가입: 응답·상태·`409` 계약 그대로. 같은 트랜잭션에서 최초 토큰을 발급하고 토큰 INSERT가 실패하면 회원가입 전체가 롤백되어 공통 `500`(메일 없음). 커밋 후 메일 실패는 `201` 유지.
   - 재요청: 사용자 id는 JWT에서만 읽는다(본문·쿼리 무시). 이미 인증이면 `204`(토큰·메일 없음, 사용자 DB 한도 확인 없음). 사용자별 한도는 회원가입 발급을 포함해 사용·폐기·만료 이력도 센다(정확히 60초 뒤 허용, 정확히 1시간 전 발급은 세지 않음). `429`의 `Retry-After`는 다음 발급 가능 시각까지 남은 실제 초(걸린 제한의 늦은 해제 시각, 올림, 최소 1). 잠금 대기 초과는 `503 RESOURCE_BUSY`(X4 재설정 요청의 `202` 흡수 규칙은 적용하지 않음). 한도 초과 시 기존 토큰은 그대로다.
-  - 제한 안내 문구(확정): 60초 간격 "1분 후 다시 요청해 주세요.", 1시간 한도 "1시간 이후 다시 요청해 주세요."(둘 다면 1시간 문구). 사용자별 발급 한도 `429`의 `message`가 이 확정 문구다(2026-12-11 후속에서 반영, 1단계에는 공통 문구였음). 전체·IP 요청 제한의 `429`는 공통 "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." 그대로다(SPEC §10.4 X5 세부).
+  - 제한 안내 문구(확정): 60초 간격 "1분 후 다시 요청해 주세요.", 1시간 한도 "1시간 이후 다시 요청해 주세요."(둘 다면 1시간 문구). 사용자별 발급 한도 `429`의 `message`가 이 확정 문구다(2026-12-11 후속에서 반영, 1단계에는 공통 문구였음). 전체·IP 요청 제한의 `429`는 공통 "시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요."(2026-12-17 PY Y4 기본 문구 변경, 이메일 인증 전용 1분·1시간 문구 그대로) 그대로다(SPEC §10.4 X5 세부).
   - 확인 `token`: X4 확인과 같은 검증·문구다. null·빈 값·공백만·256자 초과 → `400 INVALID_REQUEST`(`token`), 그 밖에 쓸 수 없는 값(형식 불일치·앞뒤 공백·없음·만료(정확히 `expires_at`부터)·사용·폐기·목적 불일치) → `400 INVALID_TOKEN`. trim하지 않는다. 엄격 본문(9종)이라 알 수 없는 필드는 `400 INVALID_REQUEST`.
   - 이미 인증된 사용자의 유효한 미사용 토큰도 `204`로 소비하고 기존 인증 시각을 유지한다. `token_version`은 바뀌지 않고 인증 완료 안내 메일은 없다. `GET /api/v1/me`의 `emailVerified`가 `true`가 된다. X6 전이라 미인증 사용자 차단은 없다.
   - 메일: 제목 `[FinScope] 이메일 인증 안내`, 본문·링크는 SPEC §10.4 X5 세부.
@@ -1041,7 +1041,7 @@
 - 소득 시뮬레이션(§5.4) 추가 필드의 오류 (X12, 2026-12-14 구현): 현재 유형이 `NONE`·`IRREGULAR`인데 `requestedMonthlyIncome > 0`이고 `payCycle`이 없으면 `400`(`field = payCycle`, reason `NONE`은 기존 그대로, `IRREGULAR`은 `must be provided when current payCycle is IRREGULAR and requestedMonthlyIncome is greater than 0`, 문구는 둘 다 "변경할 소득 유형을 함께 입력해 주세요." — X11 문구에서의 의도적 변경), 대상 `NONE`인데 `requestedMonthlyIncome > 0`이면 `400`(`field = requestedMonthlyIncome`, reason `must be 0 when payCycle is NONE`).
 - (X12 구현 2026-12-14) `IRREGULAR`: `payAmount` 0이 아니면 reason `must be 0 when payCycle is IRREGULAR`, 일정 필드에 값이 있으면 reason `must be null when payCycle is IRREGULAR`. `expectedMonthlyIncome` 오류: 프로필 범위 reason `must be greater than or equal to 0`·`must be less than or equal to 999999999999`, 런웨이 가정 형식·범위 reason `must be an integer between 0 and 999999999999`, 다른 유형에서 null이 아닌 값 reason `must be null when payCycle is {유형}`(비워야 할 필드 중 마지막 순서). 런웨이 가정의 상속 규칙(V6): `IRREGULAR` 유지 + 생략 → 저장값, 명시 null → 미입력, `IRREGULAR`로 전환 → 보낸 값만, 다른 유형으로 전환 → 물려받지 않음. 소득 시뮬레이션의 "N = C이면 회당 금액 유지"는 같은 유형·같은 실제 지급 일정일 때만 적용한다(SPEC §10.9 X12 구현).
 - 새 이름 매핑(§8.1에 구현 때 추가): `work_days` ↔ `workDays`, `expected_monthly_income` ↔ `expectedMonthlyIncome`, `budget_basis` ↔ `budgetBasis`, `email_verified_at` → `emailVerified`(boolean으로 변환), `token_version` → JWT `ver`.
-## 10. PY 계정 프로필·회원 탈퇴 API (2026-12-16 Y0 최종 명세, **Y1 DONE, Y2 DONE, Y3 DONE(2026-12-16 로컬 커밋 `feat: PY Y3 회원 탈퇴 및 탈퇴 경쟁 검증 (DONE)`, 해시는 `git log`)**)
+## 10. PY 계정 프로필·회원 탈퇴 API (2026-12-16 Y0 최종 명세, **Y1 DONE, Y2 DONE, Y3 DONE(2026-12-16 로컬 커밋 `feat: PY Y3 회원 탈퇴 및 탈퇴 경쟁 검증 (DONE)`, 해시는 `git log`), Y4 DONE(2026-12-17 로컬 커밋 `test: PY Y4 통합 회귀·수동 검증 및 오류 문구 최종 확정 (DONE)`, 해시는 `git log`)**)
 > 정책은 SPEC §11, DB는 SCHEMA §13, 상세 설계는 `docs/design/PY_ACCOUNT_PROFILE_WITHDRAWAL_DESIGN.md`(v3). 새 요청 DTO는 엄격 DTO(§1.5 F7). 새 오류 코드는 없다. 판정 순서 401 → 503 → 403 → 404 → 요청 제한·입력·업무.
 > 선택 정보(SPEC §11.1): 회원가입 필수 입력은 이메일·비밀번호 그대로이고 닉네임·프로필 사진은 선택이다. 닉네임·사진 등록 여부는 금융 서비스 이용 조건(이메일 인증 게이트 등)과 무관하다. 닉네임이 `NULL`이면 계정 메뉴는 이메일을, 사진이 `NULL`이면 기본 사용자 아이콘을 표시하며 기본 아이콘은 프론트엔드가 처리한다(서버는 기본 이미지를 저장·제공하지 않는다). 사진 등록·변경은 이메일 인증 완료 후에만 가능하다.
 ### 10.1 `profile_version`·ETag
@@ -1055,11 +1055,11 @@
 
   | reason | 문구 |
   |---|---|
-  | `must be present` | 변경할 닉네임 정보를 보내 주세요. |
-  | `must be a string` | 닉네임은 문자로 입력해 주세요. |
+  | `must be present` | 변경할 닉네임을 입력해 주세요. (2026-12-17 PY Y4 최종 문구) |
+  | `must be a string` | 닉네임을 올바른 형식으로 입력해 주세요. (2026-12-17 PY Y4 최종 문구) |
   | `must not contain spaces` | 닉네임 중간에는 공백을 사용할 수 없습니다. |
   | `must be between 2 and 12 characters` | 닉네임은 2~12자로 입력해 주세요. |
-  | `must contain only Korean, letters, digits, '_' or '-'` | 닉네임은 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다. |
+  | `must contain only Korean, letters, digits, '_' or '-'` | 닉네임에는 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다. (2026-12-17 PY Y4 최종 문구) |
   | `is reserved` | 사용할 수 없는 닉네임입니다. 다른 닉네임을 입력해 주세요. |
 - 오류: `400`, `401`, `409`, 점검 `503`, `503 RESOURCE_BUSY`(`Retry-After: 5`).
 ### 10.3 프로필 사진 (Y2)
@@ -1070,7 +1070,7 @@
 | `PUT /api/v1/me/profile-image` | 필요 | `If-Match` + `multipart/form-data` 파트 `file`(JPEG·PNG, 2MB, 64~4096px) → `200` 내 정보 본문 + 새 `ETag` | `401`, 점검 `503`, `403 EMAIL_NOT_VERIFIED`, `429`(사용자 1시간 10회, `Retry-After`), `413 FILE_TOO_LARGE`, `400`(`If-Match`·`file`), `409`, `503 RESOURCE_BUSY` |
 | `DELETE /api/v1/me/profile-image` | 예외 | `If-Match` → `200` 내 정보 본문 + `ETag`(미등록이면 no-op) | `401`, 점검 `503`, `400`, `409`, `503 RESOURCE_BUSY` |
 - `PUT` 순서: 인증 → 점검 → 이메일 인증 → 사전 검사 필터(요청 제한 1 증가, `Content-Length` > 2MB + 64KiB면 본문 없이 `413`) → 멀티파트 해석 → `If-Match` → 크기(2MB 정확히 허용) → 시그니처 → 헤더 해상도(디코딩 전) → 디코딩·재인코딩. 요청 제한은 성공·실패와 관계없이 시도 수다.
-- `file` 오류: `must not be empty` "사진 파일을 선택해 주세요." / `must be a JPEG or PNG image` "JPG 또는 PNG 사진만 올릴 수 있습니다." / `must be between 64x64 and 4096x4096 pixels` "가로·세로 64~4096픽셀 사진을 올려 주세요." / `could not be read as an image` "사진을 읽을 수 없습니다. 다른 사진을 선택해 주세요." 2MB 초과 `413` "프로필 사진은 2MB 이하로 올려 주세요."
+- `file` 오류: `must not be empty` "사진 파일을 선택해 주세요." / `must be a JPEG or PNG image` "JPG, JPEG 또는 PNG 형식의 이미지 파일을 선택해 주세요." / `must be between 64x64 and 4096x4096 pixels` "지원하지 않는 이미지 크기입니다. 다른 이미지를 선택해 주세요." / `could not be read as an image` "사진을 읽을 수 없습니다. 다른 사진을 선택해 주세요." 2MB 초과 `413` "2MB 이하의 이미지 파일을 선택해 주세요."(2026-12-17 PY Y4 최종 사진 문구 3건, 사진 업로드에만 적용·CSV 용량 문구 그대로)
 - 응답 헤더(`200`): `Content-Type: image/jpeg`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename="profile.jpg"`, `Cache-Control: no-store`(`204`도 `no-store`). 저장 키·경로·원본 파일명은 어떤 응답에도 없다.
 - Vue: axios `responseType: 'blob'` → `URL.createObjectURL`, `profileImageUpdatedAt`이 바뀔 때만 다시 받고 변경·삭제·로그아웃·탈퇴·401 때 `revokeObjectURL`. `200` 외에는 기본 아이콘.
 ### 10.4 회원 탈퇴 — `POST /api/v1/me/withdrawal` (Y3, 이메일 인증 예외, 점검 중 차단)

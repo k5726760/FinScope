@@ -18,7 +18,7 @@ public enum ErrorCode {
      * 비밀번호 변경의 현재 비밀번호 불일치 (PX X3, SPEC §6·§10.4 R10). 사용자별 15분 5회 한도에 센다(SPEC §10.3).
      * 문구는 2026-12-10 X3 사용자 확정.
      */
-    CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
+    CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 일치하지 않습니다. 다시 입력해 주세요."),
     /**
      * 관리자 승격 대상 사용자의 이메일 인증이 끝나지 않음 (PX X7, SPEC §6·§10.5, 2026-12-09 Q7 확정). 대상 상태 조건이라 입력 검증
      * 실패({@link #INVALID_REQUEST})가 아니고 {@code errors}를 주지 않는다. 요청자 권한 부족(403)과 다르다.
@@ -36,7 +36,7 @@ public enum ErrorCode {
      * 이메일 미인증 사용자가 이메일 인증이 필요한 API(금융 API, {@code /api/v1/me/**} 기본 보호)를 호출 (PX X6, SPEC §6·§10.4).
      * 역할 부족({@link #FORBIDDEN})·인증 실패(401)·소유권 위반(404)과 섞지 않는다. 문구는 2026-12-11 사용자 확정(U1).
      */
-    EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "이메일 인증이 필요합니다. 이메일 인증을 완료한 후 다시 이용해 주세요."),
+    EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요."),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "리소스를 찾을 수 없습니다."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     /** 같은 사용자·같은 키·다른 요청 해시. 수동 등록과 CSV 업로드가 같은 문구를 쓴다 (2026-12-04 P6-7d 개선 F11) */
@@ -60,7 +60,7 @@ public enum ErrorCode {
      * 요청 횟수 제한 초과 (PX X2, SPEC §6·§10.3). 엔드포인트 전체·IP·이메일·사용자·overflow 버킷. 응답에 {@code Retry-After}(창 끝까지 남은 초
      * 올림, 최소 1)를 준다(API §1.3). 재설정 요청의 계정 한도는 예외로 {@code 202}를 유지한다(X4).
      */
-    TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
+    TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     INSUFFICIENT_TRANSACTION_DATA(HttpStatus.UNPROCESSABLE_CONTENT, "분석을 하려면 최소 30일의 거래 데이터가 필요합니다."),
     PROFILE_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "재무 프로필을 먼저 등록하세요."),
     AMOUNT_OUT_OF_RANGE(HttpStatus.UNPROCESSABLE_CONTENT, "계산 결과가 표시할 수 있는 금액 범위를 넘었습니다."),

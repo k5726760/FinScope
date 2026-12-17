@@ -43,7 +43,7 @@ class NicknamePatchY1UnitTest {
             assertThat(f.field()).isEqualTo("nickname");
             assertThat(f.reason()).isEqualTo("must be present");
             assertThat(f.kind()).isEqualTo(InputErrorKind.REQUIRED);
-            assertThat(f.message()).isEqualTo("변경할 닉네임 정보를 보내 주세요.");
+            assertThat(f.message()).isEqualTo("변경할 닉네임을 입력해 주세요.");
         });
         assertThat(e.getMessage()).isEqualTo(InputErrorKind.REQUIRED.topMessage());
     }

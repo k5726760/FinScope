@@ -177,11 +177,11 @@ class NicknamePolicyY1UnitTest {
 
     @Test
     void errorsHaveTheConfirmedKindsAndKoreanMessagesWithoutTheInput() {
-        assertError(NicknamePolicy.REASON_MISSING, InputErrorKind.REQUIRED, "변경할 닉네임 정보를 보내 주세요.");
-        assertError(NicknamePolicy.REASON_NOT_STRING, InputErrorKind.FORMAT, "닉네임은 문자로 입력해 주세요.");
+        assertError(NicknamePolicy.REASON_MISSING, InputErrorKind.REQUIRED, "변경할 닉네임을 입력해 주세요.");
+        assertError(NicknamePolicy.REASON_NOT_STRING, InputErrorKind.FORMAT, "닉네임을 올바른 형식으로 입력해 주세요.");
         assertError(NicknamePolicy.REASON_SPACES, InputErrorKind.FORMAT, "닉네임 중간에는 공백을 사용할 수 없습니다.");
         assertError(NicknamePolicy.REASON_LENGTH, InputErrorKind.RANGE, "닉네임은 2~12자로 입력해 주세요.");
-        assertError(NicknamePolicy.REASON_CHARS, InputErrorKind.FORMAT, "닉네임은 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다.");
+        assertError(NicknamePolicy.REASON_CHARS, InputErrorKind.FORMAT, "닉네임에는 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다.");
         assertError(NicknamePolicy.REASON_RESERVED, InputErrorKind.UNSUPPORTED_VALUE, "사용할 수 없는 닉네임입니다. 다른 닉네임을 입력해 주세요.");
         FieldErrorDetail e = NicknamePolicy.evaluate("관리자").error("nickname");
         assertThat(e.message()).doesNotContain("관리자");

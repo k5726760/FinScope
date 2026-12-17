@@ -164,7 +164,7 @@ class PasswordChangeIntegrationTest extends HttpApiTest {
 
         assertThat(res.status()).isEqualTo(400);
         assertThat(res.json().get("code").asString()).isEqualTo("CURRENT_PASSWORD_MISMATCH");
-        assertThat(res.json().get("message").asString()).isEqualTo("현재 비밀번호가 올바르지 않습니다.");
+        assertThat(res.json().get("message").asString()).isEqualTo("현재 비밀번호가 일치하지 않습니다. 다시 입력해 주세요.");
         assertThat(res.json().has("errors")).isFalse();
         assertThat(res.body()).doesNotContain("Wrong-pass-1", NEW, "$2");
         assertUnchanged(token, hash);

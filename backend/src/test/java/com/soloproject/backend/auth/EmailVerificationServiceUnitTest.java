@@ -474,7 +474,7 @@ class EmailVerificationServiceUnitTest {
         @Test
         void theExistingFactoryKeepsTheDefaultMessage() {
             ApiException limited = ApiException.withRetryAfter(ErrorCode.TOO_MANY_REQUESTS, 60);
-            assertThat(limited.getMessage()).isEqualTo("요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+            assertThat(limited.getMessage()).isEqualTo("시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.");
             assertThat(limited.getMessage()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS.defaultMessage());
             assertThat(limited.retryAfterSeconds()).isEqualTo(60L);
             ApiException busy = ApiException.withRetryAfter(ErrorCode.RESOURCE_BUSY, AccountLockTimeout.TIMEOUT_SECONDS);

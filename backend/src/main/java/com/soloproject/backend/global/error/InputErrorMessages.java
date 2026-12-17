@@ -376,12 +376,12 @@ public final class InputErrorMessages {
 
     /** {@code PATCH /api/v1/me}에서 nickname 필드를 보내지 않음 (reason {@code must be present}) */
     public static String nicknameMissing() {
-        return "변경할 닉네임 정보를 보내 주세요.";
+        return "변경할 닉네임을 입력해 주세요.";
     }
 
     /** 문자열·null이 아닌 JSON 값 (reason {@code must be a string}) */
     public static String nicknameNotString() {
-        return "닉네임은 문자로 입력해 주세요.";
+        return "닉네임을 올바른 형식으로 입력해 주세요.";
     }
 
     /** 앞뒤 공백을 지운 뒤에도 중간에 공백이 있음 (reason {@code must not contain spaces}) */
@@ -396,7 +396,7 @@ public final class InputErrorMessages {
 
     /** 허용 문자 밖 (reason {@code must contain only Korean, letters, digits, '_' or '-'}) */
     public static String nicknameChars() {
-        return "닉네임은 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다.";
+        return "닉네임에는 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다.";
     }
 
     /** 예약어 (reason {@code is reserved}). 어떤 예약어에 걸렸는지 알려 주지 않는다 */

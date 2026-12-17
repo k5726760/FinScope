@@ -111,7 +111,7 @@ class JsonSecurityErrorHandlerUnitTest {
         assertThat(response.getContentType()).startsWith("application/json");
         JsonNode body = body(response);
         assertThat(body.get("code").asString()).isEqualTo("EMAIL_NOT_VERIFIED");
-        assertThat(body.get("message").asString()).isEqualTo("이메일 인증이 필요합니다. 이메일 인증을 완료한 후 다시 이용해 주세요.");
+        assertThat(body.get("message").asString()).isEqualTo("이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요.");
         assertThat(body.get("traceId").asString()).isEqualTo("trace-x1");
         assertThat(body.has("timestamp")).isTrue();
         assertThat(body.has("errors")).isFalse();
