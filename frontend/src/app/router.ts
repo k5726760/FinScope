@@ -1,0 +1,42 @@
+import { createRouter, createWebHistory, type Router } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { useServiceStatusStore } from '@/stores/serviceStatus'
+import { decideAccess } from './guards'
+import { routes } from './routes'
+
+export function createAppRouter(): Router {
+  const router = createRouter({
+    history: createWebHistory(import.meta.env.BASE_URL),
+    routes,
+    scrollBehavior: () => ({ top: 0 }),
+  })
+
+  router.beforeEach(async (to) => {
+    const auth = useAuthStore()
+    const service = useServiceStatusStore()
+    const access = to.meta.access ?? 'verified'
+
+    const status = await service.ensureFresh()
+    if (auth.isAuthenticated && auth.me === null) {
+      try {
+        await auth.loadMe()
+      } catch {
+        // 내 정보 조회 실패(5xx·네트워크)는 토큰을 버리지 않는다(API §2.1). 서버가 각 요청에서 다시 판정한다.
+      }
+    }
+    const decision = decideAccess(access, to.fullPath, {
+      authenticated: auth.isAuthenticated,
+      emailVerified: auth.emailVerified,
+      isAdmin: auth.isAdmin,
+      maintenanceOn: status?.mode === 'ON',
+    })
+    return decision.allow ? true : decision.redirect
+  })
+
+  router.afterEach((to) => {
+    const title = typeof to.meta.title === 'string' ? to.meta.title : null
+    document.title = title && title !== 'FinScope' ? `${title} | FinScope` : 'FinScope'
+  })
+
+  return router
+}

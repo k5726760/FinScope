@@ -1,0 +1,46 @@
+// 라우트 정의(P7_FINAL_UI_SPEC §5.1). 이메일 링크 경로(/email-verification, /password-reset)는 백엔드 AccountTokenPurpose와 같아야 한다.
+import type { RouteRecordRaw } from 'vue-router'
+import type { RouteAccess } from './guards'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    title?: string
+    access?: RouteAccess
+    layout?: 'app' | 'public' | 'bare'
+  }
+}
+
+const Pending = () => import('@/views/PendingView.vue')
+
+export const routes: RouteRecordRaw[] = [
+  { path: '/', component: Pending, meta: { title: 'FinScope', access: 'public', layout: 'public' } },
+  { path: '/login', component: Pending, meta: { title: '로그인', access: 'guest', layout: 'public' } },
+  { path: '/signup', component: Pending, meta: { title: '회원가입', access: 'guest', layout: 'public' } },
+  { path: '/email-verification', component: Pending, meta: { title: '이메일 인증', access: 'public', layout: 'public' } },
+  { path: '/password-reset', component: Pending, meta: { title: '비밀번호 재설정', access: 'public', layout: 'public' } },
+  { path: '/maintenance', component: Pending, meta: { title: '서비스 점검 안내', access: 'public', layout: 'public' } },
+  { path: '/notices', component: Pending, meta: { title: '공지사항', access: 'public', layout: 'app' } },
+  { path: '/notices/:id', component: Pending, meta: { title: '공지사항', access: 'public', layout: 'app' } },
+  { path: '/verify-required', component: Pending, meta: { title: '이메일 인증 안내', access: 'user', layout: 'app' } },
+  { path: '/home', component: Pending, meta: { title: '홈', access: 'verified', layout: 'app' } },
+  { path: '/transactions', component: Pending, meta: { title: '거래 내역', access: 'verified', layout: 'app' } },
+  { path: '/transactions/import', component: Pending, meta: { title: 'CSV 업로드', access: 'verified', layout: 'app' } },
+  { path: '/spending', component: Pending, meta: { title: '소비 분석', access: 'verified', layout: 'app' } },
+  { path: '/balance', component: Pending, meta: { title: '잔액 전망', access: 'verified', layout: 'app' } },
+  { path: '/income-simulation', component: Pending, meta: { title: '소득 변화 분석', access: 'verified', layout: 'app' } },
+  { path: '/finance', component: Pending, meta: { title: '내 재무정보', access: 'verified', layout: 'app' } },
+  { path: '/alerts', component: Pending, meta: { title: '알림', access: 'verified', layout: 'app' } },
+  { path: '/mypage', component: Pending, meta: { title: '마이페이지', access: 'user', layout: 'app' } },
+  { path: '/more', component: () => import('@/views/MoreView.vue'), meta: { title: '더보기', access: 'user', layout: 'app' } },
+  { path: '/admin', component: Pending, meta: { title: '관리자', access: 'admin', layout: 'app' } },
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: '/dev/foundation',
+          component: () => import('@/dev/FoundationPreview.vue'),
+          meta: { title: '공통 기반 확인(개발 전용)', access: 'public', layout: 'app' },
+        } satisfies RouteRecordRaw,
+      ]
+    : []),
+  { path: '/:pathMatch(.*)*', component: () => import('@/views/NotFoundView.vue'), meta: { title: '페이지 없음', access: 'public', layout: 'bare' } },
+]
