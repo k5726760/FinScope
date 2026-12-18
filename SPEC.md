@@ -562,6 +562,36 @@
 - **구현 (2026-11-27 P5 5-6 F9)**: 일일 예산 계산은 순수 Java `DailyBudget`(환산 월급은 `PayCycle.monthlyIncome`)이고 P6 가용 예산·런웨이도 이 계산을 쓴다. 메시지는 고정 문구 `일일 예산을 초과했습니다: {date} 지출 {spent}원, 예산 {budget}원`(거래 설명 없음, 255자 이내), `transaction_id = NULL`, `created_at` = 앱 Clock.
 - `alerts.alert_date = d`, `payload = {spent, budget, over}`.
 - (PX X12, 2026-12-09 X0 반영, 2026-12-14 X12 DONE(2026-12-14 로컬 커밋 `feat: PX X12 비정기 소득 및 소득 유형 전환 시뮬레이션 (DONE)`, 해시는 `git log`). 알림 payload JSONB 키는 `budget_basis`, 알림 API 필드는 `payload.budgetBasis`) 소득 기준: `IRREGULAR`이고 예상 월평균이 입력되어 있으면 위 식의 환산 월급 자리에 예상 월평균을 쓰고 payload에 `budgetBasis = EXPECTED_INCOME`을 넣는다. 그 밖에는 `CONFIRMED`이며, `budgetBasis`가 없는 기존 알림은 `CONFIRMED`로 읽는다(§10.9).
+### G. 소비 분석 조회 (Core, P7-B, 2026-12-18 A1~A10 사용자 승인, **DONE(2026-12-18 로컬 커밋 `feat: P7-B 소비 분석·일일 예산 조회 API 구현 및 검증 (DONE)`, 해시는 `git log`)**)
+읽기 전용 조회 3개다. 새 테이블·컬럼·인덱스·마이그레이션 없음(V1~V16 그대로), Analytics 계약·분석 파이프라인·기존 API 계약 불변. 조회는 데이터·버전·Outbox를 바꾸지 않고 스냅샷·알림을 만들지 않는다. 사용자 ID는 인증 주체에서만 얻고 모든 SQL에 `user_id` 조건이 있다(AGENTS §5). 계약은 API §5.6~§5.8.
+
+- **G1 소비 요약** (`GET /api/v1/me/spending/summary`, 예측을 쓰지 않음, 프로필 없어도 `200`)
+  - **기간** `period`(필수): `THIS_MONTH` [이번 달 1일, 오늘], `LAST_MONTH` [지난달 1일, 지난달 말일], `LAST_3_MONTHS` [2개월 전 달 1일, 오늘], `LAST_6_MONTHS` [5개월 전 달 1일, 오늘]. "오늘"은 서버 `Clock`의 KST 날짜다(클라이언트 날짜를 받지 않음). 그 밖의 값·누락은 `400 INVALID_REQUEST`(field `period`).
+  - **집계 포함 행** = `entry_kind = NORMAL` ∧ `is_excluded = false` ∧ `deleted_at IS NULL`. 이 조건만으로 카드대금 이체 양방향(`CARD_PAYMENT`)·환불 매칭 원거래(`REFUND_MATCHED`)·취소 행(`REFUND`, 항상 집계 제외)·삭제된 수동 거래(`MANUAL_DELETED`)가 빠진다(§2.2·§2.7, 새 규칙 없음). 거래 목록 기본값(`includeExcluded = false`)과 같은 행이다.
+  - `totalSpent` = 집계 포함 지출 합계(고정·변동·미분류·이상 지출 모두 포함), `fixedSpent + variableSpent + unclassifiedSpent = totalSpent`(서버가 확인, 어긋나면 `500`), `anomalySpent`·`anomalyCount`는 그 안의 `is_anomaly = true`. `incomeTotal` = 집계 포함 수입 합계, `netAmount = incomeTotal − totalSpent`(음수 허용).
+  - **카테고리**: 집계 포함 지출의 카테고리별 금액·건수·비중. 비중은 `totalSpent` 대비 백분율, 소수 둘째 자리 `DECIMAL_DISPLAY`(HALF_UP) 10진수 문자열이며 표시값이라 합이 100이 아닐 수 있다. 정렬은 금액 내림차순, 같으면 코드 오름차순.
+  - **월별 추이**: 기간 종료일이 속한 달을 포함한 최근 **6개 달력 월**(항상 6개). 거래가 없는 달은 생략하지 않고 `0`, 종료일이 그 달 말일보다 앞이면(끝나지 않은 달) `partial = true`. 추이 범위는 [6개월 전 달 1일, 종료일]이라 **선택 기간 합계와 범위가 다르다**(예: `THIS_MONTH`여도 추이는 6개월). 추이 금액은 `totalSpent`와 같은 정의다.
+  - **거래 목록과의 관계**: 이 요약은 **기간 전체 합계**이고 거래 목록의 검색어·카테고리·유형 필터를 반영하지 않는다(필터를 걸어도 KPI는 기간 합계). 거래 목록 필터는 바꾸지 않는다. 화면이 거래 목록에서 다른 날짜 범위를 고르게 하면 KPI와 목록의 기간이 달라지지 않도록 같은 `period`의 `from`·`to`를 목록 조회에 쓴다(P7 화면 규칙).
+  - `observedDays`(완료된 CSV 수집 기간 ∪ 삭제되지 않은 수동 거래일, 기존 `LedgerQueries` 정의)·`periodDays`를 함께 준다. 관측 일수가 적어도 오류가 아니다.
+  - 분석 상태는 차단하지 않고 알린다: `analysisPending`(분류·이상 판정 이벤트 대기·처리 중이면 고정·변동·미분류·이상 지출 값이 바뀔 수 있음), `analysisIntegrity`(`OK`·`UNRESOLVED`, §3.0 미해결 실패).
+  - 합계가 안전 정수 범위(2^53 − 1)를 넘으면 `422 AMOUNT_OUT_OF_RANGE`.
+  - 한 응답의 값은 한 DB 시점(읽기 전용 REPEATABLE READ 트랜잭션)에서 나온다.
+- **G2 이상 지출 목록** (`GET /api/v1/me/spending/anomalies`)
+  - 대상: G1 기간 안의 집계 포함 지출 중 `is_anomaly = true`(G1 `anomalyCount`와 같은 행). 커서 페이지네이션(API §1.6), 정렬 `(transacted_on, id)` 내림차순, `limit` 1~100(기본 20). 항목에 `description`을 넣어 상세 N+1 조회가 없다(거래 목록과 같은 소유권·설명 정책).
+  - **평소 대비 증가 금액**: 탐지 때의 기준 평균은 저장하지 않으므로(§3.C) 지금 원장에서 **탐지와 같은 정의**(같은 사용자·같은 카테고리·판정 적격 행, 거래일 [X − 12개월(월말 보정), X − 1일], `AnomalyInputReader`의 조건·창을 그대로 재사용)로 다시 센다. 새 표본 규칙을 만들지 않는다.
+  - 다시 센 표본이 판정 조건(10건 이상, 분산 > 0)을 만족하고, 같은 방법(표본표준편차 n − 1, 유효 숫자 50자리 제곱근, 소수 셋째 자리 HALF_UP)으로 계산한 점수가 **저장된 점수와 정확히 같고** 여전히 Z ≥ 2.5일 때만 `baselineStatus = AVAILABLE`이고 기준값을 준다. 평균 = Σx ÷ n(정확한 분수), 증가액 = 금액 − 평균(정확한 분수) → 표시만 `MoneyRounding.ANOMALY_EXCESS_DISPLAY`(0 방향 버림, 2026-12-18 A3 승인)로 원 단위. 평균 표시값은 `DECIMAL_DISPLAY` 소수 둘째 자리 문자열.
+  - 신뢰를 보장할 수 없으면 기준값(`baselineAverage`·`excessAmount`·`baselineSize`)은 **`null`**이고 0으로 바꾸지 않는다: `ANALYSIS_PENDING`(분석 대기), `ANALYSIS_UNRESOLVED`(미해결 실패), `INSUFFICIENT_BASELINE`(지금 표본 < 10건 또는 분산 0), `BASELINE_CHANGED`(재계산 점수 ≠ 저장 점수, 판정 뒤 기준 분포 변경).
+  - 사용자에게 Z-Score·표준편차 같은 기술 용어를 보이지 않는다(응답에 점수 없음).
+  - 기준 분포 집계는 페이지 항목 수와 관계없이 SQL 1회(`unnest` + `LATERAL`, 기존 `idx_tx_user_category_date`).
+- **G3 일일 예산** (`GET /api/v1/me/budget/daily`)
+  - 새 공식 없이 §3.F 알림과 같은 계약을 보여 준다. 흐름은 런웨이와 같다(§3.0 "공개 조회 정합성"): 활성 트랜잭션 없이 예측 1회 → 프로필 버전·`balance_as_of` 재확인(다르면 `409 DATA_CHANGED`) → 예산 계산 → 짧은 읽기 트랜잭션에서 날짜별 변동비 합계. 예측 반환 뒤의 원장·분석 변경은 오류가 아니다(런웨이와 같음).
+  - `dailyBudget` = `DailyBudget.daily`(예산 기준 소득 `BudgetIncome`, 예측 `fixed_monthly_total`, 프로필 `target_savings`, 대상 월). 고정비 내역이 없는 단순 평균 폴백이거나 요청 월이 아닌 직전 월 스냅샷이면 알림 계산과 같은 값을 보장할 수 없어 `null`(0이 아님).
+  - `days`: [`analysisDate` − 6일, `analysisDate`] 7개 날짜 전부(지출 없는 날 `0`). 변동비 합계 조건은 §3.F 조건 1과 같다(이상 지출 포함, 미분류 제외). `remaining = dailyBudget − variableSpent`(음수 = 초과액), `exceeded` = `dailyBudget > 0 ∧ variableSpent > dailyBudget`(알림 조건 1·3과 같음, 같으면 `false`). `dailyBudget`이 `null`이면 둘 다 `null`.
+  - `analysisDate`(= 프로필 `balance_as_of` = 분석 기준일)와 `today`(서버 KST)를 함께 준다. **둘이 다르면 화면에서 "오늘의 예산"이라고 표시하지 않는다**(예: "기준일 YYYY-MM-DD 예산").
+  - **시점 차이 제한 (2026-12-18 사용자 승인, 런웨이와 같은 정책, 운영 코드 변경 없음):** 예산(예측의 `fixed_monthly_total`)은 예측을 만든 시점의 원장으로, 7일 변동비 사용액은 예측 반환 뒤 별도 읽기로 구한다. 두 값이 같은 시점의 데이터라고 보장하지 않는다. 그 사이 원장이 바뀌면 `exceeded`가 이미 만들어진 예산 초과 알림(§3.F, 예측 단계 저장 트랜잭션에서 같은 시점으로 판정)과 일시적으로 다를 수 있고, 다음 예측 단계가 다시 맞춘다. `analysisDate`(분석 기준일)가 현재 날짜(`today`)와 같다고 단정하지 않는다. 서로 다른 사용자·프로필 버전이 섞이지는 않는다(프로필 버전·기준일 재확인, 모든 조회에 `user_id` 조건).
+  - 오류는 런웨이와 같다: `422 PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, `503 ANALYSIS_IN_PROGRESS`(Retry-After 없음), `409 DATA_CHANGED`. 폴백(`SNAPSHOT`·`SIMPLE_AVERAGE`)은 `200`이고 품질은 `forecast` 객체(API §5.0).
+- **접근**: 세 API 모두 `/api/v1/me/**`라 이메일 인증 필요(`403 EMAIL_NOT_VERIFIED`)·점검 중 차단(`503`)·토큰 없음 `401`. 운영 엔드포인트 55 → 58(EMAIL_VERIFIED 18 → 21, 점검 중 인증 요청 차단 22 → 25).
+
 ## 4. `monthly_pattern_snapshots` 갱신 정책
 - 갱신 시점: 분석 파이프라인의 **`FORECAST` 단계**(`ForecastRequested` 이벤트, §3.0). 이 단계는 다음 경우에 실행된다.
   1. 원장이 바뀐 뒤 분류 → 이상 판정 단계를 거쳐서 (CSV 적재, 수동 등록·수정·삭제, 사용자 분류 확정, 환불 매칭)
@@ -613,7 +643,7 @@
 | 503 | `SERVICE_STATUS_UNAVAILABLE` | (PX X9, 2026-12-09 Q4 확정, 2026-12-13 DONE·로컬 커밋) 점검 상태를 확인할 수 없음(`UNKNOWN`)이라 차단 대상 API를 통과시키지 않음. `Retry-After: 30` (§10.7) |
 | 503 | `RESOURCE_BUSY` | (PX X1·X3~X7, 2026-12-09 Q3 확정, 구현 완료) 계정·역할 변경이 같은 사용자의 CSV 적재 등으로 잠금을 5초 안에 얻지 못해 롤백됨. 아무것도 반영되지 않았다. `Retry-After: 5` (§10.8) |
 | 503 | `ANALYTICS_UNAVAILABLE` | 폴백 단계까지 모두 실패 (데이터 부족은 `422`). 현재 구조에서는 도달하지 않는 방어적 경로다(§1.4) |
-| 503 | `ANALYSIS_IN_PROGRESS` | 같은 사용자의 분류·이상 판정이 아직 끝나지 않아(`PENDING`·`PROCESSING`) 예측을 만들 수 없음. 장애가 아니다 (§1.4 공개 오류 매핑, 2026-12-01 추가). `Retry-After` 없음. 메시지 "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요."(2026-12-03 P6-7d 개선 D4: `PENDING`은 아직 시작 전일 수 있어 "진행 중" 대신 "아직 완료되지 않음". 코드·상태·판정은 그대로) |
+| 503 | `ANALYSIS_IN_PROGRESS` | 같은 사용자의 분류·이상 판정이 아직 끝나지 않아(`PENDING`·`PROCESSING`) 예측을 만들 수 없음. 장애가 아니다 (§1.4 공개 오류 매핑, 2026-12-01 추가). `Retry-After` 없음. 메시지 "거래 내역을 분석하고 있습니다."(2026-12-18 P7-B 사용자 확정, message만 변경·코드·상태·`Retry-After` 없음·판정·Relay 정책 그대로, 자동 표시 안내는 P7 화면이 준다. 이전 문구 "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요."는 2026-12-03 P6-7d 개선 D4: `PENDING`은 아직 시작 전일 수 있어 "진행 중" 대신 "아직 완료되지 않음". 코드·상태·판정은 그대로) |
 ## 7. 테스트 및 검증 기준
 - **통합 테스트**: 로컬 PostgreSQL 16의 테스트 전용 DB(AGENTS.md §9.4)로 실제 DB 제약(유니크, 부분 인덱스, ON CONFLICT)을 검증한다.
 - **멱등성**: 같은 파일 재업로드, 기간이 겹치는 파일 업로드, 같은 날 같은 금액 2건이 있는 파일, 같은 달러 거래를 다른 환율로 올린 두 파일(중복 저장 0건), 같은 키 동시 요청 2건(두 번째가 기다린 뒤 같은 응답)을 각각 테스트한다.

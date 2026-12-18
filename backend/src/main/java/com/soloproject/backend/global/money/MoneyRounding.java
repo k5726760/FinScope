@@ -16,6 +16,11 @@ public final class MoneyRounding {
      * 내부 잔액은 반올림 없이 누적하고 판정·범위 검사는 반올림 전 값으로 한다. 표시 변환에만 쓴다.
      */
     public static final RoundingMode SIMULATED_BALANCE_DISPLAY = RoundingMode.DOWN;
+    /**
+     * 이상 지출의 "평소 대비 증가 금액" 원 단위 표시값: 0 방향 버림 (2026-12-18 P7-B A3 사용자 승인, SPEC §3.G).
+     * 증가액은 반올림 없이 정확한 분수(금액 − 기준 평균)로 계산하고 표시 변환에만 쓴다. 증가액을 부풀리지 않는다.
+     */
+    public static final RoundingMode ANOMALY_EXCESS_DISPLAY = RoundingMode.DOWN;
 
     /** 입력 금액 상한: 999,999,999,999원 (API §1.2) */
     public static final long MAX_INPUT_AMOUNT = 999_999_999_999L;

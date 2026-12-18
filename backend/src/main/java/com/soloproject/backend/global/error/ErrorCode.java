@@ -70,7 +70,7 @@ public enum ErrorCode {
      * 같은 사용자의 분류·이상 판정이 아직 끝나지 않음 (PENDING·PROCESSING, 장애 아님, SPEC §1.4 공개 오류 매핑, 2026-12-01 P6-0 결정 ①).
      * Retry-After 없음. 문구는 2026-12-03 P6-7d 개선 D4 승인(PENDING은 아직 시작 전일 수 있어 "진행 중" 대신 "아직 완료되지 않음").
      */
-    ANALYSIS_IN_PROGRESS(HttpStatus.SERVICE_UNAVAILABLE, "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요."),
+    ANALYSIS_IN_PROGRESS(HttpStatus.SERVICE_UNAVAILABLE, "거래 내역을 분석하고 있습니다."),
     /**
      * 계정·역할 트랜잭션이 사용자 행 잠금을 5초 안에 얻지 못해 전체 롤백됨 (PX X1·X3~X7, SPEC §6·§10.8). 원인 사슬 SQLSTATE 55P03일 때만.
      * 아무것도 반영되지 않았고 자동 재시도하지 않는다. 응답에 {@code Retry-After: 5}를 준다(API §1.3).

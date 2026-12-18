@@ -346,7 +346,7 @@ class ForecastApiIntegrationTest extends HttpApiTest {
         Res res = forecast(l);
         assertError(res, 503, "ANALYSIS_IN_PROGRESS");
         assertThat(res.json().get("message").asString())
-                .isEqualTo("거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요.");   // X13: 분석 대기 응답 문구 불변
+                .isEqualTo("거래 내역을 분석하고 있습니다.");   // X13: 분석 대기 응답 문구 고정(2026-12-18 P7-B 문구 확정으로 변경)
         assertThat(res.header("Retry-After")).isNull();
         assertThat(FAKE.calls.get()).isZero();                                         // 폴백·HTTP 없음
         assertThat(dump()).isEqualTo(before);

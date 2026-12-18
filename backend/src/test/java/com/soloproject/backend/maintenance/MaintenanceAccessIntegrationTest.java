@@ -32,6 +32,10 @@ class MaintenanceAccessIntegrationTest extends MaintenanceApiTestSupport {
             new String[] {"POST", "/api/v1/me/income-simulations"}, new String[] {"GET", "/api/v1/me/alerts"},
             new String[] {"PATCH", "/api/v1/me/alerts/1/read"});
 
+    /** P7-B 조회 API 3개(금융 데이터 조회, 점검 중 차단). 금융 17개 목록은 그대로 두고 별도로 확인한다 */
+    static final List<String> P7B_READS = List.of("/api/v1/me/spending/summary?period=THIS_MONTH",
+            "/api/v1/me/spending/anomalies?period=THIS_MONTH", "/api/v1/me/budget/daily");
+
     /** PY Y2: 프로필 사진 3개(비금융, 점검 중 차단). 금융 17개 목록은 그대로 두고 별도로 확인한다 */
     static final List<String> PROFILE_IMAGE_METHODS = List.of("GET", "PUT", "DELETE");
 
@@ -91,6 +95,12 @@ class MaintenanceAccessIntegrationTest extends MaintenanceApiTestSupport {
             assertThat(anonymous.status()).as(what + " anonymous").isEqualTo(401);
             assertThat(anonymous.json().get("code").asString()).isEqualTo("UNAUTHORIZED");
             assertThat(call(e[0], e[1], "{}", "Authorization", "Bearer not-a-jwt").status()).as(what + " bad jwt").isEqualTo(401);
+        }
+        // 1-0) P7-B 조회 3개: 인증·미인증 모두 503(403 전 503), 토큰 없음 401
+        for (String path : P7B_READS) {
+            assertBlocked(get(path, auth(verified)), code, retryAfter, "GET " + path + " verified");
+            assertBlocked(get(path, auth(unverified)), code, retryAfter, "GET " + path + " unverified");
+            assertThat(get(path).status()).as("GET " + path + " anonymous").isEqualTo(401);
         }
         // 1-1) PY Y2 프로필 사진 3개: 인증·미인증 모두 503(PUT의 403 전 503), 토큰 없음 401. 요청 제한을 세지 않고 사진·버전 변화 없음
         byte[] png = com.soloproject.backend.support.ProfileImageFixtures.png(64, 64, java.awt.Color.RED);

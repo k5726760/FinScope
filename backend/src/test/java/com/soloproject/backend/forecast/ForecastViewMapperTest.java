@@ -101,7 +101,7 @@ class ForecastViewMapperTest {
         assertThat(code(ForecastOutcome.UnavailableReason.DATA_CHANGED)).isEqualTo(ErrorCode.DATA_CHANGED);
         // 2026-12-03 P6-7d 개선 D4: 문구만 바뀌고 코드·상태는 그대로
         assertThat(ErrorCode.ANALYSIS_IN_PROGRESS.defaultMessage())
-                .isEqualTo("거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요.");
+                .isEqualTo("거래 내역을 분석하고 있습니다.");   // 2026-12-18 P7-B 문구 확정
         assertThat(ErrorCode.ANALYSIS_IN_PROGRESS.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(ErrorCode.DATA_CHANGED.status()).isEqualTo(HttpStatus.CONFLICT);
         // 기존 코드 유지

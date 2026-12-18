@@ -46,7 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class ForecastWriter {
 
     private static final Logger log = LoggerFactory.getLogger(ForecastWriter.class);
-    static final int ALERT_DAYS_BEFORE = 6;
+    public static final int ALERT_DAYS_BEFORE = 6;
 
     private final JdbcTemplate jdbc;
     private final UserRepository users;

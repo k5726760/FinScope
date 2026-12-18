@@ -60,7 +60,7 @@
 - 허용 출처: 환경 변수 `APP_CORS_ALLOWED_ORIGINS` (개발 기본값 `http://localhost:5173`). `*`은 쓰지 않는다.
 - 허용 메서드: `GET, POST, PUT, PATCH, DELETE, OPTIONS`
 - 허용 요청 헤더: `Authorization, Content-Type, Idempotency-Key, If-Match, X-Request-Id`
-- 노출 응답 헤더: `ETag, X-Request-Id, Location` (PX 구현 때 `Retry-After` 추가)
+- 노출 응답 헤더: `ETag, X-Request-Id, Location, Retry-After` (2026-12-18 P7-B 문서 정정: `Retry-After`는 PX에서 이미 `WebConfig.EXPOSED_HEADERS`에 추가되어 있었고 문서만 "추가 예정"으로 남아 있었다. 동작 변경 없음)
 - 쿠키를 쓰지 않으므로 `allowCredentials = false`.
 ### 1.5 에러 응답
 모든 에러는 AGENTS.md §7의 형식이다. 코드는 SPEC §6 표에 있는 것만 쓴다.
@@ -439,7 +439,7 @@
 - 데모 데이터를 다시 올리고 싶으면 새 계정으로 업로드한다.
 ## 5. 분석 결과
 ### 5.0 공통 규칙 (예측이 필요한 조회, 2026-12-01 P6-0 사용자 승인)
-- 대상: §5.1 예측, §5.2 런웨이, §5.3 런웨이 시뮬레이션, §5.4 소득 시뮬레이션. 모두 내부 `ForecastProvider`의 결과를 쓰며 분석을 다시 구현하지 않는다(SPEC §1.4).
+- 대상: §5.1 예측, §5.2 런웨이, §5.3 런웨이 시뮬레이션, §5.4 소득 시뮬레이션, §5.8 일일 예산(2026-12-18 P7-B). 모두 내부 `ForecastProvider`의 결과를 쓰며 분석을 다시 구현하지 않는다(SPEC §1.4).
 - 기준일은 프로필의 `balanceAsOf`다(SPEC §3.0). 프로필이 없으면 `422 PROFILE_REQUIRED`.
 - **조회는 쓰기를 하지 않는다.** 프로필·원장·분석 버전·아웃박스 이벤트·스냅샷·알림이 바뀌지 않는다. 시뮬레이션 가정값도 저장하지 않는다.
 - **`200`의 뜻**: 계산 결과가 있다는 뜻이다. 분석 결과가 완전히 정상이라는 보장은 아니다. 품질은 `source`·`degraded`·`lowConfidence`·`analysisIntegrity`·`forecastRefreshFailed` 등으로 따로 표시한다(아래 품질 객체).
@@ -449,12 +449,12 @@
   | `422` | `PROFILE_REQUIRED` | 프로필 없음 |
   | `422` | `INSUFFICIENT_TRANSACTION_DATA` | 관측 일수 30일 미만 |
   | `422` | `AMOUNT_OUT_OF_RANGE` | 예측·계산 결과가 안전 정수 범위 밖(SPEC §2.3) |
-  | `503` | `ANALYSIS_IN_PROGRESS` | 같은 사용자의 분류·이상 판정이 아직 끝나지 않음(`PENDING`·`PROCESSING`). 장애가 아니다. `message`: "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요."(2026-12-03 변경, 코드·상태 그대로) |
+  | `503` | `ANALYSIS_IN_PROGRESS` | 같은 사용자의 분류·이상 판정이 아직 끝나지 않음(`PENDING`·`PROCESSING`). 장애가 아니다. `message`: "거래 내역을 분석하고 있습니다."(2026-12-18 P7-B 사용자 확정. 이전 "거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요."(2026-12-03). 코드·상태·`Retry-After` 없음·판정 그대로. 자동 표시 안내는 서버가 아니라 P7 화면이 준다) |
   | `409` | `DATA_CHANGED` | 계산 중 데이터가 바뀌어 일관된 결과를 만들지 못함 |
   | `503` | `ANALYTICS_UNAVAILABLE` | 폴백까지 모두 실패. **현재 구조에서는 도달하지 않는 방어적 경로**이며 구현·검증된 경로로 보지 않는다 |
   | `500` | `INTERNAL_ERROR` | Analytics 계약 위반·설정 오류 등(SPEC §1.4) |
   - `Retry-After` 헤더는 보내지 않는다.
-  - **재조회 지침 (P7)**: 무한 반복하지 않는다. `503 ANALYSIS_IN_PROGRESS`는 "분석이 아직 완료되지 않음"을 표시하고 지연을 늘리며(예: 5초 → 10초 → 30초) 정해진 횟수(예: 3회)까지만 자동 재조회한 뒤 수동 새로고침을 안내한다. `409 DATA_CHANGED`는 즉시 1회 자동 재조회하고, 다시 `409`이면 수동 새로고침을 안내한다. 구체적인 횟수·간격은 P7에서 정한다.
+  - **재조회 지침 (P7)**: 무한 반복하지 않는다. `503 ANALYSIS_IN_PROGRESS`는 "분석이 아직 완료되지 않음"을 표시하고 지연을 늘리며(예: 5초 → 10초 → 30초) 정해진 횟수(예: 3회)까지만 자동 재조회한 뒤 수동 새로고침을 안내한다. `409 DATA_CHANGED`는 즉시 1회 자동 재조회하고, 다시 `409`이면 수동 새로고침을 안내한다. 구체적인 횟수·간격은 P7에서 정한다. (2026-12-18 P7-B: 분석 대기 화면 상태·문구·임시 값(3초 간격·10초 뒤 버튼·최대 60초)은 HANDOFF §9.37 "P7 분석 대기 UX 인계"가 기준이며, 값은 P7 구현 전에 확정한다. 위 예시 값은 그 확정으로 대체된다.)
   - **relay가 꺼진 환경**: relay(`app.outbox.relay`)는 base·local·test에서 기본으로 꺼져 있다. 이때는 `PENDING` 분류·이상 판정 이벤트가 처리되지 않아 `503 ANALYSIS_IN_PROGRESS`가 계속될 수 있다. 개발·수동 검증에서 이 응답이 계속되면 relay 설정과 아웃박스 상태를 먼저 확인한다.
 - **정합성 기준 시점**: 예측 결과는 `ForecastProvider`의 마지막 정합성 확인 시점(T1)의 데이터와 일관된다. 응답 시점까지의 최신성은 보장하지 않는다. 런웨이 계열은 T1 뒤 프로필 버전·기준일이 바뀌었으면 `409 DATA_CHANGED`로 응답하고, 원장·분류·이상 판정만 바뀐 것은 오류로 보지 않는다(SPEC §1.4 "공개 조회 정합성"). 상위 서비스의 추가 재호출은 없으며 조회 1건당 Analytics HTTP는 최대 4회다(최악 약 18초는 설정값으로 계산한 추정치이며 실측·상한이 아니다).
 - **값 규칙** (§1.2): 필드는 생략하지 않는다. `null`은 "계산할 수 없거나 해당 없음", `0`은 "계산 결과가 실제로 0"이다. 금액은 정수, 일평균·비율·개월 수는 10진수 문자열이다. 내부 데이터 버전 값, 버전 일치 여부, 분석 엔진 버전(`analyticsVersion`), 기준 개월 수는 공개하지 않는다.
@@ -769,6 +769,61 @@
 - 오류는 §5.0 표(`422 PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, `503 ANALYSIS_IN_PROGRESS`, `409 DATA_CHANGED`, `500`)에 위 `400`을 더한 것이다. 조회 1건당 예측 1회(Analytics HTTP 중복 없음), 저장·이벤트·버전 변경 없음.
 
 - **(PX X12, 2026-12-14 구현, X12 DONE 2026-12-14 로컬 커밋)** 선택 필드 `payCycle`·`payday`·`payAnchorDate`·`workDays`를 추가했다(추가형, 병합 규칙은 §5.3과 같음, 회당 금액은 대상 유형의 역산). 응답에 `expectedMonthlyIncome`(대상 `IRREGULAR`이면 요청 월 소득, 그 밖에는 null)을 추가했다. `expectedMonthlyIncome`·`payAmount` 요청 필드는 없다(알 수 없는 필드 `400`). 생략하면 지금처럼 현재 유형·일정을 쓴다. 규칙은 SPEC §10.9 "소득 유형 전환 시뮬레이션", 상세는 §9.5. 위 "그 밖의 필드는 400" 규칙은 X12부터 이 네 필드를 허용 목록에 넣는 것으로 바뀐다.
+### 5.6 `GET /api/v1/me/spending/summary` — 기간별 소비 요약 (P7-B, 2026-12-18 DONE)
+- 규칙은 SPEC §3.G1. 예측·Analytics를 쓰지 않는 원장 집계라 프로필이 없어도 `200`이다. 저장·이벤트·버전 변경 없음.
+- 쿼리 `period`(필수): `THIS_MONTH`·`LAST_MONTH`·`LAST_3_MONTHS`·`LAST_6_MONTHS`(서버 KST 오늘 기준 달력 월). 누락·그 밖의 값은 `400 INVALID_REQUEST`(field `period`, reason `must not be null` 또는 `must be one of THIS_MONTH, LAST_MONTH, LAST_3_MONTHS, LAST_6_MONTHS`).
+```json
+{"period":"THIS_MONTH","from":"2026-11-01","to":"2026-11-26","today":"2026-11-26",
+ "totalSpent":603000,"fixedSpent":500000,"variableSpent":100000,"unclassifiedSpent":3000,
+ "anomalySpent":90000,"anomalyCount":1,"incomeTotal":3000000,"netAmount":2397000,
+ "categories":[{"category":"Mortgage & Rent","displayName":"주거비","amount":500000,"share":"82.92","count":1},
+               {"category":"Shopping","displayName":"쇼핑","amount":100000,"share":"16.58","count":2},
+               {"category":"Restaurants","displayName":"외식","amount":3000,"share":"0.50","count":1}],
+ "monthlyTrend":[{"month":"2026-06","totalSpent":1234,"partial":false},{"month":"2026-07","totalSpent":0,"partial":false},
+                 {"month":"2026-08","totalSpent":0,"partial":false},{"month":"2026-09","totalSpent":0,"partial":false},
+                 {"month":"2026-10","totalSpent":7000,"partial":false},{"month":"2026-11","totalSpent":603000,"partial":true}],
+ "observedDays":20,"periodDays":26,"analysisPending":false,"analysisIntegrity":"OK","computedAt":"2026-11-26T12:00:00+09:00"}
+```
+- 금액은 원 단위 정수, `share`는 백분율 10진수 문자열(소수 2자리, HALF_UP, 합이 100이 아닐 수 있음). `displayName`은 표준 코드가 아니면 `null`.
+- `totalSpent`는 카드대금 이체·환불 매칭 원거래·취소 행·삭제된 수동 거래를 빼고 이상 지출·미분류를 포함한 소비 지출이다. `netAmount`는 음수일 수 있다.
+- **`monthlyTrend`는 선택 기간과 범위가 다르다**: 종료일이 속한 달을 포함한 최근 6개 달력 월(항상 6개, 거래 없는 달 `0`, 끝나지 않은 달 `partial: true`).
+- **거래 목록 KPI 규칙**: 이 값은 기간 전체 합계다. 거래 목록(§4.4)의 검색·카테고리·유형 필터를 적용해도 KPI는 바뀌지 않는다. 거래 목록에서 다른 날짜 범위를 고르게 하면 KPI 기간과 목록 기간이 어긋나지 않게 이 응답의 `from`·`to`를 목록 조회에 쓴다. 거래 목록 필터는 바꾸지 않았다.
+- `analysisPending`이면 고정·변동·미분류·이상 지출 값이 분석 완료 뒤 바뀔 수 있다(차단하지 않음). `analysisIntegrity`는 §5.0과 같은 값.
+- 오류: `400`(위), `401`, `403 EMAIL_NOT_VERIFIED`, 점검 중 `503`, `422 AMOUNT_OUT_OF_RANGE`(합계가 2^53 − 1 초과).
+
+### 5.7 `GET /api/v1/me/spending/anomalies` — 기간별 이상 지출 목록 (P7-B, 2026-12-18 DONE)
+- 규칙은 SPEC §3.G2. 쿼리 `period`(필수, §5.6과 같음), `limit`(1~100, 기본 20, 범위 밖 `400`), `cursor`(§1.6, 잘못된 값 `400` field `cursor`). 정렬 `(transactedOn, id)` 내림차순. 커서에는 기간이 없으므로 다음 페이지는 같은 `period`로 보낸다.
+```json
+{"period":"THIS_MONTH","from":"2026-11-01","to":"2026-11-26",
+ "items":[{"transactionId":812,"transactedOn":"2026-11-20","description":"Big Shopping","category":"Shopping","displayName":"쇼핑",
+           "amount":20000,"baselineStatus":"AVAILABLE","baselineAverage":"5500.00","excessAmount":14500,"baselineSize":10},
+          {"transactionId":815,"transactedOn":"2026-11-18","description":"Dinner","category":"Restaurants","displayName":"외식",
+           "amount":50000,"baselineStatus":"INSUFFICIENT_BASELINE","baselineAverage":null,"excessAmount":null,"baselineSize":null}],
+ "nextCursor":null,"hasNext":false,"analysisPending":false,"analysisIntegrity":"OK"}
+```
+- `baselineAverage`: 같은 카테고리 최근 12개월 평소 지출 평균(10진수 문자열, 소수 2자리). `excessAmount`: 금액 − 평균, 원 단위 **0 방향 버림**(`ANOMALY_EXCESS_DISPLAY`). `baselineSize`: 평균에 쓴 건수.
+- `baselineStatus`가 `AVAILABLE`이 아니면 세 값은 `null`이다(0으로 바꾸지 않는다): `ANALYSIS_PENDING`·`ANALYSIS_UNRESOLVED`·`INSUFFICIENT_BASELINE`·`BASELINE_CHANGED`. 화면은 "평소 대비 금액을 계산할 수 없음" 등으로 표시하고 Z-Score 같은 기술 용어를 쓰지 않는다(응답에 점수 없음).
+- `description`이 항목에 있어 상세 조회를 추가로 부르지 않는다. 다른 사용자 거래는 보이지 않는다.
+- 오류: `400`(위), `401`, `403 EMAIL_NOT_VERIFIED`, 점검 중 `503`.
+
+### 5.8 `GET /api/v1/me/budget/daily` — 일일 예산과 최근 7일 변동비 (P7-B, 2026-12-18 DONE)
+- 규칙은 SPEC §3.G3(§3.F 알림과 같은 예산·날짜 범위·변동비 기준). 흐름·오류는 §5.2 런웨이와 같다(예측 1회, 저장·이벤트·버전 변경 없음).
+```json
+{"analysisDate":"2019-10-03","today":"2026-11-26","targetMonth":"2019-10","dailyBudget":100000,"budgetBasis":"CONFIRMED",
+ "days":[{"date":"2019-09-27","variableSpent":100001,"remaining":-1,"exceeded":true},
+         {"date":"2019-09-28","variableSpent":100000,"remaining":0,"exceeded":false},
+         "… 7개 …",
+         {"date":"2019-10-03","variableSpent":0,"remaining":100000,"exceeded":false}],
+ "staleBalance":true,
+ "forecast":{"source":"ANALYTICS","fallbackReason":null,"degraded":false,"lowConfidence":false,"dailyAverageScope":"VARIABLE_ONLY",
+             "targetMonth":"2019-10","resultTargetMonth":"2019-10","snapshotMonth":null,"dataAsOfDate":"2019-10-03","generatedAt":null,
+             "computedAt":"2026-11-26T12:00:00+09:00","analysisIntegrity":"OK","forecastRefreshFailed":false}}
+```
+- `analysisDate`는 예산 기준일(프로필 `balanceAsOf`)이고 `today`와 다를 수 있다. **같을 때만 "오늘의 예산"으로 표시한다.** `days`는 [`analysisDate` − 6일, `analysisDate`] 7개 날짜 오름차순.
+- `dailyBudget`: 원 단위 정수, 단순 평균 폴백이거나 직전 월 스냅샷이면 `null`(이때 `remaining`·`exceeded`도 `null`, `variableSpent`는 그대로). `remaining`은 음수일 수 있다(초과액). `exceeded`는 예산 초과 알림 조건과 같다(`dailyBudget > 0`이고 합계가 예산보다 클 때만 `true`, 예산 0이면 항상 `false`).
+- `budgetBasis`: `CONFIRMED`·`EXPECTED_INCOME`(SPEC §10.9). `forecast`는 §5.0 품질 객체.
+- 오류: `422 PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, `503 ANALYSIS_IN_PROGRESS`(Retry-After 없음), `409 DATA_CHANGED`(예측 중 프로필 변경), `401`, `403 EMAIL_NOT_VERIFIED`, 점검 중 `503`.
+
 ## 6. 알림
 #### `GET /api/v1/me/alerts`
 - 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. 쿼리 `unreadOnly`(기본 `false`, `true`/`false` 외의 값은 `400 INVALID_REQUEST`).
@@ -1078,7 +1133,7 @@
 - 오류: `401`(토큰 무효, 이미 탈퇴, 기존 JWT 재사용·재전송, 처리 중 `token_version` 변경), 점검 `503`, `400 INVALID_REQUEST`(`currentPassword` 누락 "현재 비밀번호를 입력해 주세요."·알 수 없는 필드), `429 TOO_MANY_REQUESTS`(사용자 15분 불일치 5회, 비밀번호 변경과 같은 카운터 공유, `Retry-After`), `400 CURRENT_PASSWORD_MISMATCH`, `409 CONCURRENT_MODIFICATION`(방어), `409 LAST_ADMIN_REQUIRED`("관리자는 최소 1명 필요합니다. 다른 사용자에게 관리자 권한을 부여한 후 탈퇴해 주세요."), `503 RESOURCE_BUSY`(`Retry-After: 5`).
 - 성공 시 감사 `ACCOUNT_WITHDRAWAL` 1건(`actorUserId = null`, `targetType = USER`, `targetId` = 삭제된 id, `detail` = `source`·`role`·`userCreatedAt`·서버 생성 `requestId`). 실패한 요청은 감사가 없다.
 - 탈퇴와 겹친 같은 사용자의 진행 중 요청이 FK 위반으로 끝나면 `401`(SPEC §11.4 조건), 그 밖의 무결성 오류는 `500`.
-- 프론트는 탈퇴 요청의 `401`을 완료로 처리하고 토큰·캐시·Object URL을 정리한다. 탈퇴 안내 메일은 없다.
+- **결과 판정 (2026-12-18 P7-B A9 사용자 승인으로 정정)**: 탈퇴 성공은 이 요청의 `204`뿐이다. 이 요청의 `401`은 인증 실패(토큰 무효·이미 무효화된 토큰 등)이며 탈퇴 완료로 처리하지 않는다. `204`를 받은 뒤 기존 JWT로 다른 보호 API를 부를 때의 `401`은 정상적인 토큰 무효화다. 네트워크 오류·응답 유실·이후 로그인 실패만으로 탈퇴를 확정하지 않는다(응답을 못 받았으면 다시 로그인해 확인하도록 안내). `204` 뒤 프론트는 토큰·캐시·Object URL을 정리한다. 백엔드 탈퇴 구현·데이터 삭제·보안 정책은 바꾸지 않았다. 탈퇴 안내 메일은 없다.
 ### 10.5 접근 정책 (Y3 완료 시 운영 엔드포인트 50 → 55)
 > **Y3 실제 (2026-12-16, Y3 DONE(2026-12-16 로컬 커밋 `feat: PY Y3 회원 탈퇴 및 탈퇴 경쟁 검증 (DONE)`, 해시는 `git log`)):** 운영 엔드포인트 54 → 55. "이메일 인증 예외 + 점검 차단" 3 → 4(`POST /api/v1/me/withdrawal`), 점검 시 인증 요청 차단 21 → 22, `SecurityConfig` 이메일 인증 예외 6 → 7. PUBLIC 11·JWT 3·JWT_SPECIAL 1·EMAIL_VERIFIED 18·ADMIN 18 그대로(`EndpointAccessPolicyIntegrationTest`).
 > **Y2 실제 (Y2 DONE 2026-12-16):** 운영 엔드포인트 51 → 54. "이메일 인증 예외 + 점검 차단" 1 → 3(`GET`·`DELETE /api/v1/me/profile-image`), EMAIL_VERIFIED 17 → 18(`PUT /api/v1/me/profile-image`, 금융 17개 + 사진 등록), PUBLIC 11·JWT 3·JWT_SPECIAL 1·ADMIN 18 그대로, 점검 시 인증 요청 차단 18 → 21.

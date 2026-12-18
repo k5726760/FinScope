@@ -168,7 +168,7 @@ class IncomeSimulationServiceTest {
                 new ForecastOutcome.Unavailable(ForecastOutcome.UnavailableReason.ANALYSIS_PENDING));
         assertThat(error(() -> service.simulate(USER, request(1, null)))).isEqualTo(ErrorCode.ANALYSIS_IN_PROGRESS);
         assertThat(ErrorCode.ANALYSIS_IN_PROGRESS.defaultMessage())
-                .isEqualTo("거래 분석이 아직 완료되지 않았습니다. 잠시 후 다시 조회해 주세요.");   // WU-B 문구 유지
+                .isEqualTo("거래 내역을 분석하고 있습니다.");   // WU-B 문구 유지(2026-12-18 P7-B 문구 확정으로 변경)
     }
 
     @Test

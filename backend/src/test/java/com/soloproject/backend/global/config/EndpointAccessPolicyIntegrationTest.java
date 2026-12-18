@@ -39,6 +39,9 @@ import com.soloproject.backend.support.HttpApiTest;
  *       18 → 21, 점검 허용은 기존 JWT 3개 그대로다.</li>
  *   <li>(2026-12-16 PY Y3, 의도된 계약 변경) 회원 탈퇴 {@code POST /api/v1/me/withdrawal}이 생겨 54개 → 55개다. 이메일 인증 예외이지만 점검 중
  *       차단이라 JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED(3 → 4). EMAIL_VERIFIED 18·점검 허용 JWT 3개 그대로, 점검 중 인증 요청 차단 21 → 22.</li>
+ *   <li>(2026-12-18 P7-B, 의도된 계약 변경) 조회 API 3개({@code GET /api/v1/me/spending/summary}·{@code /spending/anomalies}·
+ *       {@code /budget/daily})가 생겨 55개 → 58개다. 금융 데이터 조회라 EMAIL_VERIFIED(18 → 21), 점검 중 인증 요청 차단 22 → 25.
+ *       다른 분류 개수는 그대로다.</li>
  *   <li>(2026-12-11 X7, 의도된 계약 변경) 관리자 API 4개가 생겨 운영 엔드포인트가 28개 → 32개, ADMIN이 0개 → 4개가 되었다.
  *       ADMIN 경로는 {@code /api/v1/admin/} 아래이고 이메일 인증 matcher에 걸리지 않으며(역할로만 보호), 토큰 없이 호출하면 401이다.</li>
  *   <li>확인: ① 열거 결과 = 분류표 ② 이메일 분류는 SecurityConfig의 실제 matcher로 판정(예외 3개·/me/** 기본 보호)
@@ -86,6 +89,10 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
             Map.entry("POST /api/v1/me/income-simulations", Access.EMAIL_VERIFIED),
             Map.entry("GET /api/v1/me/alerts", Access.EMAIL_VERIFIED),
             Map.entry("PATCH /api/v1/me/alerts/{alertId}/read", Access.EMAIL_VERIFIED),
+            // 2026-12-18 P7-B: 소비 요약·이상 지출 목록·일일 예산 (API §5.6~§5.8)
+            Map.entry("GET /api/v1/me/spending/summary", Access.EMAIL_VERIFIED),
+            Map.entry("GET /api/v1/me/spending/anomalies", Access.EMAIL_VERIFIED),
+            Map.entry("GET /api/v1/me/budget/daily", Access.EMAIL_VERIFIED),
             // 2026-12-11 PX X7: 관리자 API (ROLE_ADMIN, API §9.3)
             Map.entry("PUT /api/v1/admin/users/{userId}/role", Access.ADMIN),
             Map.entry("GET /api/v1/admin/admins", Access.ADMIN),
@@ -180,13 +187,13 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
         TreeSet<String> registered = registeredEndpoints();
 
         assertThat(registered).as("분류표에 없는 운영 엔드포인트가 있거나 분류표 항목이 사라졌다").isEqualTo(new TreeSet<>(POLICY.keySet()));
-        assertThat(POLICY.values().stream().filter(a -> a == Access.EMAIL_VERIFIED).count()).isEqualTo(18);   // PY Y2: 17 → 18 (사진 등록)
+        assertThat(POLICY.values().stream().filter(a -> a == Access.EMAIL_VERIFIED).count()).isEqualTo(21);   // PY Y2: 17 → 18 (사진 등록), P7-B: 18 → 21
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT).count()).isEqualTo(3);
         assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isEqualTo(18);  // X7: 0 → 4, X8: 4 → 11, X9: 11 → 18 (의도된 변경)
         assertThat(POLICY.values().stream().filter(a -> a == Access.PUBLIC).count()).isEqualTo(11); // X8: 7 → 9 (공개 공지 GET 2개), X9: 9 → 11 (점검 안내·서비스 상태 GET)
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED).count()).isEqualTo(4);  // PY Y1: 0 → 1, PY Y2: 1 → 3, PY Y3: 3 → 4
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT_SPECIAL).count()).isEqualTo(1);
-        assertThat(POLICY).hasSize(55);                                                               // X7: 28 → 32, X8: 32 → 41, X9: 41 → 50, PY Y1: 50 → 51, PY Y2: 51 → 54, PY Y3: 54 → 55
+        assertThat(POLICY).hasSize(58);                                                               // X7: 28 → 32, X8: 32 → 41, X9: 41 → 50, PY Y1: 50 → 51, PY Y2: 51 → 54, PY Y3: 54 → 55, P7-B: 55 → 58
         POLICY.forEach((endpoint, access) -> assertThat(endpoint.split(" ", 2)[1].startsWith("/api/v1/admin/"))
                 .as(endpoint).isEqualTo(access == Access.ADMIN));
 
@@ -261,10 +268,11 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
         // PY Y1: 점검 시 인증 요청 차단 대상 수 = 금융 17 + 닉네임 수정 1 = 18, 점검 허용은 기존 JWT 3개 그대로
         // PY Y2: + 프로필 사진 조회·등록·삭제 3 = 21
         // PY Y3: + 회원 탈퇴 1 = 22
+        // P7-B: + 소비 요약·이상 지출 목록·일일 예산 3 = 25
         assertThat(POLICY.entrySet().stream().filter(e -> {
             String[] mp = e.getKey().split(" ", 2);
             return SecurityConfig.MAINTENANCE_AUTHENTICATED_BLOCKED.matches(new MockHttpServletRequest(mp[0], concrete(mp[1])));
-        }).count()).isEqualTo(22);
+        }).count()).isEqualTo(25);
         assertThat(POLICY.entrySet().stream().filter(e -> {
             String[] mp = e.getKey().split(" ", 2);
             return SecurityConfig.MAINTENANCE_ALLOWED.matches(new MockHttpServletRequest(mp[0], concrete(mp[1])));
