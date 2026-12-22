@@ -3,9 +3,14 @@ import { computed } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import AppShell from '@/components/layout/AppShell.vue'
 import PublicLayout from '@/components/layout/PublicLayout.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
-const layout = computed(() => route.meta.layout ?? 'app')
+const auth = useAuthStore()
+const layout = computed(() => {
+  const kind = route.meta.layout ?? 'app'
+  return kind === 'auto' ? (auth.isAuthenticated ? 'app' : 'public') : kind
+})
 </script>
 
 <template>

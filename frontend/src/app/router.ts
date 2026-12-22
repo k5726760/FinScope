@@ -8,7 +8,8 @@ export function createAppRouter(): Router {
   const router = createRouter({
     history: createWebHistory(import.meta.env.BASE_URL),
     routes,
-    scrollBehavior: () => ({ top: 0 }),
+    // 같은 페이지 앵커(공개 메뉴의 "서비스 소개" → /#service)는 그 영역으로, 그 밖은 맨 위로.
+    scrollBehavior: (to) => (to.hash ? { el: to.hash, top: 0 } : { top: 0 }),
   })
 
   router.beforeEach(async (to) => {

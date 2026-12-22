@@ -6,21 +6,27 @@ declare module 'vue-router' {
   interface RouteMeta {
     title?: string
     access?: RouteAccess
-    layout?: 'app' | 'public' | 'bare'
+    /** auto: 로그인 상태면 앱 셸, 아니면 공개 레이아웃(공지·404처럼 두 상태에서 모두 여는 화면) */
+    layout?: 'app' | 'public' | 'bare' | 'auto'
   }
 }
 
 const Pending = () => import('@/views/PendingView.vue')
 
 export const routes: RouteRecordRaw[] = [
-  { path: '/', component: Pending, meta: { title: 'FinScope', access: 'public', layout: 'public' } },
+  { path: '/', component: () => import('@/features/landing/LandingView.vue'), meta: { title: 'FinScope', access: 'public', layout: 'public' } },
   { path: '/login', component: Pending, meta: { title: '로그인', access: 'guest', layout: 'public' } },
   { path: '/signup', component: Pending, meta: { title: '회원가입', access: 'guest', layout: 'public' } },
   { path: '/email-verification', component: Pending, meta: { title: '이메일 인증', access: 'public', layout: 'public' } },
   { path: '/password-reset', component: Pending, meta: { title: '비밀번호 재설정', access: 'public', layout: 'public' } },
-  { path: '/maintenance', component: Pending, meta: { title: '서비스 점검 안내', access: 'public', layout: 'public' } },
-  { path: '/notices', component: Pending, meta: { title: '공지사항', access: 'public', layout: 'app' } },
-  { path: '/notices/:id', component: Pending, meta: { title: '공지사항', access: 'public', layout: 'app' } },
+  { path: '/maintenance', component: () => import('@/views/MaintenanceView.vue'), meta: { title: '서비스 점검 안내', access: 'public', layout: 'public' } },
+  { path: '/notices', component: () => import('@/features/notices/NoticeListView.vue'), meta: { title: '공지사항', access: 'public', layout: 'auto' } },
+  {
+    path: '/notices/maintenance/:id',
+    component: () => import('@/features/notices/MaintenanceNoticeDetailView.vue'),
+    meta: { title: '공지사항', access: 'public', layout: 'auto' },
+  },
+  { path: '/notices/:id', component: () => import('@/features/notices/NoticeDetailView.vue'), meta: { title: '공지사항', access: 'public', layout: 'auto' } },
   { path: '/verify-required', component: Pending, meta: { title: '이메일 인증 안내', access: 'user', layout: 'app' } },
   { path: '/home', component: Pending, meta: { title: '홈', access: 'verified', layout: 'app' } },
   { path: '/transactions', component: Pending, meta: { title: '거래 내역', access: 'verified', layout: 'app' } },
@@ -42,5 +48,5 @@ export const routes: RouteRecordRaw[] = [
         } satisfies RouteRecordRaw,
       ]
     : []),
-  { path: '/:pathMatch(.*)*', component: () => import('@/views/NotFoundView.vue'), meta: { title: '페이지 없음', access: 'public', layout: 'bare' } },
+  { path: '/:pathMatch(.*)*', component: () => import('@/views/NotFoundView.vue'), meta: { title: '페이지 없음', access: 'public', layout: 'auto' } },
 ]

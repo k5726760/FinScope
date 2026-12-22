@@ -26,5 +26,13 @@ export const useServiceStatusStore = defineStore('serviceStatus', () => {
     return status.value
   }
 
-  return { status, ensureFresh }
+  /** 점검 안내 화면의 "다시 확인": 캐시를 건너뛰고 조회한다. 실패하면 오류를 올린다(화면이 실패를 구분해 보여 준다). */
+  async function refresh(now: number = Date.now()): Promise<ServiceStatusResponse> {
+    const next = await fetchServiceStatus()
+    status.value = next
+    loadedAt.value = now
+    return next
+  }
+
+  return { status, ensureFresh, refresh }
 })

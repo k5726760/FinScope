@@ -1,4 +1,4 @@
-// 최종 디자인 원본(FinScope_반응형웹_분석대기_보완시안.html)의 선 아이콘 경로(24×24). 경로를 바꾸지 않는다.
+// 최종 디자인 원본(FinScope_반응형웹_분석대기_보완시안.html)의 선 아이콘 경로(24×24). 기존 경로를 바꾸지 않는다(P7-2 공지 상태 아이콘만 추가).
 export const ICON_PATHS = {
   home: 'M3 11L12 3 21 11V21H15V14H9V21H3Z',
   notice: 'M3 9H8L20 4V20L8 15H3Z M7 15L9 21H12L10 15',
@@ -16,6 +16,10 @@ export const ICON_PATHS = {
   more: 'M4 12h.1M12 12h.1M20 12h.1',
   mail: 'M3 5h18v14H3zM3 5l9 8 9-8',
   close: 'M6 6l12 12M18 6L6 18',
+  // P7-2 공지 상태 아이콘(디자인 원본에 없어 새로 그린 경로, 같은 24×24 선 굵기 체계). 외부 아이콘 라이브러리 경로를 복사하지 않았다.
+  pin: 'M8 3H16 M9.5 3V9L6.5 13.5H17.5L14.5 9V3 M12 13.5V21',
+  wrench: 'M15 3.5A5 5 0 0 0 10.8 10.6L3.8 17.6A1.9 1.9 0 0 0 6.4 20.2L13.4 13.2A5 5 0 0 0 20.5 9L17.5 12 13.5 10.5 12 6.5Z',
+  calendarclock: 'M20 10V6H4V20H11 M4 10H20 M8 3V7 M16 3V7 M21.5 17A4.5 4.5 0 1 1 12.5 17A4.5 4.5 0 1 1 21.5 17 M17 15V17L18.5 18',
 } as const
 
 export type IconName = keyof typeof ICON_PATHS

@@ -1,19 +1,24 @@
 <script setup lang="ts">
-// 공개 화면 셸. 실제 내용이 없는 이용약관·개인정보처리방침·고객센터 링크는 두지 않는다(D9).
-import { RouterLink } from 'vue-router'
-import AppLogo from '@/components/base/AppLogo.vue'
+// 공개 화면 셸(확정 시안 00-landing·11-notices, 반응형 시안의 public-header).
+// 푸터는 로고·저작권만 둔다. 실제 내용이 없는 이용약관·개인정보처리방침·고객센터 링크는 두지 않는다(명세 §4.3).
+import { RouterLink, useRoute } from 'vue-router'
+import { computed } from 'vue'
+import logoUrl from '@/assets/brand/logo-primary.svg'
 
+const route = useRoute()
 const year = new Date().getFullYear()
+const onNotices = computed(() => route.path === '/notices' || route.path.startsWith('/notices/'))
 </script>
 
 <template>
   <div class="public">
     <a class="skip-link" href="#main">본문으로 건너뛰기</a>
     <header class="public__header">
-      <RouterLink to="/" aria-label="FinScope 처음 화면"><AppLogo :width="150" /></RouterLink>
+      <RouterLink to="/" class="public__brand" aria-label="FinScope 처음 화면"><img :src="logoUrl" alt="FinScope" width="220" height="44" /></RouterLink>
       <nav class="public__nav" aria-label="공개 메뉴">
-        <RouterLink to="/notices">공지사항</RouterLink>
-        <RouterLink to="/login">로그인</RouterLink>
+        <RouterLink to="/#service" class="public__link public__link--wide">서비스 소개</RouterLink>
+        <RouterLink to="/notices" class="public__link public__link--wide" :class="{ 'is-current': onNotices }" :aria-current="onNotices ? 'page' : undefined">공지사항</RouterLink>
+        <RouterLink to="/login" class="public__link public__link--login">로그인</RouterLink>
         <RouterLink to="/signup" class="public__signup">회원가입</RouterLink>
       </nav>
     </header>
@@ -21,7 +26,8 @@ const year = new Date().getFullYear()
       <slot />
     </main>
     <footer class="public__footer">
-      <p>© {{ year }} FinScope</p>
+      <img :src="logoUrl" alt="FinScope" width="148" height="29" class="public__footer-logo" />
+      <p class="public__copy">© {{ year }} FinScope. All rights reserved.</p>
     </footer>
   </div>
 </template>
@@ -30,7 +36,9 @@ const year = new Date().getFullYear()
 .public {
   display: flex;
   flex-direction: column;
+  max-width: 1600px;
   min-height: 100vh;
+  margin: 0 auto;
 }
 
 .skip-link {
@@ -51,53 +59,157 @@ const year = new Date().getFullYear()
 
 .public__header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 18px clamp(16px, 4vw, 48px);
+  gap: 20px;
+  padding: 23px 3%;
   border-bottom: 1px solid var(--c-line);
+}
+
+.public__brand {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: var(--touch-min);
+}
+
+.public__brand img {
+  display: block;
+  width: clamp(140px, 15vw, 220px);
+  height: auto;
 }
 
 .public__nav {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
+  gap: clamp(10px, 2.2vw, 36px);
+  font-size: 18px;
 }
 
-.public__nav a {
+.public__link {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch-min);
+  border-bottom: 2px solid transparent;
   color: var(--c-body);
   text-decoration: none;
 }
 
-.public__nav .public__signup {
-  padding: 0 16px;
-  border-radius: var(--radius-control);
+.public__link:hover {
+  color: var(--c-ink);
+}
+
+.public__link.is-current {
+  border-bottom-color: var(--c-brand);
+  color: var(--c-brand);
+  font-weight: var(--fw-semibold);
+}
+
+.public__link--login {
+  justify-content: center;
+  min-width: var(--touch-min);
+  margin-left: clamp(0px, 1.5vw, 24px);
+}
+
+.public__signup {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding: 0 22px;
+  border-radius: 8px;
   background: var(--c-brand);
   color: #fff;
   font-weight: var(--fw-semibold);
+  text-decoration: none;
+}
+
+.public__signup:hover {
+  background: #1d5aa1;
 }
 
 .public__main {
   flex: 1;
   width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 32px clamp(16px, 4vw, 48px);
 }
 
 .public__main:focus {
   outline: none;
 }
 
+/* 다음 단계 자리 화면(로그인·회원가입 등, P7-3)에 공개 레이아웃 여백을 준다. */
+.public__main :slotted(.pending) {
+  max-width: 760px;
+  margin: 48px auto;
+}
+
 .public__footer {
-  padding: 24px clamp(16px, 4vw, 48px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+  padding: 20px 3%;
   border-top: 1px solid var(--c-line);
   color: var(--c-muted);
-  font-size: var(--fs-sm);
+  font-size: 14px;
+}
+
+.public__footer-logo {
+  display: block;
+  width: 148px;
+  height: auto;
+}
+
+.public__copy {
+  margin: 0 0 0 auto;
+}
+
+@media (max-width: 900px) {
+  .public__nav {
+    gap: 12px;
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 반응형 시안: 서비스 소개·공지사항은 감추고 로그인·회원가입만(공지는 본문의 "전체 보기"로 이동) */
+  .public__header {
+    height: 68px;
+    gap: 8px;
+    padding: 0 16px;
+  }
+
+  .public__brand img {
+    width: 128px;
+  }
+
+  .public__link--wide {
+    display: none;
+  }
+
+  .public__nav {
+    gap: 4px;
+    font-size: 14px;
+  }
+
+  .public__link--login {
+    margin-left: 0;
+    padding: 0 8px;
+  }
+
+  .public__signup {
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .public__footer {
+    flex-direction: column;
+    gap: 8px;
+    padding: 20px 16px;
+    text-align: center;
+  }
+
+  .public__copy {
+    margin: 0;
+  }
 }
 </style>

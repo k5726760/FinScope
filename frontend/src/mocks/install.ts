@@ -2,7 +2,8 @@
 // 운영 빌드에는 포함되지 않는다(빌드 결과에서 표식 문자열 0건으로 확인). 실제 백엔드 연동 검증을 대신하지 않는다.
 import { AxiosError, AxiosHeaders, CanceledError, type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { http } from '@/api/http'
-import type { MeResponse, ServiceStatusResponse } from '@/api/types'
+import type { MeResponse, NoticePage, ServiceStatusResponse } from '@/api/types'
+import { MOCK_ITEMS, MOCK_MAINTENANCE, MOCK_PINNED } from './publicFixtures'
 
 export const DEV_MOCK_MARKER = 'FINSCOPE_DEV_MOCK'
 
@@ -16,9 +17,22 @@ export const MOCK_ACCOUNTS = {
 
 export type MockToken = keyof typeof MOCK_ACCOUNTS
 
-const mockState = { maintenance: 'OFF' as ServiceStatusResponse['mode'], meDelayMs: 300 }
+export type MockServiceScenario = ServiceStatusResponse['mode'] | 'ON_WITH_END' | 'NETWORK_ERROR'
+export type MockNoticeScenario = 'normal' | 'empty' | 'error' | 'slow'
 
-export function setMockMaintenance(mode: ServiceStatusResponse['mode']): void {
+const mockState = {
+  maintenance: 'OFF' as MockServiceScenario,
+  notices: 'normal' as MockNoticeScenario,
+  meDelayMs: 300,
+}
+
+/** 개발 서버 브라우저 콘솔에서 상태를 바꾸는 손잡이(개발 전용). */
+export function setMockScenario(next: { service?: MockServiceScenario; notices?: MockNoticeScenario }): void {
+  if (next.service) mockState.maintenance = next.service
+  if (next.notices) mockState.notices = next.notices
+}
+
+export function setMockMaintenance(mode: MockServiceScenario): void {
   mockState.maintenance = mode
 }
 
@@ -52,14 +66,43 @@ const adapter: AxiosAdapter = async (config) => {
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null
 
   let res: AxiosResponse
+  const isNoticeApi = url === '/notices' || url.startsWith('/notices/') || url === '/maintenance'
+  if (config.method === 'get' && isNoticeApi && mockState.notices === 'error') {
+    await wait(200, config.signal)
+    throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
+  }
+  if (config.method === 'get' && isNoticeApi) await wait(mockState.notices === 'slow' ? 2500 : 120, config.signal)
+
   if (config.method === 'get' && url === '/service-status') {
     await wait(50, config.signal)
+    if (mockState.maintenance === 'NETWORK_ERROR') throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
+    const on = mockState.maintenance === 'ON' || mockState.maintenance === 'ON_WITH_END'
     res = respond(config, 200, {
-      mode: mockState.maintenance,
-      message: mockState.maintenance === 'ON' ? '개발용 점검 안내' : null,
-      expectedEndAt: null,
+      mode: on ? 'ON' : (mockState.maintenance as ServiceStatusResponse['mode']),
+      message: on ? '개발용 점검 안내 문구입니다.\n점검 중에는 거래 등록과 분석 조회를 이용할 수 없습니다.' : null,
+      expectedEndAt: mockState.maintenance === 'ON_WITH_END' ? '2026-12-18T23:30:00+09:00' : null,
       checkedAt: new Date().toISOString(),
     } satisfies ServiceStatusResponse)
+  } else if (config.method === 'get' && url === '/notices') {
+    const empty = mockState.notices === 'empty'
+    const params = (config.params ?? {}) as { limit?: number; cursor?: string }
+    const limit = Math.min(100, Math.max(1, Number(params.limit ?? 50)))
+    const offset = params.cursor ? Number(params.cursor.replace('mock-', '')) : 0
+    const all = empty ? [] : MOCK_ITEMS
+    const slice = all.slice(offset, offset + limit)
+    const end = offset + slice.length
+    res = respond(config, 200, {
+      pinned: params.cursor || empty ? [] : MOCK_PINNED,
+      items: slice,
+      nextCursor: end < all.length ? `mock-${end}` : null,
+      hasNext: end < all.length,
+    } satisfies NoticePage)
+  } else if (config.method === 'get' && /^\/notices\/\d+$/.test(url)) {
+    const id = Number(url.slice('/notices/'.length))
+    const found = mockState.notices === 'empty' ? undefined : [...MOCK_PINNED, ...MOCK_ITEMS].find((n) => n.id === id)
+    res = found ? respond(config, 200, found) : respond(config, 404, errorBody('RESOURCE_NOT_FOUND', '공지사항을 찾을 수 없습니다.'))
+  } else if (config.method === 'get' && url === '/maintenance') {
+    res = respond(config, 200, mockState.notices === 'empty' ? { current: [], upcoming: [] } : MOCK_MAINTENANCE)
   } else if (config.method === 'get' && url === '/me') {
     await wait(mockState.meDelayMs, config.signal)
     const account = token && token in MOCK_ACCOUNTS ? MOCK_ACCOUNTS[token as MockToken] : null
@@ -76,7 +119,14 @@ const adapter: AxiosAdapter = async (config) => {
   return res
 }
 
+declare global {
+  interface Window {
+    __FINSCOPE_DEV_MOCK__?: { setMockScenario: typeof setMockScenario }
+  }
+}
+
 export function installDevMocks(): void {
   http.defaults.adapter = adapter
   document.documentElement.dataset.devMock = 'on'
+  window.__FINSCOPE_DEV_MOCK__ = { setMockScenario }
 }

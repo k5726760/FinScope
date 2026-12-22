@@ -35,3 +35,23 @@ export function formatLocalDate(date: string | null | undefined): string | null 
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
   return date.replace(/-/g, '.')
 }
+
+const KST_DATE_TIME = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** 서버 시각(오프셋 포함 ISO)을 KST "YYYY.MM.DD HH:mm"로. 해석할 수 없으면 null. */
+export function formatKstDateTime(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return null
+  const parts = KST_DATE_TIME.formatToParts(new Date(t))
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${get('year')}.${get('month')}.${get('day')} ${get('hour')}:${get('minute')}`
+}
