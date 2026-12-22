@@ -34,7 +34,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/spending', component: Pending, meta: { title: '소비 분석', access: 'verified', layout: 'app' } },
   { path: '/balance', component: Pending, meta: { title: '잔액 전망', access: 'verified', layout: 'app' } },
   { path: '/income-simulation', component: Pending, meta: { title: '소득 변화 분석', access: 'verified', layout: 'app' } },
-  { path: '/finance', component: Pending, meta: { title: '내 재무정보', access: 'verified', layout: 'app' } },
+  { path: '/finance', component: () => import('@/features/finance/FinanceView.vue'), meta: { title: '내 재무정보', access: 'verified', layout: 'app' } },
   { path: '/alerts', component: Pending, meta: { title: '알림', access: 'verified', layout: 'app' } },
   { path: '/mypage', component: Pending, meta: { title: '마이페이지', access: 'user', layout: 'app' } },
   { path: '/more', component: () => import('@/views/MoreView.vue'), meta: { title: '더보기', access: 'user', layout: 'app' } },

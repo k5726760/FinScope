@@ -77,3 +77,39 @@ export interface SignupResponse {
 export interface AcceptedMessage {
   message: string
 }
+
+/** 소득 유형(payCycle, API §3·§5, PX X11·X12). 요청·응답 값은 영문 그대로 */
+export type PayCycle = 'MONTHLY' | 'BIWEEKLY' | 'WEEKLY' | 'DAILY' | 'NONE' | 'IRREGULAR'
+
+/** 근무 요일 코드(DAILY 전용). 서버는 월→일 순서로 돌려준다 */
+export type WorkDay = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT' | 'SUN'
+
+/** GET·PUT /api/v1/me/financial-profile 응답 (API §3). 금액은 원 단위 정수, 날짜는 "YYYY-MM-DD" */
+export interface ProfileResponse {
+  currentBalance: number
+  balanceAsOf: string
+  payCycle: PayCycle
+  payAmount: number
+  payday: number | null
+  payAnchorDate: string | null
+  targetSavings: number
+  /** 서버 계산값(표시하지 않으면 쓰지 않는다). 화면에서 계산하지 않는다 */
+  monthlyIncome: number
+  staleBalance: boolean
+  updatedAt: string
+  workDays: WorkDay[] | null
+  expectedMonthlyIncome: number | null
+}
+
+/** PUT /api/v1/me/financial-profile 요청 (전체 교체). 쓰지 않는 필드도 null로 명시해 보낸다(API §1.2) */
+export interface ProfileRequest {
+  currentBalance: number
+  balanceAsOf: string
+  payCycle: PayCycle
+  payAmount: number
+  payday: number | null
+  payAnchorDate: string | null
+  targetSavings: number | null
+  workDays: WorkDay[] | null
+  expectedMonthlyIncome: number | null
+}

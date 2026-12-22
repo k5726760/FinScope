@@ -5,6 +5,7 @@ import { http } from '@/api/http'
 import type { MeResponse, NoticePage, ServiceStatusResponse } from '@/api/types'
 import { MOCK_ITEMS, MOCK_MAINTENANCE, MOCK_PINNED } from './publicFixtures'
 import { handleAuthMock, mockAccountByToken, registerMockAccount } from './authMocks'
+import { handleFinanceMock, setMockFinanceScenario, type MockFinanceScenario } from './financeMocks'
 
 export const DEV_MOCK_MARKER = 'FINSCOPE_DEV_MOCK'
 
@@ -30,9 +31,10 @@ const mockState = {
 }
 
 /** 개발 서버 브라우저 콘솔에서 상태를 바꾸는 손잡이(개발 전용). */
-export function setMockScenario(next: { service?: MockServiceScenario; notices?: MockNoticeScenario }): void {
+export function setMockScenario(next: { service?: MockServiceScenario; notices?: MockNoticeScenario; finance?: MockFinanceScenario }): void {
   if (next.service) mockState.maintenance = next.service
   if (next.notices) mockState.notices = next.notices
+  if (next.finance) setMockFinanceScenario(next.finance)
 }
 
 export function setMockMaintenance(mode: MockServiceScenario): void {
@@ -75,6 +77,26 @@ const adapter: AxiosAdapter = async (config) => {
     throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
   }
   if (config.method === 'get' && isNoticeApi) await wait(mockState.notices === 'slow' ? 2500 : 120, config.signal)
+
+  const maintenanceOn = mockState.maintenance === 'ON' || mockState.maintenance === 'ON_WITH_END'
+  const ifMatchRaw = (config.headers as { get?: (n: string) => unknown } | undefined)?.get?.('If-Match')
+  const financeAccount = mockAccountByToken(token)
+  const financeReply = handleFinanceMock(
+    config.method ?? 'get',
+    url,
+    config.data,
+    { 'If-Match': typeof ifMatchRaw === 'string' ? ifMatchRaw : undefined },
+    financeAccount ? token : null,
+    financeAccount ? financeAccount.emailVerified : null,
+    maintenanceOn,
+  )
+  if (financeReply) {
+    await wait(financeReply.delayMs, config.signal)
+    if (financeReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
+    res = respond(config, financeReply.status, financeReply.data ?? '', financeReply.headers ?? {})
+    if (res.status >= 400) throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
+    return res
+  }
 
   const authReply = handleAuthMock(config.method ?? 'get', url, config.data, token, mockState.maintenance === 'ON' || mockState.maintenance === 'ON_WITH_END')
   if (authReply) {
