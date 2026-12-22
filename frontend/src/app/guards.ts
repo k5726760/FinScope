@@ -42,6 +42,8 @@ export function decideAccess(access: RouteAccess, fullPath: string, ctx: GuardCo
 export function safeRedirect(value: unknown, fallback = '/home'): string {
   if (typeof value !== 'string') return fallback
   if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return fallback
+  // 공백·제어 문자는 브라우저가 지워 '//'가 될 수 있으므로 거부한다(예: '/\t/evil.test').
+  if (/\s/.test(value) || Array.from(value).some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return fallback
   if (/^\/[a-z][a-z\d+.-]*:/i.test(value)) return fallback
   return value
 }

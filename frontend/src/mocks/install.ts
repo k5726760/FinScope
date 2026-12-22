@@ -4,6 +4,7 @@ import { AxiosError, AxiosHeaders, CanceledError, type AxiosAdapter, type AxiosR
 import { http } from '@/api/http'
 import type { MeResponse, NoticePage, ServiceStatusResponse } from '@/api/types'
 import { MOCK_ITEMS, MOCK_MAINTENANCE, MOCK_PINNED } from './publicFixtures'
+import { handleAuthMock, mockAccountByToken, registerMockAccount } from './authMocks'
 
 export const DEV_MOCK_MARKER = 'FINSCOPE_DEV_MOCK'
 
@@ -16,6 +17,8 @@ export const MOCK_ACCOUNTS = {
 } as const satisfies Record<string, Pick<MeResponse, 'userId' | 'email' | 'nickname' | 'role' | 'emailVerified'>>
 
 export type MockToken = keyof typeof MOCK_ACCOUNTS
+
+for (const [t, a] of Object.entries(MOCK_ACCOUNTS)) registerMockAccount(t, a)
 
 export type MockServiceScenario = ServiceStatusResponse['mode'] | 'ON_WITH_END' | 'NETWORK_ERROR'
 export type MockNoticeScenario = 'normal' | 'empty' | 'error' | 'slow'
@@ -73,7 +76,12 @@ const adapter: AxiosAdapter = async (config) => {
   }
   if (config.method === 'get' && isNoticeApi) await wait(mockState.notices === 'slow' ? 2500 : 120, config.signal)
 
-  if (config.method === 'get' && url === '/service-status') {
+  const authReply = handleAuthMock(config.method ?? 'get', url, config.data, token, mockState.maintenance === 'ON' || mockState.maintenance === 'ON_WITH_END')
+  if (authReply) {
+    await wait(350, config.signal)
+    if (authReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
+    res = respond(config, authReply.status, authReply.status === 204 ? '' : (authReply.data ?? ''), authReply.headers ?? {})
+  } else if (config.method === 'get' && url === '/service-status') {
     await wait(50, config.signal)
     if (mockState.maintenance === 'NETWORK_ERROR') throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
     const on = mockState.maintenance === 'ON' || mockState.maintenance === 'ON_WITH_END'
@@ -105,7 +113,7 @@ const adapter: AxiosAdapter = async (config) => {
     res = respond(config, 200, mockState.notices === 'empty' ? { current: [], upcoming: [] } : MOCK_MAINTENANCE)
   } else if (config.method === 'get' && url === '/me') {
     await wait(mockState.meDelayMs, config.signal)
-    const account = token && token in MOCK_ACCOUNTS ? MOCK_ACCOUNTS[token as MockToken] : null
+    const account = mockAccountByToken(token)
     res = account
       ? respond(config, 200, { ...account, createdAt: '2026-12-01T10:00:00+09:00', hasProfileImage: false, profileImageUpdatedAt: null } satisfies MeResponse, { etag: '"0"' })
       : respond(config, 401, errorBody('UNAUTHORIZED', '로그인이 필요합니다.'))

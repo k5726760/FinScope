@@ -1,5 +1,5 @@
 // 인증 상태. 토큰은 메모리(Pinia) + sessionStorage 복사(API §2.2). 토큰·이메일을 로그에 남기지 않는다.
-// 로그인 화면·API 호출은 P7-3에서 붙인다. 여기서는 세션 시작·종료와 사용자 데이터 격리만 담당한다.
+// 세션 시작·종료와 사용자 데이터 격리를 담당한다. 로그인 API 호출은 화면(features/auth)이 하고, 성공 응답의 토큰만 여기로 넘긴다.
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { advanceEpoch } from '@/app/session'
@@ -9,10 +9,15 @@ import type { MeResponse } from '@/api/types'
 
 export const SESSION_STORAGE_KEY = 'finscope.session.v1'
 
+/** JWT 모양(점으로 나뉜 세 부분)인지. 로그인 성공 응답도 이 모양일 때만 세션을 시작한다. */
+export function isTokenShape(v: unknown): v is string {
+  return typeof v === 'string' && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(v)
+}
+
 function readStoredToken(): string | null {
   try {
     const v = window.sessionStorage.getItem(SESSION_STORAGE_KEY)
-    return v && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(v) ? v : null
+    return isTokenShape(v) ? v : null
   } catch {
     return null
   }
@@ -55,6 +60,26 @@ export const useAuthStore = defineStore('auth', () => {
     writeStoredToken(null)
   }
 
+  /**
+   * 로그인 성공 응답의 토큰으로 세션을 시작하고 내 정보를 읽는다. 내 정보 조회가 5xx·네트워크로 실패해도
+   * 토큰은 버리지 않는다(API §2.1, 라우터 가드가 다시 읽는다). 토큰 모양이 아니면 세션을 시작하지 않는다.
+   */
+  async function signIn(newToken: string): Promise<boolean> {
+    if (!isTokenShape(newToken)) return false
+    startSession(newToken)
+    try {
+      await loadMe()
+    } catch {
+      // 가드에서 다시 시도한다.
+    }
+    return true
+  }
+
+  /** 서버가 403 EMAIL_NOT_VERIFIED를 준 경우: 화면 판단도 미인증으로 맞춘다(서버 판정이 기준). */
+  function markEmailUnverified(): void {
+    if (me.value && me.value.emailVerified) me.value = { ...me.value, emailVerified: false }
+  }
+
   /** 내 정보 조회. 401이면 http 계층이 endSession을 부르고 여기서는 null을 돌려준다. */
   async function loadMe(): Promise<MeResponse | null> {
     if (!token.value) return null
@@ -69,5 +94,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, me, meEtag, isAuthenticated, isAdmin, emailVerified, startSession, endSession, loadMe }
+  return { token, me, meEtag, isAuthenticated, isAdmin, emailVerified, startSession, endSession, signIn, markEmailUnverified, loadMe }
 })

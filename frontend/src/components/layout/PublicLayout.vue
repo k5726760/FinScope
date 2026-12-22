@@ -8,6 +8,8 @@ import logoUrl from '@/assets/brand/logo-primary.svg'
 const route = useRoute()
 const year = new Date().getFullYear()
 const onNotices = computed(() => route.path === '/notices' || route.path.startsWith('/notices/'))
+const onLogin = computed(() => route.path === '/login')
+const onSignup = computed(() => route.path === '/signup')
 </script>
 
 <template>
@@ -18,8 +20,8 @@ const onNotices = computed(() => route.path === '/notices' || route.path.startsW
       <nav class="public__nav" aria-label="공개 메뉴">
         <RouterLink to="/#service" class="public__link public__link--wide">서비스 소개</RouterLink>
         <RouterLink to="/notices" class="public__link public__link--wide" :class="{ 'is-current': onNotices }" :aria-current="onNotices ? 'page' : undefined">공지사항</RouterLink>
-        <RouterLink to="/login" class="public__link public__link--login">로그인</RouterLink>
-        <RouterLink to="/signup" class="public__signup">회원가입</RouterLink>
+        <RouterLink to="/login" class="public__link public__link--login" :class="{ 'is-current': onLogin }" :aria-current="onLogin ? 'page' : undefined">로그인</RouterLink>
+        <RouterLink to="/signup" class="public__signup" :aria-current="onSignup ? 'page' : undefined">회원가입</RouterLink>
       </nav>
     </header>
     <main id="main" class="public__main" tabindex="-1">

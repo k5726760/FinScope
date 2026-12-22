@@ -58,3 +58,22 @@ export interface MaintenanceView {
   current: MaintenanceWindowView[]
   upcoming: MaintenanceWindowView[]
 }
+
+/** POST /api/v1/auth/login 200 (API §2.4). accessToken은 로그·화면에 남기지 않는다 */
+export interface LoginResponse {
+  accessToken: string
+  tokenType: string
+  expiresIn: number
+}
+
+/** POST /api/v1/auth/signup 201 (API §2.4). 응답 3필드 그대로 */
+export interface SignupResponse {
+  userId: number
+  email: string
+  createdAt: string
+}
+
+/** 202 안내 본문(재설정 요청·인증 메일 재요청, API §9.2). message는 서버 문구 그대로 보여 준다 */
+export interface AcceptedMessage {
+  message: string
+}

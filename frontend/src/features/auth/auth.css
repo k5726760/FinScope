@@ -1,0 +1,251 @@
+/* 인증 화면 공통 배치(확정 시안 09·10·13·14: 가운데 한 열, 제목 → 입력 → 주 버튼 → 보조 이동). 카드·장식 없음. */
+.auth {
+  width: 100%;
+  max-width: 508px;
+  /* 한국어는 어절 단위로 줄을 바꾼다(긴 이메일 등은 .auth__email에서 따로 끊는다). */
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  margin: 0 auto;
+  padding: 72px 24px 88px;
+}
+
+.auth--app {
+  padding-top: 24px;
+}
+
+.auth__title {
+  margin: 0 0 36px;
+  color: var(--c-ink);
+  font-size: 30px;
+  letter-spacing: -0.03em;
+  text-align: center;
+}
+
+.auth__lead {
+  margin: -16px 0 28px;
+  color: var(--c-muted);
+  text-align: center;
+}
+
+.auth__form {
+  display: grid;
+  gap: 20px;
+}
+
+.auth__submit {
+  margin-top: 8px;
+  min-height: 52px;
+  font-size: var(--fs-md);
+}
+
+.auth__notice {
+  margin-bottom: 24px;
+}
+
+.auth__form-error {
+  margin: 0;
+  color: var(--c-danger);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.auth__center {
+  margin: 20px 0 0;
+  text-align: center;
+}
+
+.auth__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  color: var(--c-link);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+}
+
+.auth__link:hover {
+  text-decoration: underline;
+}
+
+.auth__switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 20px;
+  margin: 20px 0 0;
+  color: var(--c-muted);
+}
+
+/* 이메일 인증 안내·결과(시안 13) */
+.auth__state {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.auth__mail {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 56px;
+  margin-bottom: 12px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-control);
+  background: var(--c-avatar-bg);
+  color: var(--c-brand);
+}
+
+.auth__headline {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: 21px;
+  font-weight: var(--fw-bold);
+}
+
+.auth__accent {
+  color: var(--c-brand);
+}
+
+.auth__email {
+  margin: 0;
+  color: var(--c-body);
+  overflow-wrap: anywhere;
+}
+
+.auth__muted {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: var(--fs-sm);
+}
+
+.auth__actions {
+  display: grid;
+  width: 100%;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.auth__result {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  text-align: left;
+}
+
+.auth__primary-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 결과 화면 이동 버튼(2026-12-22 사용자 승인 재조정): 안내 문구가 먼저 보이도록 문구 길이만큼의 너비로
+     가운데 둔다(최소 160px·좌우 여백 24px·가용 너비 초과 금지, 넘치면 줄바꿈하고 글자를 줄이거나 자르지 않음).
+     높이는 PC·태블릿 최소 44px, 모바일 최소 48px, 글자 16px. 폼 제출 버튼(BaseButton)은 바꾸지 않는다. */
+  justify-self: center;
+  box-sizing: border-box;
+  width: fit-content;
+  /* min-width가 max-width보다 우선하므로 가용 너비가 160px보다 좁을 때도 넘치지 않게 min()으로 제한한다. */
+  min-width: min(160px, 100%);
+  max-width: 100%;
+  min-height: var(--touch-min);
+  /* 문구는 한 줄이 원칙이다(가장 긴 "이메일 인증 안내로 이동"은 약 198px, 320px 화면의 가용 폭 288px 안).
+     가용 폭보다 넓어지는 극단적 확대에서만 가로 넘침 대신 어절 단위로 자연 줄바꿈되며, 위아래 4px는 그때만 영향이 있다. */
+  padding: 4px 24px;
+  border-radius: var(--radius-control);
+  background: var(--c-brand);
+  color: #fff;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  text-align: center;
+  text-decoration: none;
+}
+
+.auth__primary-link:focus-visible,
+.auth__link:focus-visible {
+  outline: 2px solid var(--c-brand);
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .auth {
+    padding: 36px 16px 56px;
+  }
+
+  .auth__primary-link {
+    min-height: 48px;
+  }
+
+  .auth--app {
+    padding-top: 8px;
+  }
+
+  .auth__title {
+    margin-bottom: 28px;
+    font-size: 24px;
+  }
+
+  .auth__lead {
+    margin-top: -12px;
+  }
+
+  .auth__headline {
+    font-size: 19px;
+  }
+}
+
+.auth__mail--done {
+  color: var(--c-mint);
+}
+
+.auth__mail--fail {
+  color: var(--c-danger);
+}
+
+/* 인증 메일 재요청 202 안내: 주요 안내(액션 블루) → 일반 설명(본문) → 부가 정보(보조) */
+.auth__sent {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  text-align: center;
+  line-height: 1.6;
+}
+
+.auth__sent p {
+  margin: 0;
+}
+
+.auth__sent-title {
+  color: var(--c-brand);
+  font-weight: var(--fw-semibold);
+}
+
+.auth__sent-body {
+  color: var(--c-body);
+}
+
+.auth__sent-extra {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  color: var(--c-muted);
+  font-size: var(--fs-sm);
+}
+
+.auth__mail svg.app-icon {
+  width: 36px;
+  height: 36px;
+  stroke-width: 1.4;
+}
+
+/* 좁은 화면 한국어 안내 줄바꿈(2026-12-22 승인 1안): 마지막 어절만 다음 줄에 남지 않도록 줄 길이를 고르게 한다.
+   인증 화면의 소개·입력 도움말·재발송 안내에만 쓴다(keep-all 유지). 지원하지 않는 브라우저는 기존 줄바꿈 그대로다. */
+.auth__lead,
+.auth .text-field__help,
+.auth__sent p {
+  text-wrap: balance;
+}
+
+.auth__result--center {
+  text-align: center;
+}

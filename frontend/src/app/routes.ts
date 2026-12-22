@@ -15,10 +15,10 @@ const Pending = () => import('@/views/PendingView.vue')
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', component: () => import('@/features/landing/LandingView.vue'), meta: { title: 'FinScope', access: 'public', layout: 'public' } },
-  { path: '/login', component: Pending, meta: { title: '로그인', access: 'guest', layout: 'public' } },
-  { path: '/signup', component: Pending, meta: { title: '회원가입', access: 'guest', layout: 'public' } },
-  { path: '/email-verification', component: Pending, meta: { title: '이메일 인증', access: 'public', layout: 'public' } },
-  { path: '/password-reset', component: Pending, meta: { title: '비밀번호 재설정', access: 'public', layout: 'public' } },
+  { path: '/login', component: () => import('@/features/auth/LoginView.vue'), meta: { title: '로그인', access: 'guest', layout: 'public' } },
+  { path: '/signup', component: () => import('@/features/auth/SignupView.vue'), meta: { title: '회원가입', access: 'guest', layout: 'public' } },
+  { path: '/email-verification', component: () => import('@/features/auth/EmailVerificationView.vue'), meta: { title: '이메일 인증', access: 'public', layout: 'public' } },
+  { path: '/password-reset', component: () => import('@/features/auth/PasswordResetView.vue'), meta: { title: '비밀번호 재설정', access: 'public', layout: 'public' } },
   { path: '/maintenance', component: () => import('@/views/MaintenanceView.vue'), meta: { title: '서비스 점검 안내', access: 'public', layout: 'public' } },
   { path: '/notices', component: () => import('@/features/notices/NoticeListView.vue'), meta: { title: '공지사항', access: 'public', layout: 'auto' } },
   {
@@ -27,7 +27,7 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: '공지사항', access: 'public', layout: 'auto' },
   },
   { path: '/notices/:id', component: () => import('@/features/notices/NoticeDetailView.vue'), meta: { title: '공지사항', access: 'public', layout: 'auto' } },
-  { path: '/verify-required', component: Pending, meta: { title: '이메일 인증 안내', access: 'user', layout: 'app' } },
+  { path: '/verify-required', component: () => import('@/features/auth/VerifyRequiredView.vue'), meta: { title: '이메일 인증 안내', access: 'user', layout: 'app' } },
   { path: '/home', component: Pending, meta: { title: '홈', access: 'verified', layout: 'app' } },
   { path: '/transactions', component: Pending, meta: { title: '거래 내역', access: 'verified', layout: 'app' } },
   { path: '/transactions/import', component: Pending, meta: { title: 'CSV 업로드', access: 'verified', layout: 'app' } },

@@ -3,6 +3,8 @@
 // - 인증 헤더는 등록된 토큰 공급자에서만 읽는다. 토큰·본문을 로그에 남기지 않는다.
 // - 세션 세대: 요청마다 세대를 기록하고, 세대가 바뀌면 취소하고 늦은 응답은 'stale'로 버린다.
 // - 401은 같은 세대에서 한 번만 세션 종료 처리를 부른다(이후 요청은 세대가 바뀌어 stale).
+// - 403 EMAIL_NOT_VERIFIED는 같은 세대에서 한 번만 이메일 인증 안내 처리를 부른다(P7_FINAL_UI_SPEC §8.1).
+// - 인증이 필요 없는 계정 API(로그인·가입·메일 링크 확인·재설정)는 anonymous로 보내 인증 헤더를 붙이지 않는다.
 // - 같은 GET(세대+경로+쿼리)은 진행 중인 요청 하나를 공유한다.
 import axios, { type AxiosProgressEvent, type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { currentEpoch, epochSignal } from '@/app/session'
@@ -12,10 +14,13 @@ export interface HttpHooks {
   getToken: () => string | null
   /** 같은 세대의 첫 401에서 한 번 호출된다. */
   onUnauthorized: () => void
+  /** 같은 세대의 첫 403 EMAIL_NOT_VERIFIED에서 한 번 호출된다. */
+  onEmailNotVerified?: () => void
 }
 
 let hooks: HttpHooks = { getToken: () => null, onUnauthorized: () => {} }
 let lastUnauthorizedEpoch = -1
+let lastUnverifiedEpoch = -1
 
 export function configureHttp(next: HttpHooks): void {
   hooks = next
@@ -56,6 +61,8 @@ export interface RequestOptions {
   signal?: AbortSignal
   onUploadProgress?: (e: AxiosProgressEvent) => void
   timeoutMs?: number
+  /** true면 인증 헤더를 붙이지 않는다(인증이 필요 없는 계정 API). 401·403 세션 처리도 하지 않는다. */
+  anonymous?: boolean
 }
 
 export interface HttpResult<T> {
@@ -79,7 +86,7 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
     throw new ApiError({ kind: 'network', code: 'ABSOLUTE_URL_FORBIDDEN' })
   }
   const epoch = currentEpoch()
-  const token = hooks.getToken()
+  const token = opts.anonymous ? null : hooks.getToken()
   const headers: Record<string, string> = { ...opts.headers }
   if (token) headers.Authorization = `Bearer ${token}`
   const config: AxiosRequestConfig = {
@@ -102,6 +109,10 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
     if (err.status === 401 && token && lastUnauthorizedEpoch !== epoch) {
       lastUnauthorizedEpoch = epoch
       hooks.onUnauthorized()
+    }
+    if (err.status === 403 && err.code === 'EMAIL_NOT_VERIFIED' && token && lastUnverifiedEpoch !== epoch) {
+      lastUnverifiedEpoch = epoch
+      hooks.onEmailNotVerified?.()
     }
     throw err
   }
