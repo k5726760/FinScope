@@ -127,7 +127,7 @@
 **요청 쿼리**
 | 이름 | 기본값 | 설명 |
 |---|---|---|
-| `limit` | 50 | 1~100. 범위 밖이면 `400 INVALID_REQUEST` |
+| `limit` | 50(예외: 업로드 이력 §4.3·이상 지출 목록 §5.7·관리자 점검 안내 목록 §9는 20) | 1~100. 범위 밖이면 `400 INVALID_REQUEST` |
 | `cursor` | 없음 | 이전 응답의 `nextCursor`. 첫 페이지는 생략 |
 
 **응답 본문**
@@ -264,6 +264,12 @@
 - 에러: `400 INVALID_FILE_FORMAT`(헤더·인코딩 불일치), `413 FILE_TOO_LARGE`, `409 IMPORT_IN_PROGRESS`, `409 IDEMPOTENCY_KEY_REUSED`.
 - 멱등성 키의 `request_hash`는 파일 SHA-256 + `sourceType` + `exchangeRate`로 계산한다. `exchangeRate`는 끝자리 0을 뗀 값으로 비교한다(`"1345"`와 `"1345.00"`은 같다).
 - 검증(2026-11-25): `exchangeRate`는 0보다 크고 정수부 8자리·소수 4자리 이하(`NUMERIC(12,4)`), `DOMESTIC_CARD`에 보내면 `400 INVALID_REQUEST`. 확장자가 `.csv`가 아니거나 빈 파일, 인코딩·헤더 불일치는 `400 INVALID_FILE_FORMAT`.
+- **필수 머리글 (2026-12-23 P7-5 문서 정정, 동작 변경 없음)**: 첫 줄의 항목 이름·순서·개수가 아래와 정확히 같아야 한다(각 항목의 앞뒤 공백은 무시, 대소문자 구분). 순서를 바꾸거나 항목을 더하거나 빼면 접수 단계에서 `400 INVALID_FILE_FORMAT`이고 업로드 이력이 만들어지지 않는다. 화면 표시 이름은 P7 화면에서만 쓰며, 요청·응답의 `sourceType` 값은 그대로다.
+
+  | `sourceType` (서버 값) | 화면 표시 이름 | 머리글 (이 순서) |
+  |---|---|---|
+  | `DOMESTIC_CARD` | 국내 카드 거래 내역 | `이용일자,카드명,가맹점명,이용금액,업종,취소여부` |
+  | `KAGGLE_SAMPLE` | 달러 거래 내역 | `Date,Description,Amount,Transaction Type,Category,Account Name` |
 - **오류 `message` (2026-11-25 개선, 사용자 승인).** 상태·`code`·`field`·`reason`은 개선 전과 같고 `message`만 분기별로 다르다. 검사 순서도 그대로다(`sourceType` → `exchangeRate` → `file` 누락 → 크기 → 확장자·빈 파일 → 파일 이름 길이 → 인코딩·헤더·CSV 구조). `Idempotency-Key`는 컨트롤러에서 가장 먼저 검사한다.
 
   | 상황 | HTTP · `code` | `errors[].field` / `reason` (변경 없음) | `message` |
@@ -291,7 +297,7 @@
   - Swagger `exchangeRate` 입력 칸에는 고정 예시를 채우지 않는다(2026-12-04 F9). 예시 값(1345)은 설명에만 있다. 거래 목록 `category`도 같다(예: Groceries).
   - Swagger UI는 필수 헤더가 비어 있으면 요청을 보내지 않는다. 헤더 누락은 `curl.exe`로 직접 확인한다(`docs/manual-test/p3/README.md` §4).
 ### 4.2 `GET /api/v1/me/imports/{importId}` — 처리 상태
-- Vue는 `status`가 `PENDING`/`PROCESSING`인 동안 **2초 간격으로 폴링**한다(최대 5분).
+- Vue는 `status`가 `PENDING`/`PROCESSING`인 동안 **2초 간격으로 폴링**한다(최대 5분). 5분은 **화면의 자동 확인 상한**이며 서버의 처리 제한이나 처리 실패를 뜻하지 않는다. 실패는 `status = FAILED`뿐이고, 상한이 지나면 자동 확인만 멈추며 사용자가 직접 다시 확인한다.
 ```json
 {
   "importId": 12,
@@ -318,7 +324,7 @@
 - `warningCount` (2026-11-25 추가, 승인): 생략된 경고를 포함한 **전체 경고 수**. 경고가 없거나 아직 적재 전·실패한 import면 `0`. 다른 import의 적재에서 재매칭된 취소 행의 경고가 지워지면 그 매칭과 같은 트랜잭션에서 함께 줄어든다. 기존 필드는 바뀌지 않는다. DB 컬럼은 추가하지 않았다(`import_batches.warnings.totalCount`, SCHEMA §3).
 - `warnings`: `[{ "type": "REFUND_UNMATCHED", "row": 40, "reason": "AMOUNT_MISMATCH" }]`, `[{ "type": "POSSIBLE_MANUAL_DUPLICATE", "row": 52, "transactionId": 901 }]` (SPEC §2.2, §2.4).
 ### 4.3 `GET /api/v1/me/imports` — 업로드 이력
-- 커서 페이지네이션(§1.6), 정렬 `(createdAt, id)` 내림차순. `items`는 §4.2에서 `failedRows`, `warnings`를 뺀 요약이다. 따라서 `warningCount`는 포함된다.
+- 커서 페이지네이션(§1.6, `limit` 기본 20), 정렬 `(createdAt, id)` 내림차순. `items`는 §4.2에서 `failedRows`, `warnings`를 뺀 요약이다. 따라서 `warningCount`는 포함된다.
 ### 4.3.1 업로드 결과 표시 지침 (P7 참고, 2026-11-25)
 코드 값과 저장값은 바꾸지 않는다. 아래 문구는 Vue가 **코드를 키로** 찾아 보여 줄 권장 문구이며, 서버는 이 문구를 응답에 넣지 않는다.
 
@@ -368,7 +374,7 @@
 | `REFUND_UNMATCHED` / `ORIGINAL_NOT_FOUND` | 원거래를 찾지 못함(나중에 원거래가 올라오면 자동으로 연결되고 경고가 사라짐) | 취소 거래의 원거래를 찾지 못했습니다. 원거래가 포함된 파일을 올리면 자동으로 연결됩니다. |
 | `REFUND_UNMATCHED` / `ALREADY_REFUNDED` | 같은 금액 원거래가 모두 이미 다른 취소와 연결됨 | 이미 취소 처리된 거래라 연결하지 못했습니다. |
 
-- `failedRows[].row`, `warnings[].row`는 헤더를 뺀 레코드 순번이다. 화면에서 "파일의 n번째 줄"로 보여 주려면 +1(헤더)을 더한다.
+- `failedRows[].row`, `warnings[].row`는 헤더를 뺀 CSV 레코드 순번(1부터)이다. 화면에는 "n번째" 데이터 행으로 보여 준다. 빈 줄은 세지 않고 따옴표 안의 줄바꿈은 한 레코드로 세므로 **파일의 줄 번호와 다를 수 있으며, 줄 번호로 바꿔 표시하지 않는다**(SPEC §2.5 ⑤).
 - **입력 사전 검증(P7):** 확장자 `.csv`, 크기 10MB 이하, `sourceType` 선택 필수, `KAGGLE_SAMPLE`이면 환율 필수(정규식 `^\d{1,8}(\.\d{1,4})?$`, 0 초과, 기본 입력값 1345), `DOMESTIC_CARD`면 환율 입력란 비활성화, 요청마다 새 UUID를 `Idempotency-Key`로. 사전 검증은 편의일 뿐이며 서버 검증을 대신하지 않는다.
 ### 4.4 거래
 #### `POST /api/v1/me/transactions` — 수동 등록

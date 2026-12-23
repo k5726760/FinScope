@@ -6,6 +6,8 @@ import type { MeResponse, NoticePage, ServiceStatusResponse } from '@/api/types'
 import { MOCK_ITEMS, MOCK_MAINTENANCE, MOCK_PINNED } from './publicFixtures'
 import { handleAuthMock, mockAccountByToken, registerMockAccount } from './authMocks'
 import { handleFinanceMock, setMockFinanceScenario, type MockFinanceScenario } from './financeMocks'
+import { handleImportMock, setMockImportHistoryScenario, setMockImportScenario, type MockImportHistoryScenario, type MockImportScenario } from './importMocks'
+import { handleTransactionMock, handleTransactionWriteMock, setMockTransactionScenario, type MockTransactionScenario } from './transactionMocks'
 
 export const DEV_MOCK_MARKER = 'FINSCOPE_DEV_MOCK'
 
@@ -31,10 +33,20 @@ const mockState = {
 }
 
 /** 개발 서버 브라우저 콘솔에서 상태를 바꾸는 손잡이(개발 전용). */
-export function setMockScenario(next: { service?: MockServiceScenario; notices?: MockNoticeScenario; finance?: MockFinanceScenario }): void {
+export function setMockScenario(next: {
+  service?: MockServiceScenario
+  notices?: MockNoticeScenario
+  finance?: MockFinanceScenario
+  transactions?: MockTransactionScenario
+  imports?: MockImportScenario
+  importHistory?: MockImportHistoryScenario
+}): void {
   if (next.service) mockState.maintenance = next.service
   if (next.notices) mockState.notices = next.notices
   if (next.finance) setMockFinanceScenario(next.finance)
+  if (next.transactions) setMockTransactionScenario(next.transactions)
+  if (next.imports) setMockImportScenario(next.imports)
+  if (next.importHistory) setMockImportHistoryScenario(next.importHistory)
 }
 
 export function setMockMaintenance(mode: MockServiceScenario): void {
@@ -94,6 +106,58 @@ const adapter: AxiosAdapter = async (config) => {
     await wait(financeReply.delayMs, config.signal)
     if (financeReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
     res = respond(config, financeReply.status, financeReply.data ?? '', financeReply.headers ?? {})
+    if (res.status >= 400) throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
+    return res
+  }
+
+  const idemRaw = (config.headers as { get?: (n: string) => unknown } | undefined)?.get?.('Idempotency-Key')
+  const importReply = handleImportMock(
+    config.method ?? 'get',
+    url,
+    config.data,
+    typeof idemRaw === 'string' ? idemRaw : undefined,
+    financeAccount ? token : null,
+    financeAccount ? financeAccount.emailVerified : null,
+    maintenanceOn,
+    (config.params ?? {}) as Record<string, unknown>,
+  )
+  if (importReply) {
+    if (importReply.upload) {
+      const { total, stepMs } = importReply.upload
+      for (let i = 1; i <= 10; i++) {
+        await wait(stepMs, config.signal)
+        config.onUploadProgress?.({ loaded: Math.round((total * i) / 10), total, bytes: Math.round(total / 10), lengthComputable: true })
+      }
+    }
+    await wait(importReply.delayMs, config.signal)
+    if (importReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
+    res = respond(config, importReply.status, importReply.data ?? '', importReply.headers ?? {})
+    if (res.status >= 400) throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
+    return res
+  }
+
+  const txReply =
+    handleTransactionWriteMock(
+      config.method ?? 'get',
+      url,
+      config.data,
+      { ifMatch: typeof ifMatchRaw === 'string' ? ifMatchRaw : undefined, idempotencyKey: typeof idemRaw === 'string' ? idemRaw : undefined },
+      financeAccount ? token : null,
+      financeAccount ? financeAccount.emailVerified : null,
+      maintenanceOn,
+    ) ??
+    handleTransactionMock(
+      config.method ?? 'get',
+      url,
+      (config.params ?? {}) as Record<string, unknown>,
+      financeAccount ? token : null,
+      financeAccount ? financeAccount.emailVerified : null,
+      maintenanceOn,
+    )
+  if (txReply) {
+    await wait(txReply.delayMs, config.signal)
+    if (txReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
+    res = respond(config, txReply.status, txReply.data ?? '', txReply.headers ?? {})
     if (res.status >= 400) throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
     return res
   }

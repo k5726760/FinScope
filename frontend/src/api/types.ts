@@ -113,3 +113,119 @@ export interface ProfileRequest {
   workDays: WorkDay[] | null
   expectedMonthlyIncome: number | null
 }
+
+/** 거래 한 건 (API §4.4, 백엔드 TransactionView). 금액은 원 단위 정수, 날짜는 "YYYY-MM-DD". 상태값은 서버 문자열 그대로 둔다(모르는 값도 추측하지 않음) */
+export interface TransactionItem {
+  id: number
+  transactedOn: string
+  description: string
+  amount: number
+  /** INCOME | EXPENSE (그 밖의 값은 화면이 부호·색을 정하지 않는다) */
+  txType: string
+  /** NORMAL | REFUND */
+  entryKind: string
+  category: string
+  accountName: string | null
+  /** CSV | MANUAL */
+  source: string
+  /** FIXED | VARIABLE | UNCLASSIFIED, 수입·카드대금·취소 행은 null */
+  expenseType: string | null
+  isExcluded: boolean
+  /** CARD_PAYMENT | REFUND_MATCHED | REFUND_UNMATCHED | null */
+  exclusionReason: string | null
+  isAnomaly: boolean
+  editable: boolean
+  version: number
+}
+
+/** 커서 페이지 (API §1.6) */
+export interface CursorPage<T> {
+  items: T[]
+  nextCursor: string | null
+  hasNext: boolean
+}
+
+/** 소비 요약 기간 (API §5.6) */
+export type SpendingPeriod = 'THIS_MONTH' | 'LAST_MONTH' | 'LAST_3_MONTHS' | 'LAST_6_MONTHS'
+
+/** GET /api/v1/me/spending/summary 중 거래 내역 화면이 쓰는 필드 (API §5.6). 합계는 서버 값만 */
+export interface SpendingSummary {
+  period: SpendingPeriod
+  from: string
+  to: string
+  today: string
+  incomeTotal: number
+  totalSpent: number
+  netAmount: number
+  analysisPending: boolean
+  computedAt: string
+}
+
+/** GET /api/v1/categories 항목 (API §4.5). 표시는 displayName, 요청 값은 code */
+export interface CategoryItem {
+  code: string
+  displayName: string | null
+}
+
+/** GET /api/v1/me/transactions/{id} 등 거래 한 건 응답 중 상세 화면이 더 쓰는 필드 (API §4.4, 백엔드 TransactionView). 외화 원금액은 10진수 문자열 그대로 */
+export interface TransactionDetail extends TransactionItem {
+  isUserOverridden: boolean
+  originalAmount: string | null
+  originalCurrency: string | null
+}
+
+/** POST /api/v1/me/transactions 요청 (API §4.4). 원화 원 단위 정수, 날짜 "YYYY-MM-DD" */
+export interface CreateTransactionBody {
+  transactedOn: string
+  description: string
+  amount: number
+  txType: 'INCOME' | 'EXPENSE'
+  category: string
+  accountName: string | null
+}
+
+/** PATCH /api/v1/me/transactions/{id} 요청: 바꾼 필드만 (API §4.4). accountName만 null로 지울 수 있다 */
+export type TransactionPatch = Partial<CreateTransactionBody>
+
+/** CSV 데이터 유형 (API §4.1) */
+export type ImportSourceType = 'KAGGLE_SAMPLE' | 'DOMESTIC_CARD'
+
+/** 업로드 처리 상태 (API §4.2). PENDING = 접수됨, PROCESSING = 서버 처리 중 */
+export type ImportStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
+
+export interface ImportFailedRow {
+  /** 머리글을 뺀 CSV 레코드 순번(1부터). 파일의 물리적인 줄 번호가 아니다 */
+  row: number
+  reason: string
+}
+
+export interface ImportWarning {
+  type: string
+  row: number
+  reason: string | null
+}
+
+/** 업로드 이력 항목 GET /api/v1/me/imports (API §4.3). 상세에서 failedRows·warnings를 뺀 요약 */
+export interface ImportSummary {
+  importId: number
+  sourceType: string
+  originalFilename: string
+  status: ImportStatus
+  exchangeRate: string | null
+  totalRows: number | null
+  insertedCount: number
+  skippedDuplicateCount: number
+  failedCount: number
+  periodStart: string | null
+  periodEnd: string | null
+  warningCount: number
+  errorMessage: string | null
+  createdAt: string
+  completedAt: string | null
+}
+
+/** GET /api/v1/me/imports/{importId} (API §4.2). failedRows·warnings는 최대 100건, 전체 수는 failedCount·warningCount */
+export interface ImportDetail extends ImportSummary {
+  failedRows: ImportFailedRow[]
+  warnings: ImportWarning[]
+}
