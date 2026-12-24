@@ -7,6 +7,7 @@
 //   503 대기가 한 번도 없던 화면에서만 3초 규칙에 넣는다.
 // - Retry-After가 온 조회는 그 시간 안에 다시 요청하지 않고 자동 차례도 보류한다. 끝나도 그 조회를 자동으로 요청하지 않는다.
 // - 60초·경과 시간은 수동 확인으로 초기화하지 않는다. 숨긴 탭에서는 시간과 요청을 멈춘다.
+// - 기간처럼 조건이 바뀌면 replace()로 같은 자리의 조회를 바꾼다. 이전 요청은 취소하고, 60초·경과 시간과 서버의 재요청 제한은 이어받는다.
 // - 화면을 떠나거나 세션이 바뀌면 타이머·요청·데이터를 모두 정리하고 늦은 응답은 버린다. 내용을 로그에 남기지 않는다.
 import { computed, onScopeDispose, readonly, ref, shallowReactive } from 'vue'
 import { currentEpoch, onSessionEnd } from '@/app/session'
@@ -42,6 +43,8 @@ export interface AnalysisResource<T> {
   load: () => Promise<boolean>
   /** [다시 확인하기]. 대기 중인 이 조회만 한 번 확인한다. 보낼 수 없으면 false */
   check: () => boolean
+  /** 이미 받은 결과를 둔 채 한 번 다시 받는다. 실패해도 결과는 남고 error로만 알린다. 보낼 수 없으면 false */
+  refresh: () => boolean
   /** 서버가 정한 재요청 제한이 끝날 때까지 남은 초. 없으면 0 */
   blockedSeconds: () => number
 }
@@ -67,6 +70,8 @@ interface Entry {
   blockedUntil: number
   /** 503 대기가 풀린 뒤 한 번 다시 조회해야 함 */
   refreshDue: boolean
+  /** refresh()로 보낸 요청인지(실패해도 결과를 남긴다) */
+  keep: boolean
   resource: AnalysisResource<unknown>
 }
 
@@ -167,6 +172,7 @@ export function useAnalysisWaitCoordinator(options: {
   function begin(e: Entry, auto: boolean): number {
     e.state.requesting = true
     e.auto = auto
+    e.keep = false
     e.round = releaseRound
     return ++e.seq
   }
@@ -243,7 +249,7 @@ export function useAnalysisWaitCoordinator(options: {
       e.blockedUntil = now() + error.retryAfterSeconds * 1000
       holdUntil = Math.max(holdUntil, e.blockedUntil)
     }
-    if (!e.state.provisional) e.state.status = 'error'
+    if (!e.state.provisional && !e.keep) e.state.status = 'error'
   }
 
   /** 503 대기 하나가 풀림: 자동 확인 중이면 남은 대기를 한 번씩 확인하고, 분석 중이던 결과는 다시 조회할 것으로 표시한다. */
@@ -269,9 +275,32 @@ export function useAnalysisWaitCoordinator(options: {
   function add<T>(spec: ResourceSpec<T>): AnalysisResource<T> {
     const existing = entries.find((e) => e.spec.key === spec.key)
     if (existing) return existing.resource as AnalysisResource<T>
+    const e = create(spec as ResourceSpec<unknown>)
+    entries.push(e)
+    return e.resource as AnalysisResource<T>
+  }
+
+  /** 조건이 바뀐 조회로 바꾼다. 이전 조회의 요청과 결과는 버리고, 서버가 정한 재요청 제한이 남아 있으면 그 오류까지 이어받는다. */
+  function replace<T>(old: AnalysisResource<T>, spec: ResourceSpec<T>): AnalysisResource<T> {
+    const at = entries.findIndex((e) => e.resource === old)
+    const prev = entries[at]
+    if (!prev || prev.spec.key === spec.key) return old
+    const e = create(spec as ResourceSpec<unknown>)
+    if (now() < prev.blockedUntil) {
+      e.blockedUntil = prev.blockedUntil
+      Object.assign(e.state, { status: 'error', error: prev.state.error } satisfies Partial<State>)
+    }
+    cancel(prev)
+    Object.assign(prev.state, { status: 'idle', data: null, error: null, provisional: false } satisfies Partial<State>)
+    entries[at] = e
+    syncClock()
+    return e.resource as AnalysisResource<T>
+  }
+
+  function create(spec: ResourceSpec<unknown>): Entry {
     const state = shallowReactive<State>({ status: 'idle', data: null, error: null, requesting: false, provisional: false })
     const e: Entry = {
-      spec: spec as ResourceSpec<unknown>,
+      spec,
       state,
       seq: 0,
       controller: null,
@@ -279,6 +308,7 @@ export function useAnalysisWaitCoordinator(options: {
       round: 0,
       blockedUntil: 0,
       refreshDue: false,
+      keep: false,
       resource: {
         get status() {
           return state.status
@@ -307,11 +337,16 @@ export function useAnalysisWaitCoordinator(options: {
           enqueue(e, false)
           return true
         },
+        refresh() {
+          if (state.status !== 'success' || !canSend(e)) return false
+          enqueue(e, false)
+          e.keep = true
+          return true
+        },
         blockedSeconds: () => Math.max(0, Math.ceil((e.blockedUntil - now()) / 1000)),
       },
     }
-    entries.push(e)
-    return e.resource as AnalysisResource<T>
+    return e
   }
 
   const memberCount = computed(() => members().length)
@@ -352,6 +387,7 @@ export function useAnalysisWaitCoordinator(options: {
 
   return {
     add,
+    replace,
     checkAll,
     /** 대기 표시 단계. 대기가 없으면 idle */
     phase: computed<WaitPhase>(() => (memberCount.value === 0 ? 'idle' : phase.value)),

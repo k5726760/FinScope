@@ -10,8 +10,8 @@ export function monthText(month: string): string {
 export const monthEndText = (month: string): string => `${monthText(month)} 말`
 
 /** 가로축 글자. 1월과 첫 달에만 연도를 덧붙인다. 바로 다음이 1월이면 연도가 겹치므로 첫 달에는 붙이지 않는다. */
-export function monthAxisLabels(points: readonly MonthlyBalance[]): (string | string[])[] {
-  const isJanuary = (p: MonthlyBalance | undefined) => p?.month.endsWith('-01') === true
+export function monthAxisLabels(points: readonly Pick<MonthlyBalance, 'month'>[]): (string | string[])[] {
+  const isJanuary = (p: Pick<MonthlyBalance, 'month'> | undefined) => p?.month.endsWith('-01') === true
   return points.map((p, i) => {
     const month = `${Number(p.month.slice(5, 7))}월`
     return isJanuary(p) || (i === 0 && !isJanuary(points[1])) ? [month, `${p.month.slice(0, 4)}년`] : month

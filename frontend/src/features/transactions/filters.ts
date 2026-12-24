@@ -1,5 +1,7 @@
 // 거래 목록 필터. 목록 요청에만 쓰고 KPI(기간 전체 합계)에는 쓰지 않는다(API §5.6 거래 목록 KPI 규칙).
 import type { TransactionQuery } from '@/api/endpoints/transactions'
+import { SPENDING_PERIODS } from '@/api/endpoints/spending'
+import type { SpendingPeriod } from '@/api/types'
 import type { DateRange } from './period'
 
 export type TypeTab = 'ALL' | 'INCOME' | 'EXPENSE'
@@ -63,4 +65,38 @@ export function toQuery(range: DateRange, type: TypeTab, f: AdvancedFilters): Tr
   if (n.includeExcluded) q.includeExcluded = true
   if (n.q) q.q = n.q
   return q
+}
+
+// ── 주소로 받는 조건(P7-7 D6): 소비 분석의 카테고리에서 들어올 때 쓴다. 기간·유형·카테고리만 받고 금액이나 거래 내용은 주소에 넣지 않는다 ──
+
+export interface EntryCondition {
+  period: SpendingPeriod
+  type: TypeTab
+  category: string
+}
+
+/** 주소의 기간. 없거나, 여러 개거나, 모르는 값이면 null */
+export function periodFromQuery(value: unknown): SpendingPeriod | null {
+  return SPENDING_PERIODS.find((p) => p === value) ?? null
+}
+
+const CATEGORY_MAX = 50 // 서버 거래 카테고리의 최대 길이
+
+function categoryFromQuery(value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > CATEGORY_MAX) return ''
+  return /\p{C}/u.test(value) ? '' : value
+}
+
+/** 값마다 따로 확인해 쓸 수 없는 값만 기본값으로 둔다. 목록에 없는 카테고리는 서버가 빈 목록으로 답한다. */
+export function entryFromQuery(query: Readonly<Record<string, unknown>>): EntryCondition {
+  return {
+    period: periodFromQuery(query.period) ?? 'THIS_MONTH',
+    type: query.type === 'EXPENSE' || query.type === 'INCOME' ? query.type : 'ALL',
+    category: categoryFromQuery(query.category),
+  }
+}
+
+/** 카테고리 하나의 지출 목록으로 가는 주소. 같은 기간 이름을 넘겨 합계도 그대로 보인다. */
+export function categorySpendingRoute(period: SpendingPeriod, category: string) {
+  return { path: '/transactions', query: { period, type: 'EXPENSE', category } }
 }

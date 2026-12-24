@@ -325,6 +325,30 @@ export interface SpendingMonth {
   partial: boolean
 }
 
+/** 이상 지출 1건 (API §5.7). baselineStatus가 AVAILABLE이 아니면 평소 금액과 비교할 값이 null이다(0원이 아님) */
+export interface SpendingAnomaly {
+  transactionId: number
+  transactedOn: string
+  description: string
+  category: string
+  displayName: string | null
+  amount: number
+  /** 새 값이 생겨도 화면이 멈추지 않게 문자열로 두고, 모르는 값은 "확인할 수 없음"으로 보여 준다(명세 §6.7) */
+  baselineStatus: string
+  baselineAverage: string | null
+  /** 금액 − 평소 평균(원 단위, 서버 계산) */
+  excessAmount: number | null
+}
+
+/** GET /api/v1/me/spending/anomalies */
+export interface SpendingAnomalyPage extends CursorPage<SpendingAnomaly> {
+  period: SpendingPeriod
+  from: string
+  to: string
+  analysisPending: boolean
+  analysisIntegrity: 'OK' | 'UNRESOLVED'
+}
+
 /** GET /api/v1/me/spending/summary 전체 (API §5.6). 거래 내역 화면은 위 SpendingSummary만 쓴다 */
 export interface SpendingOverview extends SpendingSummary {
   fixedSpent: number

@@ -103,7 +103,7 @@ describe('429 대기 시간', () => {
     reply = okMe()
     await until(() => expect((byText('다시 시도', '#main') as HTMLButtonElement).disabled).toBe(false))
     byText('다시 시도', '#main').click()
-    await until(() => q('#pending-title'))
+    await until(() => q('#spending-total'))
     expect(meCount(calls)).toBe(2)
   }, TIMEOUT)
 

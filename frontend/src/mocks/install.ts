@@ -9,6 +9,7 @@ import { setMockAnalysisScenario, type MockAnalysisScenario } from './analysisSt
 import { handleAuthMock, mockAccountByToken, registerMockAccount } from './authMocks'
 import { handleFinanceMock, setMockFinanceScenario, type MockFinanceScenario } from './financeMocks'
 import { handleImportMock, setMockImportHistoryScenario, setMockImportScenario, type MockImportHistoryScenario, type MockImportScenario } from './importMocks'
+import { handleSpendingMock, setMockSpendingScenario, type MockSpendingScenario } from './spendingMocks'
 import { handleTransactionMock, handleTransactionWriteMock, setMockTransactionScenario, type MockTransactionScenario } from './transactionMocks'
 
 export const DEV_MOCK_MARKER = 'FINSCOPE_DEV_MOCK'
@@ -50,6 +51,7 @@ export function setMockScenario(next: {
   imports?: MockImportScenario
   importHistory?: MockImportHistoryScenario
   analysis?: MockAnalysisScenario
+  spending?: MockSpendingScenario
 }): void {
   if (next.service) mockState.maintenance = next.service
   if (next.notices) mockState.notices = next.notices
@@ -59,6 +61,7 @@ export function setMockScenario(next: {
   if (next.imports) setMockImportScenario(next.imports)
   if (next.importHistory) setMockImportHistoryScenario(next.importHistory)
   if (next.analysis) setMockAnalysisScenario(next.analysis)
+  if (next.spending) setMockSpendingScenario(next.spending)
 }
 
 export function setMockMaintenance(mode: MockServiceScenario): void {
@@ -164,6 +167,14 @@ const adapter: AxiosAdapter = async (config) => {
       url,
       config.data,
       { ifMatch: typeof ifMatchRaw === 'string' ? ifMatchRaw : undefined, idempotencyKey: typeof idemRaw === 'string' ? idemRaw : undefined },
+      financeAccount ? token : null,
+      financeAccount ? financeAccount.emailVerified : null,
+      maintenanceOn,
+    ) ??
+    handleSpendingMock(
+      config.method ?? 'get',
+      url,
+      (config.params ?? {}) as Record<string, unknown>,
       financeAccount ? token : null,
       financeAccount ? financeAccount.emailVerified : null,
       maintenanceOn,

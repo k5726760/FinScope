@@ -87,7 +87,7 @@ const CATEGORIES: [string, string][] = [
   ['Utilities', '공과금'],
 ]
 
-interface MockTx {
+export interface MockTx {
   id: number
   transactedOn: string
   description: string
@@ -209,7 +209,7 @@ function admin(today: string): MockTx[] {
 
 const STORES = new Map<string, { day: string; list: MockTx[] }>()
 
-function ledger(token: string): MockTx[] {
+export function ledger(token: string): MockTx[] {
   const today = kstToday()
   const cached = STORES.get(token)
   if (cached && cached.day === today) return cached.list
@@ -241,6 +241,11 @@ function share(part: number, total: number): string {
   if (total === 0) return '0.00'
   const hundredths = (BigInt(part) * 20_000n + BigInt(total)) / (2n * BigInt(total))
   return `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')}`
+}
+
+/** 카테고리 표시 이름. 목록에 없으면 null */
+export function mockCategoryName(code: string): string | null {
+  return CATEGORIES.find(([c]) => c === code)?.[1] ?? null
 }
 
 /** S1의 지출 구성·카테고리·월별 추이(API §5.6 모양). 합계는 호출자가 정한 값과 맞춘다. */
@@ -281,7 +286,7 @@ function daysBetween(from: string, to: string): number {
   return Math.round((parse(to).getTime() - parse(from).getTime()) / 86_400_000) + 1
 }
 
-function periodRange(period: string, today: string): { from: string; to: string } | null {
+export function periodRange(period: string, today: string): { from: string; to: string } | null {
   if (period === 'THIS_MONTH') return { from: monthStart(today, 0), to: today }
   if (period === 'LAST_MONTH') return { from: monthStart(today, 1), to: monthEnd(today, 1) }
   if (period === 'LAST_3_MONTHS') return { from: monthStart(today, 2), to: today }

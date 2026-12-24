@@ -9,8 +9,10 @@
 // - A2: Retry-After 대기 중에는 요청을 만드는 조작만 막는다(필터 초안 입력·다른 화면 이동은 그대로). 대기가 끝나도 자동 요청하지 않는다.
 // - A3: 현재 요청의 대기 아닌 응답(성공·실패)을 받으면 대기 상태를 푼다. 늦은 응답은 순번 확인에서 먼저 버려 상태를 바꾸지 못한다.
 // 2026-12-23 P7-5E 보완(사용자 별도 승인 A1): 누른 버튼이 요청 때문에 사라지거나 비활성이 되어도 키보드 위치를 잃지 않게 한다(holdFocus·focusFailure).
+// 2026-12-24 P7-7 D6: 소비 분석에서 넘긴 주소의 기간·유형·카테고리로 시작한다. 화면에서 조건을 바꾸면 주소의 조건을 지운다(값이 어긋나지 않게).
 // - A4·A5: 실패를 단계(합계 S1·목록·다음 페이지)로 나눈다. 받은 합계는 목록이 실패해도 보이고, 합계 실패는 KPI 자리에서 안내한다.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import BaseButton from '@/components/base/BaseButton.vue'
 import MoneyText from '@/components/base/MoneyText.vue'
 import RetryAfterNotice from '@/components/base/RetryAfterNotice.vue'
@@ -31,6 +33,7 @@ import {
   TYPE_TABS,
   advancedCount,
   emptyAdvanced,
+  entryFromQuery,
   expenseTypeUsable,
   hasActiveFilter,
   normalizeAdvanced,
@@ -68,10 +71,18 @@ const expenseHelpId = `${uid}-etype-help`
 /** 모바일 배치 경계(AppShell과 같은 760px). 필터 적용 뒤 패널 접기(B7)에만 쓴다. */
 const NARROW_QUERY = '(max-width: 760px)'
 
-const period = ref<PeriodChoice>('THIS_MONTH')
-const typeTab = ref<TypeTab>('ALL')
-const applied = ref<AdvancedFilters>(emptyAdvanced())
-const draft = ref<AdvancedFilters>(emptyAdvanced())
+// ── 주소의 조건(D6) ──
+const route = useRoute()
+const router = useRouter()
+const ownPath = route.path
+/** 화면에 반영한 주소. 이 화면이 스스로 지운 것과 뒤로 가기 등으로 바뀐 것을 구분한다. */
+let seenQuery = queryKey()
+const entry = entryFromQuery(route.query)
+
+const period = ref<PeriodChoice>(entry.period)
+const typeTab = ref<TypeTab>(entry.type)
+const applied = ref<AdvancedFilters>({ ...emptyAdvanced(), category: entry.category })
+const draft = ref<AdvancedFilters>({ ...applied.value })
 const filtersOpen = ref(false)
 const root = ref<HTMLElement | null>(null)
 const filterToggle = ref<HTMLButtonElement | null>(null)
@@ -140,6 +151,8 @@ const advancedApplied = computed(() => advancedCount(applied.value))
 const draftDirty = computed(() => JSON.stringify(normalizeAdvanced(draft.value)) !== JSON.stringify(normalizeAdvanced(applied.value)))
 /** A2: 서버가 준 Retry-After 동안은 요청을 만드는 조작을 막는다. */
 const waiting = computed(() => limit.active.value)
+/** 카테고리 목록에 없는 값으로 걸러 볼 때도 고른 값이 선택 상자에 보이게 한다. */
+const unlistedCategory = computed(() => (draft.value.category !== '' && !categories.value.some((c) => c.code === draft.value.category) ? draft.value.category : null))
 const expenseTypeEnabled = computed(() => expenseTypeUsable(typeTab.value))
 
 /** KPI에 쓸 S1: 기본 기간은 이번 요청에서 받은 응답, 직접 선택은 기간이 정확히 같은 기존 응답만. */
@@ -433,8 +446,50 @@ function retry(): void {
   void reload(withSummary, { hold: holdFocus(withSummary ? selectedPeriod() : listTitle.value) })
 }
 
+function queryKey(): string {
+  return JSON.stringify([route.query.period, route.query.type, route.query.category])
+}
+
+/** 화면에서 조건을 바꾸면 주소에 남은 처음 조건을 지운다. 기록을 새로 쌓지 않는다. */
+function clearEntry(): void {
+  if (route.path !== ownPath || Object.keys(route.query).length === 0) return
+  seenQuery = JSON.stringify([undefined, undefined, undefined])
+  void router.replace({ path: ownPath })
+}
+
+/** 같은 화면에서 주소만 바뀜(뒤로·앞으로 가기, 메뉴의 거래 내역): 그 주소의 조건으로 처음부터 다시 받는다. */
+watch(
+  () => route.fullPath,
+  () => {
+    if (route.path !== ownPath || queryKey() === seenQuery) return
+    seenQuery = queryKey()
+    const next = entryFromQuery(route.query)
+    period.value = next.period
+    typeTab.value = next.type
+    applied.value = { ...emptyAdvanced(), category: next.category }
+    draft.value = { ...applied.value }
+    customError.value = null
+    if (!waiting.value) return void reload(true)
+    // 서버가 정한 재요청 제한 중에는 보내지 않고, 끝난 뒤 [다시 시도]로 새 조건을 받게 한다.
+    abortCurrent()
+    seq += 1
+    endLoading(seq)
+    summary.value = null
+    range.value = null
+    items.value = []
+    nextCursor.value = null
+    hasNext.value = false
+    failure.value = null
+    moreLoading.value = false
+    announce.value = ''
+    if (wait.value) wait.value = { ...wait.value, stage: 'summary' }
+    phase.value = 'error'
+  },
+)
+
 function choosePeriod(next: PeriodChoice): void {
   if (next === period.value || waiting.value) return
+  clearEntry()
   period.value = next
   customError.value = null
   if (next === 'CUSTOM') {
@@ -481,6 +536,7 @@ function onMonthPick(): void {
 
 function chooseType(next: TypeTab): void {
   if (next === typeTab.value || waiting.value) return
+  clearEntry()
   typeTab.value = next
   // B4: 수입 탭에는 지출 유형이 없다. 남겨 두면 결과가 항상 비므로 적용값과 초안에서 함께 비운다.
   if (!expenseTypeUsable(next)) {
@@ -492,6 +548,7 @@ function chooseType(next: TypeTab): void {
 
 function applyFilters(): void {
   if (waiting.value) return
+  clearEntry()
   applied.value = normalizeAdvanced(draft.value)
   draft.value = { ...applied.value }
   if (!range.value) return
@@ -506,6 +563,7 @@ function resetFilters(): void {
   const wasApplied = advancedCount(applied.value) > 0
   // 적용된 필터가 있으면 다시 조회해야 하므로 대기 중에는 막는다. 초안만 비우는 것은 요청이 없어 막지 않는다.
   if (wasApplied && waiting.value) return
+  if (wasApplied) clearEntry()
   draft.value = emptyAdvanced()
   applied.value = emptyAdvanced()
   if (wasApplied && range.value) void reload(false, { hold: holdFocus() })
@@ -820,6 +878,7 @@ const today = kstToday()
           :aria-describedby="categoriesFailed ? `${uid}-cat-error` : undefined"
         >
           <option value="">{{ T.filterAll }}</option>
+          <option v-if="unlistedCategory" :value="unlistedCategory">{{ unlistedCategory }}</option>
           <option v-for="c in categories" :key="c.code" :value="c.code">{{ c.displayName || c.code }}</option>
         </select>
         <div v-if="categoriesFailed" ref="categoryHelp" class="tx-field__failed">
