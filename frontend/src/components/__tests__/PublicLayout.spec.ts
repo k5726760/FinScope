@@ -1,7 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import PublicLayout from '../layout/PublicLayout.vue'
+
+// 헤더가 로그인 여부를 인증 스토어에서 읽는다(P7-6A). 비로그인 단언은 그대로다.
+beforeEach(() => {
+  window.sessionStorage.clear()
+  setActivePinia(createPinia())
+})
 
 async function mountAt(path: string) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { template: '<div />' } }] })
@@ -23,6 +31,22 @@ describe('PublicLayout', () => {
     ])
     expect(w.find('.skip-link').attributes('href')).toBe('#main')
     expect(w.find('main#main').exists()).toBe(true)
+  })
+
+  it('로그인 상태: 로그인·회원가입 대신 홈으로 가기와 계정 메뉴, 로그아웃하면 바로 되돌아온다', async () => {
+    useAuthStore().startSession('a.b.c')
+    const w = await mountAt('/')
+    const labels = () => w.findAll('.public__nav > a').map((a) => [a.text(), a.attributes('href')])
+    expect(labels()).toEqual([
+      ['서비스 소개', '/#service'],
+      ['공지사항', '/notices'],
+      ['홈으로 가기', '/home'],
+    ])
+    expect(w.find('.account__trigger').exists()).toBe(true)
+    useAuthStore().endSession()
+    await flushPromises()
+    expect(labels().map((l) => l[0])).toEqual(['서비스 소개', '공지사항', '로그인', '회원가입'])
+    expect(w.find('.account__trigger').exists()).toBe(false)
   })
 
   it('공지 화면에서 공지사항 메뉴가 현재 위치', async () => {

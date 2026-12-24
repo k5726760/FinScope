@@ -41,9 +41,12 @@ function isAbsoluteUrl(url: string): boolean {
   return /^[a-z][a-z\d+.-]*:/i.test(url) || url.startsWith('//') || url.startsWith('\\')
 }
 
-/** 두 신호 중 하나라도 abort되면 abort되는 신호. (AbortSignal.any가 없는 환경 대비) */
-function anySignal(a: AbortSignal, b?: AbortSignal | null): AbortSignal {
-  if (!b) return a
+/**
+ * 두 신호 중 하나라도 abort되면 abort되는 신호. (AbortSignal.any가 없는 환경 대비)
+ * 세션 신호는 로그인하는 동안 계속 살아 있으므로 요청이 끝나면 release로 리스너를 뗀다(남으면 떠난 화면까지 메모리에 붙잡는다).
+ */
+function anySignal(a: AbortSignal, b?: AbortSignal | null): { signal: AbortSignal; release: () => void } {
+  if (!b) return { signal: a, release: () => {} }
   const c = new AbortController()
   const abort = () => c.abort()
   if (a.aborted || b.aborted) c.abort()
@@ -51,7 +54,11 @@ function anySignal(a: AbortSignal, b?: AbortSignal | null): AbortSignal {
     a.addEventListener('abort', abort, { once: true })
     b.addEventListener('abort', abort, { once: true })
   }
-  return c.signal
+  const release = () => {
+    a.removeEventListener('abort', abort)
+    b.removeEventListener('abort', abort)
+  }
+  return { signal: c.signal, release }
 }
 
 export interface RequestOptions {
@@ -89,13 +96,14 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
   const token = opts.anonymous ? null : hooks.getToken()
   const headers: Record<string, string> = { ...opts.headers }
   if (token) headers.Authorization = `Bearer ${token}`
+  const { signal, release } = anySignal(epochSignal(), opts.signal)
   const config: AxiosRequestConfig = {
     method,
     url,
     params: opts.params,
     data: opts.data,
     headers,
-    signal: anySignal(epochSignal(), opts.signal),
+    signal,
     timeout: opts.timeoutMs ?? REQUEST_TIMEOUT_MS,
     onUploadProgress: opts.onUploadProgress,
   }
@@ -115,6 +123,8 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
       hooks.onEmailNotVerified?.()
     }
     throw err
+  } finally {
+    release()
   }
 }
 

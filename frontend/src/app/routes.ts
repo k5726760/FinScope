@@ -28,7 +28,8 @@ export const routes: RouteRecordRaw[] = [
   },
   { path: '/notices/:id', component: () => import('@/features/notices/NoticeDetailView.vue'), meta: { title: '공지사항', access: 'public', layout: 'auto' } },
   { path: '/verify-required', component: () => import('@/features/auth/VerifyRequiredView.vue'), meta: { title: '이메일 인증 안내', access: 'user', layout: 'app' } },
-  { path: '/home', component: Pending, meta: { title: '홈', access: 'verified', layout: 'app' } },
+  // 미인증도 들어온다(§8.1.0). 금융 화면을 만들지는 HomeView가 정한다.
+  { path: '/home', component: () => import('@/features/home/HomeView.vue'), meta: { title: '홈', access: 'user', layout: 'app' } },
   { path: '/transactions', component: () => import('@/features/transactions/TransactionsView.vue'), meta: { title: '거래 내역', access: 'verified', layout: 'app' } },
   { path: '/transactions/import', component: () => import('@/features/imports/ImportView.vue'), meta: { title: 'CSV 업로드', access: 'verified', layout: 'app' } },
   { path: '/spending', component: Pending, meta: { title: '소비 분석', access: 'verified', layout: 'app' } },

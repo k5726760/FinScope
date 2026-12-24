@@ -4,6 +4,8 @@ import { AxiosError, AxiosHeaders, CanceledError, type AxiosAdapter, type AxiosR
 import { http } from '@/api/http'
 import type { MeResponse, NoticePage, ServiceStatusResponse } from '@/api/types'
 import { MOCK_ITEMS, MOCK_MAINTENANCE, MOCK_PINNED } from './publicFixtures'
+import { handleAnalysisMock } from './analysisMocks'
+import { setMockAnalysisScenario, type MockAnalysisScenario } from './analysisState'
 import { handleAuthMock, mockAccountByToken, registerMockAccount } from './authMocks'
 import { handleFinanceMock, setMockFinanceScenario, type MockFinanceScenario } from './financeMocks'
 import { handleImportMock, setMockImportHistoryScenario, setMockImportScenario, type MockImportHistoryScenario, type MockImportScenario } from './importMocks'
@@ -24,29 +26,39 @@ export type MockToken = keyof typeof MOCK_ACCOUNTS
 for (const [t, a] of Object.entries(MOCK_ACCOUNTS)) registerMockAccount(t, a)
 
 export type MockServiceScenario = ServiceStatusResponse['mode'] | 'ON_WITH_END' | 'NETWORK_ERROR'
+/** 내 정보(GET /me) 응답: 이메일 인증 여부를 확인하지 못하는 상황을 만든다. */
+export type MockMeScenario = 'normal' | 'error' | 'network' | 'limit'
 export type MockNoticeScenario = 'normal' | 'empty' | 'error' | 'slow'
 
 const mockState = {
   maintenance: 'OFF' as MockServiceScenario,
   notices: 'normal' as MockNoticeScenario,
+  me: 'normal' as MockMeScenario,
   meDelayMs: 300,
 }
+
+/** 화면이 보낸 요청 기록(메서드·경로만, 본문·토큰은 남기지 않는다). */
+const requestLog: string[] = []
 
 /** 개발 서버 브라우저 콘솔에서 상태를 바꾸는 손잡이(개발 전용). */
 export function setMockScenario(next: {
   service?: MockServiceScenario
   notices?: MockNoticeScenario
+  me?: MockMeScenario
   finance?: MockFinanceScenario
   transactions?: MockTransactionScenario
   imports?: MockImportScenario
   importHistory?: MockImportHistoryScenario
+  analysis?: MockAnalysisScenario
 }): void {
   if (next.service) mockState.maintenance = next.service
   if (next.notices) mockState.notices = next.notices
+  if (next.me) mockState.me = next.me
   if (next.finance) setMockFinanceScenario(next.finance)
   if (next.transactions) setMockTransactionScenario(next.transactions)
   if (next.imports) setMockImportScenario(next.imports)
   if (next.importHistory) setMockImportHistoryScenario(next.importHistory)
+  if (next.analysis) setMockAnalysisScenario(next.analysis)
 }
 
 export function setMockMaintenance(mode: MockServiceScenario): void {
@@ -79,6 +91,7 @@ function errorBody(code: string, message: string) {
 
 const adapter: AxiosAdapter = async (config) => {
   const url = config.url ?? ''
+  requestLog.push(`${(config.method ?? 'get').toUpperCase()} ${url}`)
   const auth = String(config.headers?.Authorization ?? '')
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null
 
@@ -106,6 +119,15 @@ const adapter: AxiosAdapter = async (config) => {
     await wait(financeReply.delayMs, config.signal)
     if (financeReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
     res = respond(config, financeReply.status, financeReply.data ?? '', financeReply.headers ?? {})
+    if (res.status >= 400) throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
+    return res
+  }
+
+  const analysisReply = handleAnalysisMock(config.method ?? 'get', url, financeAccount ? token : null, financeAccount ? financeAccount.emailVerified : null, maintenanceOn)
+  if (analysisReply) {
+    await wait(analysisReply.delayMs, config.signal)
+    if (analysisReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
+    res = respond(config, analysisReply.status, analysisReply.data ?? '', analysisReply.headers ?? {})
     if (res.status >= 400) throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
     return res
   }
@@ -199,7 +221,15 @@ const adapter: AxiosAdapter = async (config) => {
     res = respond(config, 200, mockState.notices === 'empty' ? { current: [], upcoming: [] } : MOCK_MAINTENANCE)
   } else if (config.method === 'get' && url === '/me') {
     await wait(mockState.meDelayMs, config.signal)
+    if (mockState.me === 'network') throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
     const account = mockAccountByToken(token)
+    if (account && mockState.me !== 'normal') {
+      res =
+        mockState.me === 'limit'
+          ? respond(config, 429, errorBody('TOO_MANY_REQUESTS', '요청이 많아 잠시 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.'), { 'retry-after': '8' })
+          : respond(config, 500, errorBody('INTERNAL_ERROR', '서버 오류가 발생했습니다.'))
+      throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
+    }
     res = account
       ? respond(config, 200, { ...account, createdAt: '2026-12-01T10:00:00+09:00', hasProfileImage: false, profileImageUpdatedAt: null } satisfies MeResponse, { etag: '"0"' })
       : respond(config, 401, errorBody('UNAUTHORIZED', '로그인이 필요합니다.'))
@@ -215,12 +245,12 @@ const adapter: AxiosAdapter = async (config) => {
 
 declare global {
   interface Window {
-    __FINSCOPE_DEV_MOCK__?: { setMockScenario: typeof setMockScenario }
+    __FINSCOPE_DEV_MOCK__?: { setMockScenario: typeof setMockScenario; requests: string[] }
   }
 }
 
 export function installDevMocks(): void {
   http.defaults.adapter = adapter
   document.documentElement.dataset.devMock = 'on'
-  window.__FINSCOPE_DEV_MOCK__ = { setMockScenario }
+  window.__FINSCOPE_DEV_MOCK__ = { setMockScenario, requests: requestLog }
 }

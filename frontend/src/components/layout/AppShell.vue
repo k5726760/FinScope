@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import AppLogo from '@/components/base/AppLogo.vue'
-import UserAvatar from '@/components/base/UserAvatar.vue'
+import AccountMenu from './AccountMenu.vue'
 import { BOTTOM_NAV, SIDE_MAIN, SIDE_NOTICE, SIDE_SETTINGS, bottomNavKey } from '@/app/navigation'
 
 const route = useRoute()
@@ -65,9 +65,7 @@ function isActive(to: string): boolean {
           <RouterLink to="/alerts" class="icon-button" aria-label="알림">
             <AppIcon name="bell" />
           </RouterLink>
-          <RouterLink to="/mypage" class="icon-button" aria-label="마이페이지">
-            <UserAvatar :size="40" />
-          </RouterLink>
+          <AccountMenu />
         </div>
       </header>
 

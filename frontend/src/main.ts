@@ -6,6 +6,8 @@ import { createPinia } from 'pinia'
 
 import App from './App.vue'
 import { createAppRouter } from './app/router'
+import { destination, expiredReturnPath } from './app/returnPath'
+import { focusMainIfLost } from './app/logout'
 import { configureHttp } from './api/http'
 import { useAuthStore } from './stores/auth'
 import { setFlowNotice } from './features/auth/flowNotice'
@@ -28,16 +30,18 @@ async function bootstrap(): Promise<void> {
     getToken: () => auth.token,
     onUnauthorized: () => {
       // 같은 세대의 첫 401에서 한 번만 온다. 토큰을 지우고 로그인으로 보낸다(현재 경로를 돌아올 곳으로).
-      // 메일 링크 화면(인증 불필요)으로 들어오는 중이면 링크 처리를 막지 않도록 세션만 끝낸다.
-      // 첫 진입 중에는 라우터 현재 위치가 아직 시작 위치이므로 주소창 경로로 판단한다.
-      if (isAuthLinkPath(window.location.pathname) || isAuthLinkPath(router.currentRoute.value.path)) {
+      // 공개 화면(메인 홈페이지·공지사항·메일 링크 등)에 있거나 그리로 가는 중이면 세션만 끝내고 그 화면에 머문다.
+      const browserPath = window.location.pathname + window.location.search
+      if (isAuthLinkPath(window.location.pathname) || destination(router, browserPath).meta.access === 'public') {
+        const hadFocus = document.activeElement !== document.body
         auth.endSession()
+        if (hadFocus) void focusMainIfLost()
         return
       }
-      const back = router.currentRoute.value.fullPath
+      const back = expiredReturnPath(router, browserPath)
       auth.endSession()
       setFlowNotice({ kind: 'session-expired' })
-      void router.replace({ path: '/login', query: { redirect: back } })
+      void router.replace({ path: '/login', query: back ? { redirect: back } : {} })
     },
     onEmailNotVerified: () => {
       // 서버가 이메일 미인증으로 거부했다(403 EMAIL_NOT_VERIFIED). 화면 판단을 맞추고 인증 안내로 보낸다(메뉴는 숨기지 않음, D19).

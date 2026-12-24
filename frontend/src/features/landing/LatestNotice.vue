@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 메인 홈페이지 하단 공지 한 줄. 공개 공지 목록 첫 페이지의 맨 앞(고정 공지 우선, 없으면 최신 공지)을 보여 준다.
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { fetchNoticePage } from '@/api/endpoints/notices'
@@ -10,15 +10,23 @@ import type { NoticeView } from '@/api/types'
 type State = { kind: 'loading' } | { kind: 'ok'; notice: NoticeView } | { kind: 'empty' } | { kind: 'error' }
 const state = ref<State>({ kind: 'loading' })
 
-onMounted(async () => {
+let disposed = false
+
+async function load(): Promise<void> {
   try {
     const page = await fetchNoticePage(null, 1)
     const first = page.pinned[0] ?? page.items[0]
     state.value = first ? { kind: 'ok', notice: first } : { kind: 'empty' }
   } catch (e) {
-    if (isApiError(e) && e.isIgnorable) return
+    // 세션이 끝나 취소된 요청이면(이 화면에는 그대로 머문다) 새 세션 상태로 다시 읽는다.
+    if (isApiError(e) && e.isIgnorable) return disposed ? undefined : load()
     state.value = { kind: 'error' }
   }
+}
+
+onMounted(load)
+onBeforeUnmount(() => {
+  disposed = true
 })
 </script>
 

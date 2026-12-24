@@ -23,6 +23,8 @@ export const ICON_PATHS = {
   pin: 'M8 3H16 M9.5 3V9L6.5 13.5H17.5L14.5 9V3 M12 13.5V21',
   wrench: 'M15 3.5A5 5 0 0 0 10.8 10.6L3.8 17.6A1.9 1.9 0 0 0 6.4 20.2L13.4 13.2A5 5 0 0 0 20.5 9L17.5 12 13.5 10.5 12 6.5Z',
   calendarclock: 'M20 10V6H4V20H11 M4 10H20 M8 3V7 M16 3V7 M21.5 17A4.5 4.5 0 1 1 12.5 17A4.5 4.5 0 1 1 21.5 17 M17 15V17L18.5 18',
+  // P7-6C 분석 품질 안내(명세 §11 #5 "글자 + 아이콘"). 디자인 원본에 없어 같은 굵기로 새로 그린 경로.
+  alert: 'M12 3.5L22 20.5H2Z M12 10V14.5 M12 17.4h.01',
 } as const
 
 export type IconName = keyof typeof ICON_PATHS

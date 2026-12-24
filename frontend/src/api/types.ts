@@ -229,3 +229,114 @@ export interface ImportDetail extends ImportSummary {
   failedRows: ImportFailedRow[]
   warnings: ImportWarning[]
 }
+
+// ── P7-6B 홈 대시보드 조회 (API §5.0·§5.2·§5.6·§5.8). 값은 서버가 준 그대로이고 화면에서 새로 계산하지 않는다 ──
+
+/** 공통 예측 품질 객체 (API §5.0, 백엔드 ForecastQualityView) */
+export interface ForecastQuality {
+  source: 'ANALYTICS' | 'SNAPSHOT' | 'SIMPLE_AVERAGE'
+  /** ANALYTICS면 null */
+  fallbackReason: 'ANALYTICS_OUTAGE' | 'INPUT_LIMIT' | null
+  degraded: boolean
+  lowConfidence: boolean
+  dailyAverageScope: 'VARIABLE_ONLY' | 'TOTAL_EXPENSE'
+  /** 요청 대상 월(잔액 기준일이 속한 달) "YYYY-MM" */
+  targetMonth: string
+  resultTargetMonth: string
+  /** 직전 달 스냅샷을 썼을 때만 그 달 */
+  snapshotMonth: string | null
+  dataAsOfDate: string
+  /** 스냅샷 생성 시각. SNAPSHOT이 아니면 null */
+  generatedAt: string | null
+  computedAt: string
+  /** UNRESOLVED = 해결되지 않은 분석 실패가 있음(결과는 표시한다) */
+  analysisIntegrity: 'OK' | 'UNRESOLVED'
+  forecastRefreshFailed: boolean
+}
+
+export type RunwayStatus = 'SUSTAINABLE' | 'CASH_SHORTAGE' | 'DEPLETING'
+
+export interface MonthlyBalance {
+  month: string
+  endBalance: number
+}
+
+/** GET /api/v1/me/runway (API §5.2). 상태별 null 규칙은 SPEC §3.D "상태별 반환 값" */
+export interface RunwayResponse {
+  status: RunwayStatus
+  monthlyIncome: number
+  longTermMonthlyExpense: number
+  netCashflow: number
+  startDate: string
+  depletionDate: string | null
+  depletionMonth: string | null
+  depletesBeyondHorizon: boolean
+  shortageDate: string | null
+  minBalance: number
+  recoveryDate: string | null
+  runwayDays: number | null
+  /** 소수 첫째 자리 10진수 문자열 그대로 */
+  runwayMonths: string | null
+  /** 잔액 기준일이 속한 달부터 정확히 60개 */
+  monthlyBalances: MonthlyBalance[]
+  forecast: ForecastQuality
+  staleBalance: boolean
+  incomeBasis: 'CONFIRMED'
+  expectedMonthlyIncome: number | null
+  expectedNetCashflow: number | null
+}
+
+export interface DailyBudgetDay {
+  date: string
+  variableSpent: number
+  /** 음수 = 초과액. 예산이 null이면 null */
+  remaining: number | null
+  exceeded: boolean | null
+}
+
+/** GET /api/v1/me/budget/daily (API §5.8) */
+export interface DailyBudgetResponse {
+  /** 예산 기준일(잔액 기준일). today와 다를 수 있다 */
+  analysisDate: string
+  today: string
+  targetMonth: string
+  /** 계산할 수 없으면 null(0원과 다름) */
+  dailyBudget: number | null
+  budgetBasis: 'CONFIRMED' | 'EXPECTED_INCOME'
+  /** analysisDate − 6일부터 analysisDate까지 오름차순 7일 */
+  days: DailyBudgetDay[]
+  staleBalance: boolean
+  forecast: ForecastQuality
+}
+
+export interface SpendingCategory {
+  category: string
+  displayName: string | null
+  amount: number
+  /** 소수 둘째 자리 백분율 문자열 그대로 */
+  share: string
+  count: number
+}
+
+export interface SpendingMonth {
+  month: string
+  totalSpent: number
+  /** 아직 끝나지 않은 달 */
+  partial: boolean
+}
+
+/** GET /api/v1/me/spending/summary 전체 (API §5.6). 거래 내역 화면은 위 SpendingSummary만 쓴다 */
+export interface SpendingOverview extends SpendingSummary {
+  fixedSpent: number
+  variableSpent: number
+  unclassifiedSpent: number
+  anomalySpent: number
+  anomalyCount: number
+  /** 서버 정렬(금액 내림차순) 그대로 */
+  categories: SpendingCategory[]
+  /** 종료 월을 포함한 최근 6개월 */
+  monthlyTrend: SpendingMonth[]
+  observedDays: number
+  periodDays: number
+  analysisIntegrity: 'OK' | 'UNRESOLVED'
+}

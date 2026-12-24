@@ -83,6 +83,15 @@ export async function fetchTransactionPage(
   return parseTransactionPage(res.data)
 }
 
+/** 홈 "최근 거래" 건수 (명세 H01 limit=5) */
+export const RECENT_TRANSACTION_COUNT = 5
+
+/** 기간 없이 최신 거래 몇 건만 받는다. 순서는 서버 정렬(거래일·id 내림차순) 그대로다. */
+export async function fetchRecentTransactions(signal?: AbortSignal): Promise<TransactionItem[]> {
+  const res = await request<unknown>('GET', TRANSACTIONS_PATH, { params: { limit: RECENT_TRANSACTION_COUNT }, signal })
+  return parseTransactionPage(res.data).items
+}
+
 // ── P7-5B 거래 등록·상세·수정·삭제·분류 확정 (API §4.4) ──
 // 쓰기 요청은 자동 재시도하지 않는다. ETag는 서버 원문(따옴표 포함)을 그대로 If-Match로 보낸다(API §1.3).
 

@@ -1,10 +1,10 @@
 // 인증 상태. 토큰은 메모리(Pinia) + sessionStorage 복사(API §2.2). 토큰·이메일을 로그에 남기지 않는다.
 // 세션 시작·종료와 사용자 데이터 격리를 담당한다. 로그인 API 호출은 화면(features/auth)이 하고, 성공 응답의 토큰만 여기로 넘긴다.
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { advanceEpoch } from '@/app/session'
 import { fetchMe } from '@/api/endpoints/account'
-import { isApiError } from '@/api/errors'
+import { ApiError, isApiError } from '@/api/errors'
 import type { MeResponse } from '@/api/types'
 
 export const SESSION_STORAGE_KEY = 'finscope.session.v1'
@@ -36,6 +36,8 @@ export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(readStoredToken())
   const me = ref<MeResponse | null>(null)
   const meEtag = ref<string | null>(null)
+  /** 내 정보 조회의 429 대기. 화면을 옮겨도 서버가 정한 시간 안에는 다시 요청하지 않는다. */
+  const meLimit = shallowRef<{ error: ApiError; until: number } | null>(null)
 
   const isAuthenticated = computed(() => token.value !== null)
   const isAdmin = computed(() => me.value?.role === 'ROLE_ADMIN')
@@ -48,6 +50,7 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = newToken
     me.value = null
     meEtag.value = null
+    meLimit.value = null
     writeStoredToken(newToken)
   }
 
@@ -57,6 +60,7 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = null
     me.value = null
     meEtag.value = null
+    meLimit.value = null
     writeStoredToken(null)
   }
 
@@ -80,19 +84,32 @@ export const useAuthStore = defineStore('auth', () => {
     if (me.value && me.value.emailVerified) me.value = { ...me.value, emailVerified: false }
   }
 
-  /** 내 정보 조회. 401이면 http 계층이 endSession을 부르고 여기서는 null을 돌려준다. */
+  /** 429 대기 중이면 남은 시간을 담은 같은 오류, 아니면 null. */
+  function meLimited(): ApiError | null {
+    if (!meLimit.value) return null
+    const { error, until } = meLimit.value
+    const left = Math.ceil((until - Date.now()) / 1000)
+    if (left <= 0) return null
+    return new ApiError({ ...error, retryAfterSeconds: left })
+  }
+
+  /** 내 정보 조회. 429 대기 중이면 요청하지 않고 그 오류를 올린다. 401이면 http 계층이 endSession을 부르고 여기서는 null을 돌려준다. */
   async function loadMe(): Promise<MeResponse | null> {
     if (!token.value) return null
+    const limited = meLimited()
+    if (limited) throw limited
     try {
       const { me: data, etag } = await fetchMe()
       me.value = data
       meEtag.value = etag
+      meLimit.value = null
       return data
     } catch (e) {
       if (isApiError(e) && (e.isIgnorable || e.status === 401)) return null
+      if (isApiError(e) && e.status === 429 && e.retryAfterSeconds) meLimit.value = { error: e, until: Date.now() + e.retryAfterSeconds * 1000 }
       throw e
     }
   }
 
-  return { token, me, meEtag, isAuthenticated, isAdmin, emailVerified, startSession, endSession, signIn, markEmailUnverified, loadMe }
+  return { token, me, meEtag, isAuthenticated, isAdmin, emailVerified, startSession, endSession, signIn, markEmailUnverified, meLimited, loadMe }
 })

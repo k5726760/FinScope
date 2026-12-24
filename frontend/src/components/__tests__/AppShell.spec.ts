@@ -1,6 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AppShell from '../layout/AppShell.vue'
 import MoreView from '@/views/MoreView.vue'
@@ -54,6 +54,11 @@ describe('AppShell', () => {
     for (const svg of w.findAll('svg')) expect(svg.attributes('aria-hidden')).toBe('true')
     expect(w.find('a[href="/alerts"]').attributes('aria-label')).toBe('알림')
   })
+
+  it('상단 프로필은 계정 메뉴 버튼이다(P7-6A)', async () => {
+    const w = await mountAt(AppShell, '/home')
+    expect(w.findAll('.topbar__actions button').map((b) => b.attributes('aria-label') ?? b.text())).toEqual(['계정 메뉴', '로그아웃'])
+  })
 })
 
 describe('MoreView', () => {
@@ -74,5 +79,15 @@ describe('MoreView', () => {
     }
     w = await mountAt(MoreView, '/more')
     expect(w.text()).toContain('관리자')
+  })
+
+  it('로그아웃하면 세션을 끝내고 메인 홈페이지로 간다(P7-6 이동 정책 A안)', async () => {
+    const auth = useAuthStore()
+    auth.startSession('a.b.c')
+    const w = await mountAt(MoreView, '/more')
+    const router = w.findComponent(MoreView).vm.$router
+    await w.find('.more__logout').trigger('click')
+    await vi.waitFor(() => expect(auth.isAuthenticated).toBe(false))
+    expect(router.currentRoute.value.path).toBe('/')
   })
 })

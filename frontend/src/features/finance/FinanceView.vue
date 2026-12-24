@@ -1040,7 +1040,13 @@ onBeforeUnmount(() => {
   font-size: var(--fs-sm);
 }
 
+/* 점검 안내 링크: 글자 모양은 그대로 두고 누르는 높이만 44px로 넓힌다. */
 .finance__link {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  margin-block: -4px;
+  scroll-margin-block: calc(var(--mobile-topbar-h) + 8px) calc(var(--bottom-nav-h) + 16px + env(safe-area-inset-bottom));
   justify-self: start;
   font-size: var(--fs-sm);
 }

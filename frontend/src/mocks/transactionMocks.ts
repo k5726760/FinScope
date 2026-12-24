@@ -16,6 +16,7 @@
 // - notFound: 상세·쓰기 404 / notEditable: 수동 거래도 409 TRANSACTION_NOT_EDITABLE / detailError: 상세 조회 500
 // - saveTooMany: 쓰기 429(Retry-After 30) / saveValidation: 입력 오류 400(errors[]) / saveServerError: 쓰기 500 / idemReused: 등록 409 IDEMPOTENCY_KEY_REUSED
 import { kstToday } from '@/features/finance/kstDate'
+import { mockAnalysisPending, mockAnalysisUnresolved } from './analysisState'
 
 export interface TxMockReply {
   status: number
@@ -223,6 +224,63 @@ function err(status: number, code: string, message: string, headers: Record<stri
   return { status, data: { code, message, timestamp: new Date().toISOString(), traceId: 'dev-mock-transactions' }, headers, delayMs }
 }
 
+/** 그 날짜의 변동 지출 합계(집계 제외 뺌). 일일 예산 Mock이 같은 가짜 거래를 쓴다. */
+export function mockVariableSpent(token: string, date: string): number {
+  return ledger(token)
+    .filter((t) => t.transactedOn === date && !t.isExcluded && t.txType === 'EXPENSE' && t.expenseType === 'VARIABLE')
+    .reduce((sum, t) => sum + t.amount, 0)
+}
+
+/** 가짜 거래가 있는 계정인지(없으면 서버처럼 관측 일수 부족). */
+export function mockHasTransactions(token: string): boolean {
+  return ledger(token).length > 0
+}
+
+/** 백분율 문자열(소수 둘째 자리 HALF_UP, 서버 표시 규칙과 같음). */
+function share(part: number, total: number): string {
+  if (total === 0) return '0.00'
+  const hundredths = (BigInt(part) * 20_000n + BigInt(total)) / (2n * BigInt(total))
+  return `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')}`
+}
+
+/** S1의 지출 구성·카테고리·월별 추이(API §5.6 모양). 합계는 호출자가 정한 값과 맞춘다. */
+function summaryBreakdown(all: MockTx[], r: { from: string; to: string }, spent: number, synthetic: boolean) {
+  const counted = all.filter((t) => !t.isExcluded && t.txType === 'EXPENSE')
+  const inRange = synthetic ? [] : counted.filter((t) => t.transactedOn >= r.from && t.transactedOn <= r.to)
+  const sum = (list: MockTx[]) => list.reduce((s, t) => s + t.amount, 0)
+  const byCategory = new Map<string, { amount: number; count: number }>()
+  for (const t of inRange) {
+    const c = byCategory.get(t.category) ?? { amount: 0, count: 0 }
+    byCategory.set(t.category, { amount: c.amount + t.amount, count: c.count + 1 })
+  }
+  // 표시 확인용 고정 합계는 한 카테고리의 변동 지출로 둔다.
+  if (synthetic && spent > 0) byCategory.set('Shopping', { amount: spent, count: 1 })
+  const names = new Map(CATEGORIES)
+  const lastMonth = r.to.slice(0, 7)
+  return {
+    fixedSpent: sum(inRange.filter((t) => t.expenseType === 'FIXED')),
+    variableSpent: synthetic ? spent : sum(inRange.filter((t) => t.expenseType === 'VARIABLE')),
+    unclassifiedSpent: sum(inRange.filter((t) => t.expenseType === 'UNCLASSIFIED')),
+    anomalySpent: sum(inRange.filter((t) => t.isAnomaly)),
+    anomalyCount: inRange.filter((t) => t.isAnomaly).length,
+    categories: [...byCategory]
+      .sort(([a, x], [b, y]) => y.amount - x.amount || (a < b ? -1 : 1))
+      .map(([category, c]) => ({ category, displayName: names.get(category) ?? null, amount: c.amount, share: share(c.amount, spent), count: c.count })),
+    monthlyTrend: [5, 4, 3, 2, 1, 0].map((back) => {
+      const month = monthStart(r.to, back).slice(0, 7)
+      return {
+        month,
+        totalSpent: synthetic ? (back === 0 ? spent : 0) : sum(counted.filter((t) => t.transactedOn.slice(0, 7) === month && t.transactedOn <= r.to)),
+        partial: month === lastMonth && r.to < monthEnd(r.to, 0),
+      }
+    }),
+  }
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((parse(to).getTime() - parse(from).getTime()) / 86_400_000) + 1
+}
+
 function periodRange(period: string, today: string): { from: string; to: string } | null {
   if (period === 'THIS_MONTH') return { from: monthStart(today, 0), to: today }
   if (period === 'LAST_MONTH') return { from: monthStart(today, 1), to: monthEnd(today, 1) }
@@ -273,12 +331,15 @@ export function handleTransactionMock(
       if (t.txType === 'INCOME') income += t.amount
       else spent += t.amount
     }
+    let synthetic = false
     // 개발용 가짜 합계(안전 정수 범위 밖이면 큰 금액 표시 확인용 고정값).
     if (!Number.isSafeInteger(income) || !Number.isSafeInteger(spent) || !Number.isSafeInteger(income - spent)) {
       income = 999_999_999_999
       spent = 987_654_321_098
+      synthetic = true
     }
     // KPI 경계값 확인용(가짜 값, 안전 정수 범위 안).
+    if (scenario === 'kpiMax' || scenario === 'kpiMinNegative' || scenario === 'kpi12Negative') synthetic = true
     if (scenario === 'kpiMax') {
       income = Number.MAX_SAFE_INTEGER
       spent = 1_000_000_000_000_000
@@ -298,19 +359,13 @@ export function handleTransactionMock(
         to: r.to,
         today,
         totalSpent: spent,
-        fixedSpent: 0,
-        variableSpent: spent,
-        unclassifiedSpent: 0,
-        anomalySpent: 0,
-        anomalyCount: 0,
+        ...summaryBreakdown(all, r, spent, synthetic),
         incomeTotal: income,
         netAmount: income - spent,
-        categories: [],
-        monthlyTrend: [],
-        observedDays: 0,
-        periodDays: 0,
-        analysisPending: scenario === 'analysisPending',
-        analysisIntegrity: 'COMPLETE',
+        observedDays: all.length > 0 ? daysBetween(r.from, r.to) : 0,
+        periodDays: daysBetween(r.from, r.to),
+        analysisPending: scenario === 'analysisPending' || mockAnalysisPending(token),
+        analysisIntegrity: mockAnalysisUnresolved() ? 'UNRESOLVED' : 'OK',
         computedAt: new Date().toISOString(),
       },
     }

@@ -105,6 +105,12 @@ export function seedFinanceMocks(): void {
 }
 seedFinanceMocks()
 
+/** 같은 가짜 계정의 재무 프로필(분석 Mock이 잔액·기준일·소득을 맞춰 쓴다). 미등록이면 null. */
+export function mockProfileOf(token: string): ProfileResponse | null {
+  const p = store.get(token)
+  return p ? view(p) : null
+}
+
 export function setMockFinanceScenario(next: MockFinanceScenario): void {
   scenario = next
 }

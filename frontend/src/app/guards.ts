@@ -5,7 +5,7 @@ export type RouteAccess = 'public' | 'guest' | 'user' | 'verified' | 'admin'
 
 export interface GuardContext {
   authenticated: boolean
-  /** null = 아직 모름(내 정보 미조회·실패). 모르면 막지 않고 서버 판정(403)에 맡긴다. */
+  /** null = 아직 모름(내 정보 미조회·실패). 미인증으로 단정하지 않고 주소를 유지한다. 금융 화면 대신 확인 안내를 보여 주는 일은 App이 한다. */
   emailVerified: boolean | null
   isAdmin: boolean
   maintenanceOn: boolean

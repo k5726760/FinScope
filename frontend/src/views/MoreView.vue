@@ -3,17 +3,13 @@
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
+import { logout } from '@/app/logout'
 import { MORE_ITEMS } from '@/app/navigation'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
 const items = computed(() => MORE_ITEMS.filter((i) => !i.adminOnly || auth.isAdmin))
-
-function logout(): void {
-  auth.endSession()
-  void router.replace('/login')
-}
 </script>
 
 <template>
@@ -23,7 +19,7 @@ function logout(): void {
         <RouterLink :to="item.to" class="more__item"><AppIcon :name="item.icon" />{{ item.label }}</RouterLink>
       </li>
     </ul>
-    <button type="button" class="more__logout" @click="logout">로그아웃</button>
+    <button type="button" class="more__logout" @click="logout(router)">로그아웃</button>
   </section>
 </template>
 

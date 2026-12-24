@@ -846,7 +846,12 @@ onBeforeUnmount(() => {
   padding-bottom: 4px;
 }
 
+/* 점검 안내 링크: 글자 모양은 그대로 두고 누르는 높이만 44px로 넓힌다. */
 .txv-link {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  margin-block: -4px;
   color: var(--c-link);
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);

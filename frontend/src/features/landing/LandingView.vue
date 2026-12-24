@@ -3,6 +3,9 @@
 import { RouterLink } from 'vue-router'
 import LandingScenes from './LandingScenes.vue'
 import LatestNotice from './LatestNotice.vue'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
 </script>
 
 <template>
@@ -11,7 +14,8 @@ import LatestNotice from './LatestNotice.vue'
       <div class="hero__copy">
         <h1 id="hero-title" class="hero__title">나의 소비, 나의 미래</h1>
         <p class="hero__lead">거래 내역을 바탕으로 소비 패턴을 분석하고<br />미래의 재정 상태를 예측합니다.</p>
-        <RouterLink to="/signup" class="hero__cta">시작하기</RouterLink>
+        <RouterLink v-if="auth.isAuthenticated" to="/home" class="hero__cta">홈으로 가기</RouterLink>
+        <RouterLink v-else to="/signup" class="hero__cta">시작하기</RouterLink>
       </div>
       <LandingScenes class="hero__scenes" />
     </section>

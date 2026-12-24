@@ -1,0 +1,30 @@
+/* 홈 카드 본문의 공통 상태 모양. 홈 화면에서만 불러오고 이름을 home-card__로 한정한다. */
+.home-card__state {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 120px;
+  word-break: keep-all;
+}
+
+.home-card__message {
+  color: var(--c-ink);
+  font-weight: var(--fw-semibold);
+  text-wrap: balance;
+}
+
+/* 응답이 빠르면 글자가 번쩍이지 않게 0.3초 뒤에만 보인다(거래 내역 화면과 같은 기준). */
+.home-card__loading {
+  color: var(--c-muted);
+  animation: home-loading 0.01s 0.3s both;
+}
+
+@keyframes home-loading {
+  from {
+    visibility: hidden;
+  }
+
+  to {
+    visibility: visible;
+  }
+}
