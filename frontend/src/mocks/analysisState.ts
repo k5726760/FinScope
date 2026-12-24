@@ -9,6 +9,7 @@
 // - shortage / depleting / depletingBeyond: 런웨이 상태(가짜 입력으로 만든 표시 확인용 값이며 재무정보 잔액과 맞지 않을 수 있다)
 // - budgetExceeded / budgetAllUsed / budgetZero: 예산 기준일 상태
 // - runwayError / budgetError: 한쪽만 500 / error: 둘 다 500 / network: 둘 다 연결 실패 / tooMany: 429(Retry-After 30, 방어 처리 확인용)
+// - forecastError: 예상 지출 상세만 500 / simulationError: 소득 시뮬레이션만 500 / basisMismatch: 시뮬레이션 기준이 기존 전망과 계속 다름
 // - statusUnavailable: 503 + Retry-After 30 / outOfRange: 422 AMOUNT_OUT_OF_RANGE
 export type MockAnalysisScenario =
   | 'normal'
@@ -36,6 +37,9 @@ export type MockAnalysisScenario =
   | 'error'
   | 'network'
   | 'tooMany'
+  | 'forecastError'
+  | 'simulationError'
+  | 'basisMismatch'
   | 'statusUnavailable'
   | 'outOfRange'
 

@@ -1,7 +1,7 @@
 // 런웨이 조회 (API §5.2). 잔액·날짜·상태를 계산하거나 보정하지 않는다. 계약과 다른 응답은 성공으로 처리하지 않는다.
 import { ApiContractError, addMonths, isDate, isMonth, isNullable, isOneOf, isRecord, isSafeInt } from '../contract'
 import { request } from '../http'
-import type { MonthlyBalance, RunwayResponse } from '../types'
+import type { MonthlyBalance, RunwayResponse, RunwayResult } from '../types'
 import { parseForecastQuality } from './forecastQuality'
 
 export const RUNWAY_PATH = '/me/runway'
@@ -24,28 +24,23 @@ function parseBalances(v: unknown, firstMonth: string): MonthlyBalance[] | null 
   return out
 }
 
-export function parseRunway(data: unknown): RunwayResponse {
-  const fail = () => new ApiContractError('runway')
-  if (!isRecord(data)) throw fail()
-  const r = data
-  const { status, depletionDate, depletionMonth, shortageDate, recoveryDate, runwayDays, runwayMonths, expectedMonthlyIncome, expectedNetCashflow } = r
-  if (!isOneOf(status, STATUSES) || typeof r.depletesBeyondHorizon !== 'boolean' || typeof r.staleBalance !== 'boolean') throw fail()
-  if (!isSafeInt(r.monthlyIncome) || !isSafeInt(r.longTermMonthlyExpense) || !isSafeInt(r.netCashflow) || !isSafeInt(r.minBalance)) throw fail()
-  if (!isDate(r.startDate) || !isNullable(depletionDate, isDate) || !isNullable(depletionMonth, isMonth)) throw fail()
-  if (!isNullable(shortageDate, isDate) || !isNullable(recoveryDate, isDate)) throw fail()
-  if (!isNullable(runwayDays, isSafeInt) || !isNullable(runwayMonths, isMonthsText)) throw fail()
-  if (r.incomeBasis !== 'CONFIRMED' || !isNullable(expectedMonthlyIncome, isSafeInt) || !isNullable(expectedNetCashflow, isSafeInt)) throw fail()
-  if ((expectedMonthlyIncome === null) !== (expectedNetCashflow === null)) throw fail()
+/** 런웨이 계산 필드 검사. 조회 응답과 소득 시뮬레이션의 newRunway가 함께 쓴다. 계약과 다르면 null */
+export function parseRunwayResult(r: Record<string, unknown>, firstMonth: string): RunwayResult | null {
+  const { status, depletionDate, depletionMonth, shortageDate, recoveryDate, runwayDays, runwayMonths } = r
+  if (!isOneOf(status, STATUSES) || typeof r.depletesBeyondHorizon !== 'boolean') return null
+  if (!isSafeInt(r.monthlyIncome) || !isSafeInt(r.longTermMonthlyExpense) || !isSafeInt(r.netCashflow) || !isSafeInt(r.minBalance)) return null
+  if (!isDate(r.startDate) || !isNullable(depletionDate, isDate) || !isNullable(depletionMonth, isMonth)) return null
+  if (!isNullable(shortageDate, isDate) || !isNullable(recoveryDate, isDate)) return null
+  if (!isNullable(runwayDays, isSafeInt) || !isNullable(runwayMonths, isMonthsText)) return null
 
   // 상태별 반환 값(SPEC §3.D): 해당 없는 값은 null, 해당하는 값은 있어야 한다.
   const depletes = status === 'DEPLETING' && !r.depletesBeyondHorizon
-  if (r.depletesBeyondHorizon && status !== 'DEPLETING') throw fail()
-  if ([depletionDate, depletionMonth, runwayDays, runwayMonths].some((x) => (x !== null) !== depletes)) throw fail()
-  if ((shortageDate !== null) !== (status === 'CASH_SHORTAGE') || (recoveryDate !== null && status !== 'CASH_SHORTAGE')) throw fail()
+  if (r.depletesBeyondHorizon && status !== 'DEPLETING') return null
+  if ([depletionDate, depletionMonth, runwayDays, runwayMonths].some((x) => (x !== null) !== depletes)) return null
+  if ((shortageDate !== null) !== (status === 'CASH_SHORTAGE') || (recoveryDate !== null && status !== 'CASH_SHORTAGE')) return null
 
-  const forecast = parseForecastQuality(r.forecast)
-  const monthlyBalances = forecast && parseBalances(r.monthlyBalances, forecast.targetMonth)
-  if (!forecast || !monthlyBalances) throw fail()
+  const monthlyBalances = parseBalances(r.monthlyBalances, firstMonth)
+  if (!monthlyBalances) return null
   return {
     status,
     monthlyIncome: r.monthlyIncome,
@@ -61,6 +56,22 @@ export function parseRunway(data: unknown): RunwayResponse {
     runwayDays,
     runwayMonths,
     monthlyBalances,
+  }
+}
+
+export function parseRunway(data: unknown): RunwayResponse {
+  const fail = () => new ApiContractError('runway')
+  if (!isRecord(data)) throw fail()
+  const r = data
+  const { expectedMonthlyIncome, expectedNetCashflow } = r
+  if (typeof r.staleBalance !== 'boolean') throw fail()
+  if (r.incomeBasis !== 'CONFIRMED' || !isNullable(expectedMonthlyIncome, isSafeInt) || !isNullable(expectedNetCashflow, isSafeInt)) throw fail()
+  if ((expectedMonthlyIncome === null) !== (expectedNetCashflow === null)) throw fail()
+  const forecast = parseForecastQuality(r.forecast)
+  const result = forecast && parseRunwayResult(r, forecast.targetMonth)
+  if (!forecast || !result) throw fail()
+  return {
+    ...result,
     forecast,
     staleBalance: r.staleBalance,
     incomeBasis: 'CONFIRMED',

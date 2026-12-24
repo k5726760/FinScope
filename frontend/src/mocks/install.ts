@@ -4,7 +4,7 @@ import { AxiosError, AxiosHeaders, CanceledError, type AxiosAdapter, type AxiosR
 import { http } from '@/api/http'
 import type { MeResponse, NoticePage, ServiceStatusResponse } from '@/api/types'
 import { MOCK_ITEMS, MOCK_MAINTENANCE, MOCK_PINNED } from './publicFixtures'
-import { handleAnalysisMock } from './analysisMocks'
+import { handleAnalysisMock, handleOutlookMock } from './analysisMocks'
 import { setMockAnalysisScenario, type MockAnalysisScenario } from './analysisState'
 import { handleAuthMock, mockAccountByToken, registerMockAccount } from './authMocks'
 import { handleFinanceMock, setMockFinanceScenario, type MockFinanceScenario } from './financeMocks'
@@ -126,7 +126,8 @@ const adapter: AxiosAdapter = async (config) => {
     return res
   }
 
-  const analysisReply = handleAnalysisMock(config.method ?? 'get', url, financeAccount ? token : null, financeAccount ? financeAccount.emailVerified : null, maintenanceOn)
+  const analysisArgs = [config.method ?? 'get', url, financeAccount ? token : null, financeAccount ? financeAccount.emailVerified : null, maintenanceOn] as const
+  const analysisReply = handleAnalysisMock(...analysisArgs) ?? handleOutlookMock(...analysisArgs, config.data)
   if (analysisReply) {
     await wait(analysisReply.delayMs, config.signal)
     if (analysisReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)

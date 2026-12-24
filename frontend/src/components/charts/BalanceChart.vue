@@ -6,13 +6,31 @@ import { formatWon } from '@/utils/format'
 import ChartWithTable, { type ChartTableRow } from './ChartWithTable.vue'
 import { monthEndText, monthText } from './balancePoints'
 import { CHART_TEXT as T } from './chartText'
+import type { ChartMarker } from './longChart'
 
-const props = defineProps<{ points: readonly MonthlyBalance[] }>()
+const props = withDefaults(
+  defineProps<{
+    points: readonly MonthlyBalance[]
+    /** 12개월·5년처럼 달이 많은 차트. 표는 안쪽에서 스크롤한다 */
+    long?: boolean
+    markers?: readonly ChartMarker[]
+  }>(),
+  { long: false, markers: () => [] },
+)
 
 const last = computed(() => props.points[props.points.length - 1])
 const rows = computed<ChartTableRow[]>(() =>
-  props.points.map((p) => ({ key: p.month, name: monthText(p.month), value: formatWon(p.endBalance), negative: p.endBalance < 0 })),
+  props.points.map((p) => ({
+    key: p.month,
+    name: monthText(p.month),
+    value: formatWon(p.endBalance),
+    negative: p.endBalance < 0,
+    notes: props.markers.filter((m) => m.month === p.month).map((m) => m.label),
+  })),
 )
+
+/** 표시 날짜와 점 모양은 차트를 만들 때 정해지므로 바뀌면 새로 만든다. */
+const chartKey = computed(() => [props.long, props.points.length > 24, ...props.markers.map((m) => m.month + m.label)].join())
 
 const failed = ref(false)
 const canvas = shallowRef<Component | null>(null)
@@ -31,8 +49,8 @@ onMounted(async () => {
       <span>{{ monthEndText(last.month) }}</span>
       <strong class="num" :class="{ 'balance-chart__negative': last.endBalance < 0 }">{{ formatWon(last.endBalance) }}</strong>
     </p>
-    <ChartWithTable :caption="T.monthEndBalance" :columns="[T.month, T.monthEndBalance]" :rows="rows" :failed="failed">
-      <component :is="canvas" v-if="canvas" :points="points" @failed="failed = true" />
+    <ChartWithTable :caption="T.monthEndBalance" :columns="[T.month, T.monthEndBalance]" :rows="rows" :failed="failed" :scroll="long && points.length > 24">
+      <component :is="canvas" v-if="canvas" :key="chartKey" :points="points" :long="long" :markers="markers" @failed="failed = true" />
       <p v-else class="balance-chart__loading">{{ T.loading }}</p>
     </ChartWithTable>
   </div>

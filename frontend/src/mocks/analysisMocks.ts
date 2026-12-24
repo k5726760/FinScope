@@ -1,11 +1,13 @@
-// 개발 전용 런웨이·일일 예산 Mock(FINSCOPE_DEV_MOCK). 백엔드 응답(API §5.0·§5.2·§5.8)의 모양·상태·판정 순서만 흉내 내며
+// 개발 전용 런웨이·일일 예산·예상 지출·소득 시뮬레이션 Mock(FINSCOPE_DEV_MOCK). 백엔드 응답(API §5.0·§5.1·§5.2·§5.4·§5.8)의 모양·상태·판정 순서만 흉내 내며
 // 실제 연동 검증이 아니다. 값은 모두 가짜 계정의 가짜 재무정보와 거래로 만든 개발용 값이고, 운영 빌드에는 포함되지 않는다.
 // 시나리오 목록은 analysisState.ts에 있다.
 import { addDays, addMonths } from '@/api/contract'
 import type { DailyBudgetResponse, ForecastQuality, ProfileResponse, RunwayResponse } from '@/api/types'
 import { kstToday } from '@/features/finance/kstDate'
-import { mockAnalysisPending, mockAnalysisScenario, mockAnalysisUnresolved, mockDataChanged } from './analysisState'
+import { mockAnalysisPending, mockAnalysisScenario, mockAnalysisUnresolved, mockDataChanged, type MockAnalysisScenario } from './analysisState'
 import { mockProfileOf } from './financeMocks'
+import { mockForecast } from './forecastMocks'
+import { mockIncomeSimulation } from './incomeMocks'
 import { mockHasTransactions, mockVariableSpent, type TxMockReply } from './transactionMocks'
 
 /** 가짜 고정비 합계(거래 Mock의 월세 + 휴대폰 요금). */
@@ -49,11 +51,12 @@ function quality(asOf: string): ForecastQuality {
 }
 
 /** SPEC §3.D와 같은 순서(지출 → 판정 → 급여)로 만든 가짜 60개월 잔액. */
-function runway(p: ProfileResponse): RunwayResponse {
+function runway(p: ProfileResponse, income = p.monthlyIncome): RunwayResponse {
   const s = mockAnalysisScenario()
-  const income = p.monthlyIncome
+  // 지출은 소득을 바꿔 봐도 그대로다(지금 소득으로 정한 가짜 값).
+  const base = p.monthlyIncome
   const expense =
-    s === 'depleting' ? Math.round(income * 1.3) + 100_000 : s === 'depletingBeyond' ? income + 10_000 : s === 'shortage' ? income : Math.round(income * 0.7)
+    s === 'depleting' ? Math.round(base * 1.3) + 100_000 : s === 'depletingBeyond' ? base + 10_000 : s === 'shortage' ? base : Math.round(base * 0.7)
   const start = s === 'shortage' ? 50_000 : p.currentBalance
   const net = income - expense
   const daily = Math.round(expense / 30.4375)
@@ -129,11 +132,25 @@ function dailyBudget(p: ProfileResponse, token: string): DailyBudgetResponse {
   }
 }
 
-/** 런웨이·일일 예산 API면 응답을, 아니면 null. token = 인증된 가짜 계정의 토큰. */
-export function handleAnalysisMock(method: string, url: string, token: string | null, emailVerified: boolean | null, maintenanceOn: boolean): TxMockReply | null {
-  const isRunway = url === '/me/runway'
-  if (!isRunway && url !== '/me/budget/daily') return null
-  if (method.toLowerCase() !== 'get') return err(405, 'METHOD_NOT_ALLOWED', '지원하지 않는 요청입니다.')
+interface Route {
+  method: string
+  /** 이 조회만 실패시키는 시나리오 */
+  failsOn: MockAnalysisScenario
+  build: (p: ProfileResponse, token: string, rawData: unknown) => TxMockReply
+}
+const ok = (data: unknown): TxMockReply => ({ status: 200, data, delayMs: 300 })
+
+/** 네 조회가 함께 쓰는 판정 순서 */
+function answer(
+  route: Route,
+  method: string,
+  url: string,
+  token: string | null,
+  emailVerified: boolean | null,
+  maintenanceOn: boolean,
+  rawData?: unknown,
+): TxMockReply {
+  if (method.toLowerCase() !== route.method) return err(405, 'METHOD_NOT_ALLOWED', '지원하지 않는 요청입니다.')
   if (token === null || emailVerified === null) return err(401, 'UNAUTHORIZED', '로그인이 필요합니다.')
   if (maintenanceOn) return err(503, 'SERVICE_MAINTENANCE', '서비스 점검 중입니다. 점검이 끝난 뒤 다시 이용해 주세요.', { 'retry-after': '600' })
   if (!emailVerified) return err(403, 'EMAIL_NOT_VERIFIED', '이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요.')
@@ -145,7 +162,7 @@ export function handleAnalysisMock(method: string, url: string, token: string | 
     return err(503, 'SERVICE_STATUS_UNAVAILABLE', '서비스 상태를 확인할 수 없어 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.', { 'retry-after': '30' })
   }
   if (s === 'tooMany') return err(429, 'TOO_MANY_REQUESTS', '시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.', { 'retry-after': '30' })
-  if (s === 'error' || s === (isRunway ? 'runwayError' : 'budgetError')) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+  if (s === 'error' || s === route.failsOn) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
 
   // 서버 판정 순서: 재무정보 → 분석 대기 → 거래 부족 → 조회 중 변경
   const profile = mockProfileOf(token)
@@ -156,5 +173,37 @@ export function handleAnalysisMock(method: string, url: string, token: string | 
   }
   if (mockDataChanged(token, url)) return err(409, 'DATA_CHANGED', '조회하는 동안 데이터가 바뀌었습니다. 다시 조회해 주세요.')
   if (s === 'outOfRange') return err(422, 'AMOUNT_OUT_OF_RANGE', '계산 결과가 표시할 수 있는 금액 범위를 넘었습니다.')
-  return { status: 200, data: isRunway ? runway(profile) : dailyBudget(profile, token), delayMs }
+  return { ...route.build(profile, token, rawData), delayMs }
+}
+
+const ANALYSIS: Record<string, Route> = {
+  '/me/runway': { method: 'get', failsOn: 'runwayError', build: (p) => ok(runway(p)) },
+  '/me/budget/daily': { method: 'get', failsOn: 'budgetError', build: (p, token) => ok(dailyBudget(p, token)) },
+}
+const OUTLOOK: Record<string, Route> = {
+  '/me/forecast': { method: 'get', failsOn: 'forecastError', build: (p) => ok(mockForecast(p, runway(p), FIXED_MONTHLY)) },
+  '/me/income-simulations': {
+    method: 'post',
+    failsOn: 'simulationError',
+    build: (p, _token, rawData) => mockIncomeSimulation(p, rawData, runway, mockAnalysisScenario() === 'basisMismatch'),
+  },
+}
+
+/** 런웨이·일일 예산 API면 응답을, 아니면 null. token = 인증된 가짜 계정의 토큰. */
+export function handleAnalysisMock(method: string, url: string, token: string | null, emailVerified: boolean | null, maintenanceOn: boolean): TxMockReply | null {
+  const route = ANALYSIS[url]
+  return route ? answer(route, method, url, token, emailVerified, maintenanceOn) : null
+}
+
+/** 예상 지출·소득 시뮬레이션 API면 응답을, 아니면 null(P7-8). */
+export function handleOutlookMock(
+  method: string,
+  url: string,
+  token: string | null,
+  emailVerified: boolean | null,
+  maintenanceOn: boolean,
+  rawData?: unknown,
+): TxMockReply | null {
+  const route = OUTLOOK[url]
+  return route ? answer(route, method, url, token, emailVerified, maintenanceOn, rawData) : null
 }

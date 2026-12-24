@@ -5,4 +5,6 @@ export const CHART_TEXT = {
   loading: '불러오는 중',
   month: '월',
   monthEndBalance: '월말 예상 잔액',
+  currentIncome: '기존 소득', // [디자인] 05-income 범례
+  changedIncome: '변경 소득', // [디자인] 05-income 범례
 } as const

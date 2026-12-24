@@ -18,11 +18,21 @@ import { formatWon } from '@/utils/format'
 import ChartCanvas from './ChartCanvas.vue'
 import { balanceSummary, monthAxisLabels, monthEndText } from './balancePoints'
 import { prefersReducedMotion, readChartTheme, withAlpha } from './chartTheme'
+import { markerPadding, markerPlugin, monthTickText, type ChartMarker } from './longChart'
 import { moneyAxis } from './moneyTicks'
 
 Chart.register(LineController, LineElement, PointElement, CategoryScale, LinearScale, Filler, Tooltip)
 
-const props = defineProps<{ points: readonly MonthlyBalance[] }>()
+const props = withDefaults(
+  defineProps<{
+    points: readonly MonthlyBalance[]
+    /** 달이 많은 차트: 좁으면 월 글자를 건너뛰고, 24개월을 넘으면 점을 숨긴다 */
+    long?: boolean
+    /** 세로 점선으로 표시할 달(소진·부족 예상) */
+    markers?: readonly ChartMarker[]
+  }>(),
+  { long: false, markers: () => [] },
+)
 defineEmits<{ failed: [] }>()
 
 const theme = readChartTheme()
@@ -71,7 +81,7 @@ const config = computed<ChartConfiguration<'line'>>(() => {
           borderColor: lineColor,
           backgroundColor: areaColor,
           fill: negative ? { target: 'origin', above: withAlpha(theme.line, 0.12), below: withAlpha(theme.danger, 0.14) } : 'start',
-          pointRadius: 4,
+          pointRadius: props.long && months.length > 24 ? 0 : 4,
           pointHoverRadius: 6,
           pointBorderWidth: 2,
           pointHoverBorderWidth: 2,
@@ -83,18 +93,31 @@ const config = computed<ChartConfiguration<'line'>>(() => {
         },
       ],
     },
+    ...(props.markers.length > 0 ? { plugins: [markerPlugin(props.markers, months, theme)] } : {}),
     options: {
       responsive: true,
       maintainAspectRatio: false,
       animation: reduced ? false : { duration: 400 },
-      layout: { padding: { top: 8, right: 8 } },
+      layout: { padding: { top: markerPadding(props.markers, months), right: 8 } },
       interaction: { mode: 'index', intersect: false },
       font: { family: theme.font, size: 12 },
       scales: {
         x: {
           grid: { display: false },
           border: { display: false },
-          ticks: { autoSkip: false, maxRotation: 0, color: theme.muted, padding: 4 },
+          ticks: {
+            autoSkip: false,
+            maxRotation: 0,
+            color: theme.muted,
+            padding: 4,
+            ...(props.long
+              ? {
+                  callback(_, index) {
+                    return monthTickText(months, index, this.chart.width)
+                  },
+                }
+              : {}),
+          },
         },
         y: {
           min: axis.min,

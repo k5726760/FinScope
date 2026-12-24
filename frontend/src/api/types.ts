@@ -286,6 +286,71 @@ export interface RunwayResponse {
   expectedNetCashflow: number | null
 }
 
+/** 런웨이 계산 결과만(소득 시뮬레이션의 newRunway, API §5.4). 예측 품질과 예상 소득은 여기에 없다 */
+export type RunwayResult = Omit<RunwayResponse, 'forecast' | 'staleBalance' | 'incomeBasis' | 'expectedMonthlyIncome' | 'expectedNetCashflow'>
+
+export interface FixedExpense {
+  name: string
+  amount: number
+  billingDay: number
+}
+
+/** GET /api/v1/me/forecast (API §5.1). 화면이 쓰는 필드만 옮긴다. 일평균은 10진수 문자열 그대로 */
+export interface ForecastResponse {
+  /** 이번 달 결과가 아니면(직전 달 스냅샷) null */
+  predictedMonthlyExpense: number | null
+  longTermMonthlyExpense: number
+  /** false면 고정비를 구분할 수 없다(빈 일정이 0원을 뜻하지 않는다) */
+  fixedBreakdownAvailable: boolean
+  fixedMonthlyTotal: number | null
+  fixedSchedule: FixedExpense[]
+  variableDailyAverage: string | null
+  totalDailyAverage: string | null
+  quality: ForecastQuality
+}
+
+export type IncomeChangeType = 'UNCHANGED' | 'STOPPED' | 'INCREASE' | 'DECREASE'
+export type SavingsStatus = 'NO_TARGET' | 'ACHIEVABLE' | 'NOT_ACHIEVABLE'
+
+/** POST /api/v1/me/income-simulations 요청 (API §5.4). 유형을 바꾸지 않으면 지급 일정 필드를 보내지 않는다 */
+export interface IncomeSimulationRequest {
+  requestedMonthlyIncome: number
+  /** null = 0원 */
+  targetSavings: number | null
+  payCycle?: PayCycle
+  payday?: number
+  payAnchorDate?: string
+  workDays?: WorkDay[]
+}
+
+/** POST /api/v1/me/income-simulations 응답 (API §5.4). 저장하지 않는 계산 결과 */
+export interface IncomeSimulationResponse {
+  currentMonthlyIncome: number
+  requestedMonthlyIncome: number
+  /** 지급 주기에 맞춰 실제로 적용한 월 소득. 요청 값보다 조금 작을 수 있다 */
+  effectiveMonthlyIncome: number
+  simulatedPayAmount: number
+  changeType: IncomeChangeType
+  incomeChange: number
+  currentNetCashflow: number
+  newNetCashflow: number
+  existingDeficit: number
+  newMonthlyDeficit: number
+  targetSavings: number
+  savingsStatus: SavingsStatus
+  savingsShortfall: number
+  monthlySurplusAfterSavings: number
+  requiredExpenseReduction: { toBreakEven: number; toMeetSavings: number }
+  /** 소득이 늘어난 부분에서만 나온다. 유지·감소면 0 */
+  extraMonthlyBudget: number
+  extraDailyBudget: number
+  newRunway: RunwayResult
+  forecast: ForecastQuality
+  staleBalance: boolean
+  /** 비정기 소득일 때만. 계산에 쓰지 않는 참고값 */
+  expectedMonthlyIncome: number | null
+}
+
 export interface DailyBudgetDay {
   date: string
   variableSpent: number

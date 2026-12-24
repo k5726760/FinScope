@@ -9,16 +9,25 @@ export interface ChartTableRow {
   name: string
   value: string
   negative?: boolean
+  /** 열이 3개일 때 마지막 열 */
+  second?: { value: string; negative?: boolean }
+  /** 이름 아래에 붙이는 짧은 안내 */
+  notes?: readonly string[]
 }
 
-defineProps<{
-  /** 표 제목. 전환 버튼 이름 앞에도 화면 읽기 프로그램용으로 붙인다 */
-  caption: string
-  columns: readonly [string, string]
-  rows: readonly ChartTableRow[]
-  /** 차트를 그릴 수 없음 */
-  failed: boolean
-}>()
+withDefaults(
+  defineProps<{
+    /** 표 제목. 전환 버튼 이름 앞에도 화면 읽기 프로그램용으로 붙인다 */
+    caption: string
+    columns: readonly [string, string] | readonly [string, string, string]
+    rows: readonly ChartTableRow[]
+    /** 차트를 그릴 수 없음 */
+    failed: boolean
+    /** 행이 많은 표: 안쪽에서 스크롤하고 제목 행을 고정한다 */
+    scroll?: boolean
+  }>(),
+  { scroll: false },
+)
 
 const table = ref(false)
 const button = ref<InstanceType<typeof BaseButton> | null>(null)
@@ -34,21 +43,30 @@ async function toggle(): Promise<void> {
 
 <template>
   <div class="chart-table">
-    <table v-if="table || failed" class="chart-table__table">
-      <caption class="visually-hidden">{{ caption }}</caption>
-      <thead>
-        <tr>
-          <th scope="col">{{ columns[0] }}</th>
-          <th scope="col">{{ columns[1] }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="r in rows" :key="r.key">
-          <th scope="row">{{ r.name }}</th>
-          <td class="num" :class="{ 'chart-table__negative': r.negative }">{{ r.value }}</td>
-        </tr>
-      </tbody>
-    </table>
+    <div
+      v-if="table || failed"
+      class="chart-table__frame"
+      :class="{ 'chart-table__frame--scroll': scroll }"
+      :tabindex="scroll ? 0 : undefined"
+      :role="scroll ? 'region' : undefined"
+      :aria-label="scroll ? caption : undefined"
+    >
+      <table class="chart-table__table" :class="{ 'chart-table__table--wide': columns.length === 3 }">
+        <caption class="visually-hidden">{{ caption }}</caption>
+        <thead>
+          <tr>
+            <th v-for="c in columns" :key="c" scope="col">{{ c }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="r in rows" :key="r.key">
+            <th scope="row">{{ r.name }}<span v-for="n in r.notes" :key="n" class="chart-table__note">{{ n }}</span></th>
+            <td class="num" :class="{ 'chart-table__negative': r.negative }">{{ r.value }}</td>
+            <td v-if="r.second" class="num" :class="{ 'chart-table__negative': r.second.negative }">{{ r.second.value }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <div v-else class="chart-table__chart"><slot /></div>
     <BaseButton v-if="!failed" ref="button" class="chart-table__toggle" variant="link" @click="toggle">
       <span class="visually-hidden">{{ caption }}&nbsp;</span>{{ table ? T.toChart : T.toTable }}
@@ -65,7 +83,43 @@ async function toggle(): Promise<void> {
 
 .chart-table__chart {
   min-width: 0;
-  height: 240px;
+  height: var(--chart-height, 240px);
+}
+
+.chart-table__frame {
+  min-width: 0;
+}
+
+.chart-table__frame--scroll {
+  max-height: 420px;
+  overflow: auto;
+  scroll-margin: 84px 0 100px;
+}
+
+/* 스크롤해도 어느 열인지 보이게 제목 행을 고정한다. */
+.chart-table__frame--scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--c-surface);
+}
+
+.chart-table__frame--scroll td,
+.chart-table__frame--scroll thead th:last-child {
+  padding-right: 8px;
+}
+
+.chart-table__table--wide th:nth-child(n + 2) {
+  text-align: right;
+}
+
+.chart-table__table--wide td + td {
+  padding-left: 12px;
+}
+
+.chart-table__note {
+  display: block;
+  color: var(--c-danger);
+  white-space: normal;
 }
 
 .chart-table__table {
@@ -116,7 +170,7 @@ async function toggle(): Promise<void> {
 
 @media (max-width: 760px) {
   .chart-table__chart {
-    height: 200px;
+    height: var(--chart-height, 200px);
   }
 }
 </style>
