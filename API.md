@@ -1136,7 +1136,7 @@
 - Vue: axios `responseType: 'blob'` → `URL.createObjectURL`, `profileImageUpdatedAt`이 바뀔 때만 다시 받고 변경·삭제·로그아웃·탈퇴·401 때 `revokeObjectURL`. `200` 외에는 기본 아이콘.
 ### 10.4 회원 탈퇴 — `POST /api/v1/me/withdrawal` (Y3, 이메일 인증 예외, 점검 중 차단)
 - 요청 `{"currentPassword":"…"}`(필수만 검사) → `204`. `Idempotency-Key`는 받지 않는다.
-- 오류: `401`(토큰 무효, 이미 탈퇴, 기존 JWT 재사용·재전송, 처리 중 `token_version` 변경), 점검 `503`, `400 INVALID_REQUEST`(`currentPassword` 누락 "현재 비밀번호를 입력해 주세요."·알 수 없는 필드), `429 TOO_MANY_REQUESTS`(사용자 15분 불일치 5회, 비밀번호 변경과 같은 카운터 공유, `Retry-After`), `400 CURRENT_PASSWORD_MISMATCH`, `409 CONCURRENT_MODIFICATION`(방어), `409 LAST_ADMIN_REQUIRED`("관리자는 최소 1명 필요합니다. 다른 사용자에게 관리자 권한을 부여한 후 탈퇴해 주세요."), `503 RESOURCE_BUSY`(`Retry-After: 5`).
+- 오류: `401`(토큰 무효, 이미 탈퇴, 기존 JWT 재사용·재전송, 처리 중 `token_version` 변경), 점검 `503`, `400 INVALID_REQUEST`(`currentPassword` 누락 "현재 비밀번호를 입력해 주세요."·알 수 없는 필드), `429 TOO_MANY_REQUESTS`(사용자 15분 불일치 5회, 비밀번호 변경·현재 비밀번호 확인(§10.6)과 같은 카운터 공유, `Retry-After`), `400 CURRENT_PASSWORD_MISMATCH`(문구 "현재 비밀번호와 일치하지 않습니다. 다시 입력해 주세요."), `409 CONCURRENT_MODIFICATION`(방어), `409 LAST_ADMIN_REQUIRED`("관리자는 최소 1명 필요합니다. 다른 사용자에게 관리자 권한을 부여한 후 탈퇴해 주세요."), `503 RESOURCE_BUSY`(`Retry-After: 5`).
 - 성공 시 감사 `ACCOUNT_WITHDRAWAL` 1건(`actorUserId = null`, `targetType = USER`, `targetId` = 삭제된 id, `detail` = `source`·`role`·`userCreatedAt`·서버 생성 `requestId`). 실패한 요청은 감사가 없다.
 - 탈퇴와 겹친 같은 사용자의 진행 중 요청이 FK 위반으로 끝나면 `401`(SPEC §11.4 조건), 그 밖의 무결성 오류는 `500`.
 - **결과 판정 (2026-12-18 P7-B A9 사용자 승인으로 정정)**: 탈퇴 성공은 이 요청의 `204`뿐이다. 이 요청의 `401`은 인증 실패(토큰 무효·이미 무효화된 토큰 등)이며 탈퇴 완료로 처리하지 않는다. `204`를 받은 뒤 기존 JWT로 다른 보호 API를 부를 때의 `401`은 정상적인 토큰 무효화다. 네트워크 오류·응답 유실·이후 로그인 실패만으로 탈퇴를 확정하지 않는다(응답을 못 받았으면 다시 로그인해 확인하도록 안내). `204` 뒤 프론트는 토큰·캐시·Object URL을 정리한다. 백엔드 탈퇴 구현·데이터 삭제·보안 정책은 바꾸지 않았다. 탈퇴 안내 메일은 없다.
@@ -1152,5 +1152,12 @@
 | JWT_SPECIAL | 1 | 1 | — |
 | EMAIL_VERIFIED | 17 | 18 | `PUT /api/v1/me/profile-image` |
 | ADMIN | 18 | 18 | — |
+- (2026-12-24 P7-9 보완) `POST /api/v1/me/password-verification` 추가: 운영 엔드포인트 58 → 59(55 → 58은 P7-B), "이메일 인증 예외 + 점검 차단" 4 → 5, 점검 시 인증 요청 차단 25 → 26, 이메일 인증 예외 7 → 8. 나머지 분류는 그대로다(`EndpointAccessPolicyIntegrationTest`).
 - 변경: `POST /api/v1/auth/signup`(요청 필드), `GET /api/v1/me`·`GET /api/v1/admin/admins`(응답 필드·헤더).
 - 이름 매핑(§8.1에 구현 때 추가): `nickname` ↔ `nickname`, `profile_version` → `ETag`, `profile_image_key` → 외부 노출 없음(`hasProfileImage`), `profile_image_updated_at` ↔ `profileImageUpdatedAt`.
+### 10.6 현재 비밀번호 확인 — `POST /api/v1/me/password-verification` (2026-12-24 P7-9 보완, 이메일 인증 예외, 점검 중 차단)
+- 요청 `{"currentPassword":"…"}`(필수만 검사, trim 없음, 알 수 없는 필드 거부) → 일치 `204`(본문 없음). 대상은 JWT의 본인뿐이다.
+- 오류: `401`(토큰 무효·탈퇴한 계정), 점검 `503`, `400 INVALID_REQUEST`(`currentPassword` 누락 "현재 비밀번호를 입력해 주세요."·알 수 없는 필드), `400 CURRENT_PASSWORD_MISMATCH`("현재 비밀번호와 일치하지 않습니다. 다시 입력해 주세요."), `429 TOO_MANY_REQUESTS`(`Retry-After`).
+- `429`는 둘 중 하나다. ① 확인 시도 사용자별 15분 10회(결과와 관계없이 셈) ② 현재 비밀번호 불일치 사용자별 15분 5회(비밀번호 변경·탈퇴와 합산). 넘으면 비밀번호를 비교하지 않는다.
+- DB·토큰·세션·감사 기록·파일을 바꾸지 않는다. `204`는 탈퇴 권한이 아니며 탈퇴 요청(§10.4)은 비밀번호를 포함한 모든 조건을 다시 확인한다.
+- Vue: 탈퇴 창의 [다음]에서만 부른다. 연결 오류·`5xx`는 "확인하지 못함"이고 탈퇴 결과 불명이 아니다. 자동으로 다시 보내지 않는다.

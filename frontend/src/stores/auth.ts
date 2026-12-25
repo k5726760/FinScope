@@ -39,6 +39,12 @@ export const useAuthStore = defineStore('auth', () => {
   /** 내 정보 조회의 429 대기. 화면을 옮겨도 서버가 정한 시간 안에는 다시 요청하지 않는다. */
   const meLimit = shallowRef<{ error: ApiError; until: number } | null>(null)
 
+  /** 이 세션에서 회원정보 수정 응답을 반영한 횟수. 그보다 먼저 시작한 조회 결과는 버린다(늦은 조회가 새 값·ETag를 덮지 않게). */
+  let meRevision = 0
+  /** 조회 순번과 화면에 반영한 마지막 순번. 먼저 시작한 조회가 늦게 끝나면 버린다. */
+  let meSeq = 0
+  let meApplied = 0
+
   const isAuthenticated = computed(() => token.value !== null)
   const isAdmin = computed(() => me.value?.role === 'ROLE_ADMIN')
   /** 내 정보를 아직 못 읽었으면 null(모름). */
@@ -48,6 +54,7 @@ export const useAuthStore = defineStore('auth', () => {
   function startSession(newToken: string): void {
     advanceEpoch()
     token.value = newToken
+    meRevision = 0
     me.value = null
     meEtag.value = null
     meLimit.value = null
@@ -58,6 +65,7 @@ export const useAuthStore = defineStore('auth', () => {
   function endSession(): void {
     advanceEpoch()
     token.value = null
+    meRevision = 0
     me.value = null
     meEtag.value = null
     meLimit.value = null
@@ -84,6 +92,14 @@ export const useAuthStore = defineStore('auth', () => {
     if (me.value && me.value.emailVerified) me.value = { ...me.value, emailVerified: false }
   }
 
+  /** 회원정보 수정(닉네임·사진) 성공 응답의 내 정보와 ETag를 반영한다. */
+  function applyMe(next: MeResponse, etag: string): void {
+    if (!token.value) return
+    meRevision += 1
+    me.value = next
+    meEtag.value = etag
+  }
+
   /** 429 대기 중이면 남은 시간을 담은 같은 오류, 아니면 null. */
   function meLimited(): ApiError | null {
     if (!meLimit.value) return null
@@ -94,12 +110,17 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /** 내 정보 조회. 429 대기 중이면 요청하지 않고 그 오류를 올린다. 401이면 http 계층이 endSession을 부르고 여기서는 null을 돌려준다. */
-  async function loadMe(): Promise<MeResponse | null> {
+  async function loadMe(fresh = false): Promise<MeResponse | null> {
     if (!token.value) return null
     const limited = meLimited()
     if (limited) throw limited
+    const revision = meRevision
+    const seq = ++meSeq
     try {
-      const { me: data, etag } = await fetchMe()
+      // 수정한 뒤(또는 fresh)에는 먼저 보낸 조회를 나눠 쓰지 않는다.
+      const { me: data, etag } = await fetchMe(fresh || revision > 0)
+      if (revision !== meRevision || seq < meApplied) return me.value
+      meApplied = seq
       me.value = data
       meEtag.value = etag
       meLimit.value = null
@@ -111,5 +132,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, me, meEtag, isAuthenticated, isAdmin, emailVerified, startSession, endSession, signIn, markEmailUnverified, meLimited, loadMe }
+  return { token, me, meEtag, isAuthenticated, isAdmin, emailVerified, startSession, endSession, signIn, markEmailUnverified, applyMe, meLimited, loadMe }
 })

@@ -124,6 +124,8 @@ class WithdrawalConcurrencyY3IntegrationTest extends WithdrawalTestSupport {
     private record Waiter(int pid, boolean direct, String query) {
     }
 
+    private static final String USERS_ROW_LOCK_SQL = "(?is).*\\bfrom\\s+users\\b.*\\bfor\\s+(no\\s+key\\s+update|share)\\b.*";
+
     /**
      * 탈퇴 세션 pid(holderPid)에서 시작해 {@code pg_blocking_pids}로 이어지는 Lock 대기 사슬만 모은다(재귀). 같은 행의 두 번째 대기자는
      * PostgreSQL 튜플 잠금 큐에서 첫 대기자에게 막히므로 간접 연결도 센다. 사슬에 연결되지 않은 세션은 세지 않는다.
@@ -147,6 +149,9 @@ class WithdrawalConcurrencyY3IntegrationTest extends WithdrawalTestSupport {
     /**
      * 경쟁 요청 {@code expected}개가 탈퇴 트랜잭션의 users 행 잠금 사슬에서 실제로 기다릴 때까지 확인한다. 직접 대기 1개 이상, 각 대기 SQL은
      * users 행 잠금({@code FOR NO KEY UPDATE}·{@code FOR SHARE})이어야 한다. 제한 시간 안에 확인하지 못하면 실패(완화 없음).
+     * pg_stat_activity의 SQL은 조회 시작 때의 사본이고 대기 상태는 읽는 순간의 값이라, 막 기다리기 시작한 세션은 직전 문장(BEGIN)으로 보일 수
+     * 있다. 그래서 같은 세션들을 처음 정한 제한 시간 안에서 다시 읽는다. 이 사슬의 세션은 탈퇴를 풀기 전에는 진행할 수 없으므로 다른 잠금에서
+     * 기다리는 세션은 끝까지 그 SQL로 보여 실패한다. 세션이 늘거나 바뀌거나 먼저 빠져나가면 바로 실패한다.
      */
     private List<Waiter> awaitUsersRowWaitersChainedToWithdrawal(int expected, long timeoutMillis) {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
@@ -159,9 +164,20 @@ class WithdrawalConcurrencyY3IntegrationTest extends WithdrawalTestSupport {
             ws = waitersChainedToWithdrawal();
         }
         assertThat(ws).hasSize(expected);
+        List<Integer> pids = ws.stream().map(Waiter::pid).toList();
+        List<Waiter> firstRead = ws;
+        while (!ws.stream().allMatch(x -> x.query().matches(USERS_ROW_LOCK_SQL)) && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+            ws = waitersChainedToWithdrawal();
+            assertThat(ws).extracting(Waiter::pid).as("the same requests must keep waiting").isEqualTo(pids);
+        }
+        if (ws != firstRead) {
+            System.out.println("[y3-chain] first read=" + firstRead + " last read=" + ws);
+        }
+        assertThat(ws).hasSize(expected);
         assertThat(ws).anyMatch(Waiter::direct);
         assertThat(ws).allSatisfy(x -> assertThat(x.query()).as("pid %d", x.pid())
-                .matches("(?is).*\\bfrom\\s+users\\b.*\\bfor\\s+(no\\s+key\\s+update|share)\\b.*"));
+                .matches(USERS_ROW_LOCK_SQL));
         return ws;
     }
 

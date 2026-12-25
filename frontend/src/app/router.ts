@@ -1,17 +1,29 @@
-import { createRouter, createWebHistory, type Router } from 'vue-router'
+import { createRouter, createWebHistory, type Router, type RouterScrollBehavior } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useServiceStatusStore } from '@/stores/serviceStatus'
+import { dropBrokenHash } from '@/features/auth/linkToken'
 import { decideAccess } from './guards'
 import { isLoggingOut } from './logout'
-import { trackPendingRoute } from './returnPath'
+import { trackPendingRoute, withoutHash } from './returnPath'
 import { routes } from './routes'
 
+/** 화면이 실제로 쓰는 앵커: 공개 메뉴의 "서비스 소개"(/#service), 본문으로 건너뛰기(#main). */
+const PAGE_ANCHORS: readonly string[] = ['#service', '#main']
+
+/**
+ * 정해 둔 앵커만 그 영역으로, 그 밖은 맨 위로 간다. 주소의 #에는 메일 링크 토큰이 올 수 있고, 라우터는 넘겨받은 선택자를
+ * 찾지 못하면 그 값을 콘솔에 남긴다. 토큰은 모양만으로 앵커와 구분할 수 없으므로 아는 값만 넘긴다.
+ */
+export const scrollBehavior: RouterScrollBehavior = (to) => (PAGE_ANCHORS.includes(to.hash) ? { el: to.hash, top: 0 } : { top: 0 })
+
 export function createAppRouter(): Router {
+  // 라우터가 주소를 읽기 전에 먼저 실행되도록 라우터보다 앞서 등록한다.
+  dropBrokenHash()
+  window.addEventListener('popstate', dropBrokenHash)
   const router = createRouter({
     history: createWebHistory(import.meta.env.BASE_URL),
     routes,
-    // 같은 페이지 앵커(공개 메뉴의 "서비스 소개" → /#service)는 그 영역으로, 그 밖은 맨 위로.
-    scrollBehavior: (to) => (to.hash ? { el: to.hash, top: 0 } : { top: 0 }),
+    scrollBehavior,
   })
 
   trackPendingRoute(router)
@@ -31,7 +43,7 @@ export function createAppRouter(): Router {
         // 이동은 허용하되 금융 화면은 App이 인증을 확인할 때까지 만들지 않는다.
       }
     }
-    const decision = decideAccess(access, to.fullPath, {
+    const decision = decideAccess(access, withoutHash(to.fullPath), {
       authenticated: auth.isAuthenticated,
       emailVerified: auth.emailVerified,
       isAdmin: auth.isAdmin,

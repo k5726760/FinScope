@@ -34,6 +34,27 @@ export function mockAccountByToken(token: string | null): MockAccount | null {
   return token ? (entries.get(token)?.account ?? null) : null
 }
 
+/** 마이페이지 Mock(accountMocks)이 쓰는 계정 조작. 토큰을 새로 바꾸면 이전 토큰은 401이 된다. */
+export function mockSecretMatches(token: string, value: unknown): boolean {
+  return entries.get(token)?.secret === value
+}
+
+export function setMockSecret(token: string, value: string): void {
+  const e = entries.get(token)
+  if (e) e.secret = value
+}
+
+export function revokeMockTokens(token: string): void {
+  const e = entries.get(token)
+  if (!e) return
+  entries.delete(token)
+  entries.set(`mock.renewed-${nextId++}.dev`, e)
+}
+
+export function removeMockAccount(token: string): void {
+  entries.delete(token)
+}
+
 function tokenByEmail(email: string): string | null {
   const lower = email.toLowerCase()
   for (const [t, e] of entries) if (e.account.email.toLowerCase() === lower) return t
@@ -91,6 +112,8 @@ function checkNickname(v: unknown): MockReply | null {
   return null
 }
 
+export { checkNewSecret as checkMockNewSecret, checkNickname as checkMockNickname }
+
 const TOO_MANY = '시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.'
 const BUSY = '다른 작업이 진행 중이라 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.'
 
@@ -146,7 +169,7 @@ export function handleAuthMock(method: string, url: string, data: unknown, token
     if (entry.account.emailVerified) return { status: 204 }
     const hourAgo = now - 3600_000
     entry.issued = entry.issued.filter((at) => at > hourAgo)
-    const last = entry.issued.at(-1)
+    const last = entry.issued[entry.issued.length - 1]
     const minuteLeft = last !== undefined ? Math.ceil((last + 60_000 - now) / 1000) : 0
     const hourLeft = entry.issued.length >= 3 ? Math.ceil((entry.issued[0]! + 3600_000 - now) / 1000) : 0
     if (hourLeft > 0) return { ...err(429, 'TOO_MANY_REQUESTS', '1시간 이후 다시 요청해 주세요.'), headers: { 'retry-after': String(Math.max(hourLeft, minuteLeft)) } }

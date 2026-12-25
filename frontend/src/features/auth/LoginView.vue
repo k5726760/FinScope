@@ -31,10 +31,8 @@ const { submitting, fields, formError, maintenance, wait, limit, blocked } = for
 onMounted(() => {
   const n = takeFlowNotice()
   if (n?.kind === 'session-expired') notice.value = AUTH_TEXT.loginRequired
-  if (n?.kind === 'signup-login-required') {
-    notice.value = AUTH_TEXT.signupLoginRequired
-    email.value = n.email
-  }
+  if (n?.kind === 'password-changed') notice.value = AUTH_TEXT.passwordChanged
+  if (n?.kind === 'logged-out-all') notice.value = AUTH_TEXT.loggedOutAll
 })
 
 function focusFirstError(): void {

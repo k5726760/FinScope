@@ -20,4 +20,13 @@ describe('expiredReturnPath: 사용 중 세션 만료', () => {
     expect(await at('/')).toBeNull()
     expect(await at('/#service')).toBeNull()
   })
+  it('# 뒤(메일 링크 토큰이 올 수 있는 자리)는 넘기지 않고 경로와 쿼리는 그대로 둔다', async () => {
+    expect(await at('/finance#token=synthetic')).toBe('/finance')
+    expect(await at('/transactions?category=FOOD&from=2026-11-01#token=synthetic')).toBe('/transactions?category=FOOD&from=2026-11-01')
+    expect(await at('/finance#main')).toBe('/finance')
+  })
+  it('로그인 화면이 갖고 있던 돌아올 주소도 # 뒤를 빼고, 외부 주소는 계속 기본 화면으로 바꾼다', async () => {
+    expect(await at(`/login?redirect=${encodeURIComponent('/spending?period=LAST_MONTH#token=synthetic')}`)).toBe('/spending?period=LAST_MONTH')
+    for (const bad of ['//evil.test/#x', 'https://evil.test/#x', '/\\evil.test#x', '#token=synthetic']) expect(await at(`/login?redirect=${encodeURIComponent(bad)}`)).toBe('/home')
+  })
 })

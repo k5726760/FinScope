@@ -50,7 +50,7 @@ class ErrorMessageY4UnitTest {
 
     @Test
     void currentPasswordMismatchMessageChangedButStatusIsKept() {   // #9 (탈퇴·비밀번호 변경 공통)
-        assertThat(ErrorCode.CURRENT_PASSWORD_MISMATCH.defaultMessage()).isEqualTo("현재 비밀번호가 일치하지 않습니다. 다시 입력해 주세요.");
+        assertThat(ErrorCode.CURRENT_PASSWORD_MISMATCH.defaultMessage()).isEqualTo("현재 비밀번호와 일치하지 않습니다. 다시 입력해 주세요.");
         assertThat(ErrorCode.CURRENT_PASSWORD_MISMATCH.status().value()).isEqualTo(400);
     }
 

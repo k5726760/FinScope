@@ -25,6 +25,7 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+import com.soloproject.backend.account.password.PasswordVerificationRequest;
 import com.soloproject.backend.account.withdrawal.WithdrawalRequest;
 import com.soloproject.backend.admin.dto.RoleChangeRequest;
 import com.soloproject.backend.auth.dto.LoginRequest;
@@ -138,6 +139,7 @@ class StrictRequestBodyUnitTest {
      * PX X8(2026-12-11 D7, 의도된 변경)에서 X7 역할 변경 요청(등록 누락 보완)과 공지 요청을 더해 11종이다.
      * PX X9(2026-12-13, 의도된 변경)에서 점검 안내 요청과 점검 모드 요청을 더해 13종이다.
      * PY Y3(2026-12-16, 의도된 변경)에서 회원 탈퇴 요청({@code WithdrawalRequest})을 더해 14종이다.
+     * 2026-12-24(의도된 변경)에서 현재 비밀번호 확인 요청({@code PasswordVerificationRequest})을 더해 15종이다.
      */
     @Test
     void exactlyTheEightApprovedTypesAreStrict() {
@@ -145,7 +147,7 @@ class StrictRequestBodyUnitTest {
                 ProfileRequest.class, CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class,
                 PasswordResetRequest.class, PasswordResetConfirmRequest.class, EmailVerificationConfirmRequest.class,
                 RoleChangeRequest.class, NoticeRequest.class, MaintenanceWindowRequest.class, ServiceModeRequest.class,
-                WithdrawalRequest.class);   // PY Y3(2026-12-16, 의도된 변경): 회원 탈퇴 요청을 더해 14종
+                WithdrawalRequest.class, PasswordVerificationRequest.class);   // PY Y3(2026-12-16, 의도된 변경): 회원 탈퇴 요청을 더해 14종
         JacksonJsonHttpMessageConverter c = strictConverter();
         for (Class<?> t : WebConfig.STRICT_BODY_TYPES) {
             assertThat(c.getMappersForType(t)).as(t.getSimpleName()).containsKeys(MediaType.APPLICATION_JSON);

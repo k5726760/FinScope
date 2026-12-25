@@ -24,12 +24,21 @@ export function destination(router: Router, browserPath: string): { path: string
 }
 
 /**
+ * 돌아올 주소에서 # 뒤를 뺀다. #에는 메일 링크 토큰이 올 수 있고, redirect 쿼리에 넣으면 새로고침 때 서버 요청에 실린다.
+ * 로그인이 필요한 화면의 앵커는 본문 건너뛰기(#main)뿐이라 빼도 돌아갈 화면은 같다. 기간·분류 조건은 쿼리에 있어 그대로다.
+ */
+export function withoutHash(fullPath: string): string {
+  const at = fullPath.indexOf('#')
+  return at < 0 ? fullPath : fullPath.slice(0, at)
+}
+
+/**
  * - 메인 홈페이지('/')에서 끝났으면 붙이지 않는다(로그인 뒤 기본 이동 /home).
  * - 로그인·회원가입 화면이면 그 화면이 갖고 있던 돌아올 주소만 넘긴다.
  */
 export function expiredReturnPath(router: Router, browserPath: string): string | null {
   const at = destination(router, browserPath)
   if (at.path === '/') return null
-  if (at.meta.access === 'guest') return typeof at.query.redirect === 'string' ? safeRedirect(at.query.redirect) : null
-  return at.fullPath
+  if (at.meta.access === 'guest') return typeof at.query.redirect === 'string' ? withoutHash(safeRedirect(at.query.redirect)) : null
+  return withoutHash(at.fullPath)
 }

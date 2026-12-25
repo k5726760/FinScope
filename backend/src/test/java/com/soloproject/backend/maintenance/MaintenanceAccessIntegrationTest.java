@@ -131,6 +131,18 @@ class MaintenanceAccessIntegrationTest extends MaintenanceApiTestSupport {
         assertThat(postJson("/api/v1/me/withdrawal", json("currentPassword", PASSWORD)).status()).as("withdrawal anonymous").isEqualTo(401);
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM admin_audit_logs WHERE action = 'ACCOUNT_WITHDRAWAL'", Long.class))
                 .isZero();
+        // 1-3) 2026-12-24 현재 비밀번호 확인: 회원 탈퇴와 같이 점검 중 차단. 두 한도 모두 세지 않는다
+        for (Account a : new Account[] {verified, unverified, admin}) {
+            assertBlocked(postJson("/api/v1/me/password-verification", json("currentPassword", PASSWORD), auth(a)), code, retryAfter,
+                    "password-verification " + a.email());
+            for (var policy : new com.soloproject.backend.global.ratelimit.RateLimitPolicy[] {
+                    com.soloproject.backend.global.ratelimit.RateLimitPolicy.PASSWORD_VERIFICATION_USER,
+                    com.soloproject.backend.global.ratelimit.RateLimitPolicy.CURRENT_PASSWORD_MISMATCH_USER}) {
+                assertThat(RateLimiterTestAccess.currentCount(rateLimiter, policy, Long.toString(a.id()))).as(policy.name()).isZero();
+            }
+        }
+        assertThat(postJson("/api/v1/me/password-verification", json("currentPassword", PASSWORD)).status())
+                .as("password-verification anonymous").isEqualTo(401);
         // 2) 앞으로 생길 /me 하위 경로도 차단(존재하지 않아도 404 전에 503)
         assertBlocked(get("/api/v1/me/future-api", auth(verified)), code, retryAfter, "future /me");
         // 3) 회원가입: 익명 503(익명 거부 401로 바뀌지 않음), 잘못된 토큰은 401, 사용자 행 없음

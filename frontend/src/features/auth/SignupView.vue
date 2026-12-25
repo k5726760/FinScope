@@ -1,21 +1,18 @@
 <script setup lang="ts">
 // P03 회원가입(확정 시안 10-signup). 비밀번호 확인은 화면에서만 비교하고(서버로 보내지 않음), 형식·길이·닉네임 규칙은 서버 판정을 따른다.
-// 가입(201) 뒤 같은 입력으로 로그인해 이메일 인증 안내로 보낸다(시안 흐름: 가입 → 이메일 인증). 인증 메일 재요청 API가 JWT를 요구하기 때문이다.
-// 자동 로그인이 실패하면 가입 완료 안내와 함께 로그인 화면으로 보낸다(이메일만 메모리로 넘기고 비밀번호는 넘기지 않는다).
+// 가입(201)해도 로그인하지 않는다. 비밀번호를 비우고 메인 홈페이지에서 완료 안내를 한 번 보여 준다. 로그인은 사용자가 직접 한다.
 import { nextTick, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import BaseButton from '@/components/base/BaseButton.vue'
 import RetryAfterNotice from '@/components/base/RetryAfterNotice.vue'
 import TextField from '@/components/base/TextField.vue'
-import { login, signup } from '@/api/endpoints/auth'
-import { useAuthStore } from '@/stores/auth'
+import { signup } from '@/api/endpoints/auth'
 import { setFlowNotice } from './flowNotice'
 import { AUTH_TEXT } from './texts'
 import { useAuthSubmit } from './useAuthSubmit'
 import './auth.css'
 
 const router = useRouter()
-const auth = useAuthStore()
 
 const email = ref('')
 const password = ref('')
@@ -43,21 +40,6 @@ function focusFirstError(): void {
   })
 }
 
-/** 가입은 됐다. 같은 입력으로 로그인해 인증 안내로 간다. 로그인이 안 되면 로그인 화면으로. */
-async function continueAfterSignup(address: string, secret: string): Promise<void> {
-  try {
-    const res = await login({ email: address, password: secret })
-    if (await auth.signIn(res?.accessToken)) {
-      await router.replace('/verify-required')
-      return
-    }
-  } catch {
-    // 아래로(가입은 이미 완료됨)
-  }
-  setFlowNotice({ kind: 'signup-login-required', email: address })
-  await router.replace('/login')
-}
-
 async function submit(): Promise<void> {
   if (blocked.value) return
   const local: Record<string, string> = {}
@@ -70,12 +52,10 @@ async function submit(): Promise<void> {
     focusFirstError()
     return
   }
-  const address = email.value.trim()
-  const secret = password.value
   let created = false
   await form.run(
     async () => {
-      await signup({ email: address, password: secret, nickname: nickname.value })
+      await signup({ email: email.value.trim(), password: password.value, nickname: nickname.value })
       created = true
     },
     () => focusFirstError(),
@@ -83,9 +63,11 @@ async function submit(): Promise<void> {
   if (!created) return
   password.value = ''
   passwordConfirm.value = ''
+  setFlowNotice({ kind: 'signed-up' })
+  // 이동이 끝날 때까지 다시 제출하지 못하게 한다.
   submitting.value = true
   try {
-    await continueAfterSignup(address, secret)
+    await router.replace('/')
   } finally {
     submitting.value = false
   }

@@ -68,6 +68,8 @@ export interface RequestOptions {
   signal?: AbortSignal
   onUploadProgress?: (e: AxiosProgressEvent) => void
   timeoutMs?: number
+  /** 파일 응답(프로필 사진)만 'blob'. 이때 오류 본문도 파일로 와서 code를 읽지 않으므로 화면은 상태만 쓴다. */
+  responseType?: 'blob'
   /** true면 인증 헤더를 붙이지 않는다(인증이 필요 없는 계정 API). 401·403 세션 처리도 하지 않는다. */
   anonymous?: boolean
 }
@@ -106,6 +108,7 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
     signal,
     timeout: opts.timeoutMs ?? REQUEST_TIMEOUT_MS,
     onUploadProgress: opts.onUploadProgress,
+    ...(opts.responseType ? { responseType: opts.responseType } : {}),
   }
   try {
     const res = await http.request<T>(config)

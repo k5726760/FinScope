@@ -100,7 +100,7 @@ describe('사용 중 만료', () => {
       if (url === '/me') return first-- > 1 ? { status: 500, data: { code: 'INTERNAL_ERROR', message: 'x' } } : EXPIRED
       return url === '/notices' ? EMPTY_PAGE : undefined
     })
-    await until(() => q('#pending-title')) // 첫 화면이 열린 뒤에 이동한다
+    await until(() => q('#mypage')) // 첫 화면이 열린 뒤에 이동한다
     byText('공지사항', '.sidebar').click()
     await until(guestHeader)
     expect(here()).toBe('/notices')

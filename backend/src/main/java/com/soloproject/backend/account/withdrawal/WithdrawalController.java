@@ -46,7 +46,7 @@ public class WithdrawalController {
     @ApiResponse(responseCode = "401", description = "UNAUTHORIZED: 토큰 무효, 이미 탈퇴함, 기존 토큰 재사용·재전송")
     @ApiResponse(responseCode = "409", description = "LAST_ADMIN_REQUIRED: 마지막 관리자 / CONCURRENT_MODIFICATION: 다른 요청이 먼저 비밀번호를 "
             + "바꿈. 아무것도 반영되지 않았다")
-    @ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS: 같은 사용자의 현재 비밀번호 불일치 15분 5회를 넘음(비밀번호 변경과 합산)",
+    @ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS: 같은 사용자의 현재 비밀번호 불일치 15분 5회를 넘음(비밀번호 변경·현재 비밀번호 확인과 합산)",
             headers = @Header(name = "Retry-After", description = "다시 시도할 수 있을 때까지의 초"))
     @ApiResponse(responseCode = "503", description = "SERVICE_MAINTENANCE·SERVICE_STATUS_UNAVAILABLE: 점검 중 / RESOURCE_BUSY: 같은 사용자의 "
             + "다른 작업(CSV 적재 등)이 끝나지 않아 처리하지 못함. 아무것도 반영되지 않았다",

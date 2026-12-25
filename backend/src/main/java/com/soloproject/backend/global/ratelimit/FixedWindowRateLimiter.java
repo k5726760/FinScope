@@ -29,8 +29,8 @@ import org.springframework.stereotype.Component;
  *       하나씩 처리하므로 예약은 한 번이다. 예약 뒤 생성이 예외로 끝나면 {@code finally}에서 되돌린다.</li>
  *   <li>만료 키는 {@code computeIfPresent}가 실제로 지웠을 때만 1 감소한다(중복 차감 없음).</li>
  *   <li>예약에 실패하면 만료 키를 정리하고 한 번 더 시도한다(동시에 여러 요청이 포화되면 정리는 한 스레드만). 그래도 실패하면 새 키를 만들지
- *       않고 그 정책의 overflow 버킷(고정 5개, PY Y2부터 6개, 같은 한도·창)으로 센다. 이미 등록된 키는 포화 중에도 자기 카운트로 제한된다.</li>
- *   <li>엔드포인트 전체 버킷 6개와 overflow 버킷 6개(PY Y2 전 5개)는 기동 때 만드는 고정 항목이며 상한 밖이고 지우지 않는다(전체 최대 10,000 + 12).</li>
+ *       않고 그 정책의 overflow 버킷(정책마다 1개, 지금 7개, 같은 한도·창)으로 센다. 이미 등록된 키는 포화 중에도 자기 카운트로 제한된다.</li>
+ *   <li>엔드포인트 전체 버킷 6개와 overflow 버킷 7개는 기동 때 만드는 고정 항목이며 상한 밖이고 지우지 않는다(전체 최대 10,000 + 13).</li>
  *   <li>한계: 포화 중에는 같은 overflow 버킷을 쓰는 새 정상 사용자도 함께 제한될 수 있다.</li>
  * </ul>
  * 운영 코드에는 외부에서 상태를 초기화하는 공개 API가 없다(테스트는 같은 패키지의 테스트 소스 도우미로만 초기화한다).
@@ -62,7 +62,7 @@ public class FixedWindowRateLimiter {
     private final int capacity;
     private final ConcurrentHashMap<Key, Bucket> keyed = new ConcurrentHashMap<>();
     private final AtomicInteger keyCount = new AtomicInteger();
-    /** ENDPOINT_TOTAL 정책 → 전체 버킷, KEYED 정책 → overflow 버킷. 항목 수는 정책 수(PY Y2부터 12)로 고정 */
+    /** ENDPOINT_TOTAL 정책 → 전체 버킷, KEYED 정책 → overflow 버킷. 항목 수는 정책 수(지금 13)로 고정 */
     private final ConcurrentHashMap<RateLimitPolicy, Bucket> fixed = new ConcurrentHashMap<>();
     private final AtomicBoolean purging = new AtomicBoolean();
     /** 테스트용: 새 키 예약 직후 생성 단계에서 실행(예외 주입) */

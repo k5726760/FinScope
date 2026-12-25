@@ -122,7 +122,7 @@ class WithdrawalServiceY3UnitTest {
         ApiException e = catchThrowableOfType(ApiException.class, () -> withdraw("Wrong-pass-1"));
 
         assertThat(e.errorCode()).isEqualTo(ErrorCode.CURRENT_PASSWORD_MISMATCH);
-        assertThat(e.getMessage()).isEqualTo("현재 비밀번호가 일치하지 않습니다. 다시 입력해 주세요.");
+        assertThat(e.getMessage()).isEqualTo("현재 비밀번호와 일치하지 않습니다. 다시 입력해 주세요.");
         assertThat(mismatchCount()).isEqualTo(1);                               // 비밀번호 변경과 같은 키에 남는다
         verifyNoInteractions(lockTimeout, writer, uploads, photos);
     }

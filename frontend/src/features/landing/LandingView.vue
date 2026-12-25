@@ -1,11 +1,24 @@
 <script setup lang="ts">
 // 메인 홈페이지(확정 시안 00-landing, FinScope_PC_최종확정_자동전환.html, 반응형 시안의 공개 홈).
 import { RouterLink } from 'vue-router'
+import { onMounted, ref } from 'vue'
+import CompletionDialog from '@/components/base/CompletionDialog.vue'
+import { takeFlowNotice } from '@/features/auth/flowNotice'
+import { AUTH_TEXT } from '@/features/auth/texts'
 import LandingScenes from './LandingScenes.vue'
 import LatestNotice from './LatestNotice.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
+/** 회원가입·회원 탈퇴를 마치고 온 경우 한 번만 보여 준다. 그 사이 다른 계정으로 로그인했으면 꺼내서 버린다. */
+const done = ref<{ title: string; detail: string } | null>(null)
+onMounted(() => {
+  const withdrawn = takeFlowNotice('withdrawn')
+  const signedUp = takeFlowNotice('signed-up')
+  if (auth.isAuthenticated) return
+  if (withdrawn) done.value = { title: AUTH_TEXT.withdrawn, detail: AUTH_TEXT.withdrawnDetail }
+  else if (signedUp) done.value = { title: AUTH_TEXT.signedUp, detail: AUTH_TEXT.signedUpDetail }
+})
 </script>
 
 <template>
@@ -20,6 +33,7 @@ const auth = useAuthStore()
       <LandingScenes class="hero__scenes" />
     </section>
     <LatestNotice class="landing__notice" />
+    <CompletionDialog v-if="done" :title="done.title" :detail="done.detail" @close="done = null" />
   </div>
 </template>
 

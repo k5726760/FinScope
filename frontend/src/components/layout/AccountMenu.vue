@@ -5,9 +5,11 @@ import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import UserAvatar from '@/components/base/UserAvatar.vue'
 import { logout } from '@/app/logout'
+import { useProfileImageStore } from '@/stores/profileImage'
 
 const route = useRoute()
 const router = useRouter()
+const image = useProfileImageStore()
 const panelId = `account-menu-${useId()}`
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
@@ -44,7 +46,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 <template>
   <div ref="root" class="account" @focusout="onFocusOut" @keydown.esc="close">
     <button ref="trigger" type="button" class="account__trigger" aria-label="계정 메뉴" :aria-expanded="open" :aria-controls="panelId" @click="open = !open">
-      <UserAvatar :size="40" />
+      <UserAvatar :size="40" :src="image.url" />
     </button>
     <ul v-show="open" :id="panelId" class="account__panel">
       <li><RouterLink to="/mypage" class="account__item" @click="close">마이페이지</RouterLink></li>

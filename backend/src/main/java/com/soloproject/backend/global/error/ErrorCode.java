@@ -15,10 +15,10 @@ public enum ErrorCode {
      */
     INVALID_TOKEN(HttpStatus.BAD_REQUEST, "유효하지 않거나 만료된 인증 토큰입니다."),
     /**
-     * 비밀번호 변경의 현재 비밀번호 불일치 (PX X3, SPEC §6·§10.4 R10). 사용자별 15분 5회 한도에 센다(SPEC §10.3).
-     * 문구는 2026-12-10 X3 사용자 확정.
+     * 현재 비밀번호 불일치: 비밀번호 변경·회원 탈퇴·현재 비밀번호 확인 공통 (SPEC §6). 사용자별 15분 5회 한도를 함께 쓴다(SPEC §10.3).
+     * 문구는 2026-12-24 사용자 확정.
      */
-    CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 일치하지 않습니다. 다시 입력해 주세요."),
+    CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호와 일치하지 않습니다. 다시 입력해 주세요."),
     /**
      * 관리자 승격 대상 사용자의 이메일 인증이 끝나지 않음 (PX X7, SPEC §6·§10.5, 2026-12-09 Q7 확정). 대상 상태 조건이라 입력 검증
      * 실패({@link #INVALID_REQUEST})가 아니고 {@code errors}를 주지 않는다. 요청자 권한 부족(403)과 다르다.

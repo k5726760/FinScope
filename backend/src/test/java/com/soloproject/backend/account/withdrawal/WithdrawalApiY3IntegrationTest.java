@@ -194,7 +194,7 @@ class WithdrawalApiY3IntegrationTest extends WithdrawalTestSupport {
         Res wrong = withdraw(a, WRONG);
         assertThat(wrong.status()).isEqualTo(400);
         assertThat(wrong.json().get("code").asString()).isEqualTo("CURRENT_PASSWORD_MISMATCH");
-        assertThat(wrong.json().get("message").asString()).isEqualTo("현재 비밀번호가 일치하지 않습니다. 다시 입력해 주세요.");
+        assertThat(wrong.json().get("message").asString()).isEqualTo("현재 비밀번호와 일치하지 않습니다. 다시 입력해 주세요.");
         assertThat(wrong.body()).doesNotContain(WRONG, PASSWORD);
 
         Res missing = postJson(PATH, "{}", auth(a));

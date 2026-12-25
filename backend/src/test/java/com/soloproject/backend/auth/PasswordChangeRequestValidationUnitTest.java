@@ -218,7 +218,7 @@ class PasswordChangeRequestValidationUnitTest {
         ResponseEntity<ErrorResponse> mismatch = handler.handleApi(new ApiException(ErrorCode.CURRENT_PASSWORD_MISMATCH), request());
         assertThat(mismatch.getStatusCode().value()).isEqualTo(400);
         assertThat(mismatch.getBody().code()).isEqualTo("CURRENT_PASSWORD_MISMATCH");
-        assertThat(mismatch.getBody().message()).isEqualTo("현재 비밀번호가 일치하지 않습니다. 다시 입력해 주세요.");
+        assertThat(mismatch.getBody().message()).isEqualTo("현재 비밀번호와 일치하지 않습니다. 다시 입력해 주세요.");
         assertThat(mismatch.getBody().errors()).isNull();
 
         ResponseEntity<ErrorResponse> same = handler.handleApi(ApiException.invalidWithFieldMessage(

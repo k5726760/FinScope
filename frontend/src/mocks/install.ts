@@ -4,6 +4,8 @@ import { AxiosError, AxiosHeaders, CanceledError, type AxiosAdapter, type AxiosR
 import { http } from '@/api/http'
 import type { MeResponse, NoticePage, ServiceStatusResponse } from '@/api/types'
 import { MOCK_ITEMS, MOCK_MAINTENANCE, MOCK_PINNED } from './publicFixtures'
+import { handleAccountMock, mockMe, setMockAccountScenario, setMockPhoto, type MockAccountScenario } from './accountMocks'
+import { checkPhoto, drawStoredPreview } from '@/features/mypage/photoFile'
 import { handleAnalysisMock, handleOutlookMock } from './analysisMocks'
 import { setMockAnalysisScenario, type MockAnalysisScenario } from './analysisState'
 import { handleAuthMock, mockAccountByToken, registerMockAccount } from './authMocks'
@@ -52,6 +54,7 @@ export function setMockScenario(next: {
   importHistory?: MockImportHistoryScenario
   analysis?: MockAnalysisScenario
   spending?: MockSpendingScenario
+  account?: MockAccountScenario
 }): void {
   if (next.service) mockState.maintenance = next.service
   if (next.notices) mockState.notices = next.notices
@@ -61,6 +64,7 @@ export function setMockScenario(next: {
   if (next.imports) setMockImportScenario(next.imports)
   if (next.importHistory) setMockImportHistoryScenario(next.importHistory)
   if (next.analysis) setMockAnalysisScenario(next.analysis)
+  if (next.account) setMockAccountScenario(next.account)
   if (next.spending) setMockSpendingScenario(next.spending)
 }
 
@@ -92,6 +96,19 @@ function errorBody(code: string, message: string) {
   return { code, message, timestamp: new Date().toISOString(), traceId: 'dev-mock' }
 }
 
+/** 서버처럼 저장할 사진(256×256 JPEG)을 만든다. 화면의 미리보기와 같은 규칙을 쓰므로 실제 서버 결과의 근거로 쓰지 않는다. */
+async function storedPhoto(file: Blob): Promise<Blob | null> {
+  try {
+    const checked = await checkPhoto(file)
+    if (!checked.ok) return null
+    const canvas = document.createElement('canvas')
+    await drawStoredPreview(checked.upright, canvas)
+    return await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+  } catch {
+    return null
+  }
+}
+
 const adapter: AxiosAdapter = async (config) => {
   const url = config.url ?? ''
   requestLog.push(`${(config.method ?? 'get').toUpperCase()} ${url}`)
@@ -108,6 +125,15 @@ const adapter: AxiosAdapter = async (config) => {
 
   const maintenanceOn = mockState.maintenance === 'ON' || mockState.maintenance === 'ON_WITH_END'
   const ifMatchRaw = (config.headers as { get?: (n: string) => unknown } | undefined)?.get?.('If-Match')
+  const accountReply = await handleAccountMock(config.method ?? 'get', url, config.data, typeof ifMatchRaw === 'string' ? ifMatchRaw : undefined, token, maintenanceOn, storedPhoto)
+  if (accountReply) {
+    await wait(accountReply.delayMs, config.signal)
+    if (accountReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
+    res = respond(config, accountReply.status, accountReply.data ?? '', accountReply.headers ?? {})
+    if (res.status >= 400) throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
+    return res
+  }
+
   const financeAccount = mockAccountByToken(token)
   const financeReply = handleFinanceMock(
     config.method ?? 'get',
@@ -242,9 +268,8 @@ const adapter: AxiosAdapter = async (config) => {
           : respond(config, 500, errorBody('INTERNAL_ERROR', '서버 오류가 발생했습니다.'))
       throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
     }
-    res = account
-      ? respond(config, 200, { ...account, createdAt: '2026-12-01T10:00:00+09:00', hasProfileImage: false, profileImageUpdatedAt: null } satisfies MeResponse, { etag: '"0"' })
-      : respond(config, 401, errorBody('UNAUTHORIZED', '로그인이 필요합니다.'))
+    const reply = mockMe(token)
+    res = respond(config, reply.status, reply.data, reply.headers)
   } else {
     await wait(50, config.signal)
     res = respond(config, 404, errorBody('RESOURCE_NOT_FOUND', '개발용 Mock에 없는 요청입니다.'))
@@ -257,12 +282,12 @@ const adapter: AxiosAdapter = async (config) => {
 
 declare global {
   interface Window {
-    __FINSCOPE_DEV_MOCK__?: { setMockScenario: typeof setMockScenario; requests: string[] }
+    __FINSCOPE_DEV_MOCK__?: { setMockScenario: typeof setMockScenario; setMockPhoto: typeof setMockPhoto; requests: string[] }
   }
 }
 
 export function installDevMocks(): void {
   http.defaults.adapter = adapter
   document.documentElement.dataset.devMock = 'on'
-  window.__FINSCOPE_DEV_MOCK__ = { setMockScenario, requests: requestLog }
+  window.__FINSCOPE_DEV_MOCK__ = { setMockScenario, setMockPhoto, requests: requestLog }
 }

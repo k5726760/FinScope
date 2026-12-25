@@ -1,7 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoginResponse, SignupResponse } from '@/api/types'
-import { useAuthStore } from '@/stores/auth'
+import { SESSION_STORAGE_KEY, useAuthStore } from '@/stores/auth'
 import { takeFlowNotice } from '../flowNotice'
 import SignupView from '../SignupView.vue'
 import { deferred, httpError, me, mountAt } from './support'
@@ -79,28 +79,36 @@ describe('회원가입 화면', () => {
     expect(login).not.toHaveBeenCalled()
   })
 
-  it('가입 성공 → 같은 입력으로 로그인 → 이메일 인증 안내로 이동', async () => {
+  it('가입 성공 → 로그인하지 않고 메인 홈페이지로 가며 완료 안내만 넘긴다', async () => {
     vi.mocked(signup).mockResolvedValue(created)
-    vi.mocked(login).mockResolvedValue({ accessToken: 'n.e.w', tokenType: 'Bearer', expiresIn: 3600 })
     const { wrapper, router } = await mountAt(SignupView, '/signup')
     await fill(wrapper, {})
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(login).toHaveBeenCalledWith({ email: 'new@example.test', password: SECRET })
-    expect(useAuthStore().token).toBe('n.e.w')
-    expect(router.currentRoute.value.path).toBe('/verify-required')
+    expect(signup).toHaveBeenCalledTimes(1)
+    expect(login).not.toHaveBeenCalled()
+    expect(fetchMe).not.toHaveBeenCalled()
+    expect(useAuthStore().token).toBeNull()
+    expect(window.sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
+    expect(JSON.stringify([{ ...window.sessionStorage }, { ...window.localStorage }]).includes(SECRET)).toBe(false)
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(takeFlowNotice()).toEqual({ kind: 'signed-up' })
   })
 
-  it('자동 로그인이 실패하면 가입 완료 안내와 이메일만 넘겨 로그인 화면으로(비밀번호는 넘기지 않음)', async () => {
+  it('가입에 성공하면 이동이 끝나기 전에 비밀번호 입력을 비우고 다시 제출되지 않는다', async () => {
     vi.mocked(signup).mockResolvedValue(created)
-    vi.mocked(login).mockRejectedValue(httpError(429, 'TOO_MANY_REQUESTS', 'x', { retryAfterSeconds: 10 }))
     const { wrapper, router } = await mountAt(SignupView, '/signup')
+    const gate = deferred<void>()
+    router.beforeEach(() => gate.promise)
     await fill(wrapper, {})
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/login')
-    expect(useAuthStore().token).toBeNull()
-    expect(takeFlowNotice()).toEqual({ kind: 'signup-login-required', email: 'new@example.test' })
+    for (const name of ['new-password', 'new-password-confirm']) expect((wrapper.find(`input[name="${name}"]`).element as HTMLInputElement).value).toBe('')
+    await wrapper.find('form').trigger('submit')
+    expect(signup).toHaveBeenCalledTimes(1)
+    gate.resolve()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/')
   })
 
   it('가입 요청 중 중복 제출 방지', async () => {

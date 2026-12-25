@@ -16,6 +16,19 @@ export function takeHashToken(router?: Router): string | null {
   return token
 }
 
+/**
+ * %가 깨져 해석할 수 없는 #는 주소에서 지운다. 라우터가 읽으면 해석하지 못한 원문을 콘솔에 남긴다.
+ * 서버가 만드는 토큰에는 %가 없으므로 정상 링크는 지워지지 않고, 지운 링크는 토큰 없는 링크로 안내한다.
+ */
+export function dropBrokenHash(): void {
+  const { hash, pathname, search } = window.location
+  try {
+    decodeURIComponent(hash)
+  } catch {
+    window.history.replaceState(window.history.state, '', pathname + search)
+  }
+}
+
 /** 메일 링크 화면(로그인 없이 쓰는 공개 화면). 이 화면으로 들어오는 중 401이 나면 세션만 끝내고 로그인으로 보내지 않는다. */
 export const AUTH_LINK_PATHS: readonly string[] = ['/email-verification', '/password-reset']
 
