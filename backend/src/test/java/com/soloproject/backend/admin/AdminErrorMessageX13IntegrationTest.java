@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  *   <li>1-1 마지막 관리자 회수 409 LAST_ADMIN_REQUIRED 문구, 역할·token_version·감사 불변</li>
  *   <li>1-3 일반 사용자·이메일 미인증 사용자의 관리자 API(보안 규칙 거부) 403 FORBIDDEN 관리자 문구. 잠금 뒤 서비스 재확인 거부의 같은 문구는
  *       각 RoleLock 통합 테스트가 확인한다</li>
- *   <li>적용 제외 유지: 401, EMAIL_NOT_VERIFIED, 관리자 대상 사용자 없음 404 공통 문구, 경로 없음 404 공통 문구</li>
+ *   <li>적용 제외 유지: 401, EMAIL_NOT_VERIFIED, 경로 없음 404 공통 문구. 관리자 대상 사용자 없음 404는 2026-12-26 P7-10에서 전용 문구로 바뀌었다</li>
  * </ul>
  */
 class AdminErrorMessageX13IntegrationTest extends AdminApiTestSupport {
@@ -97,11 +97,11 @@ class AdminErrorMessageX13IntegrationTest extends AdminApiTestSupport {
         assertThat(me.json().get("code").asString()).isEqualTo("EMAIL_NOT_VERIFIED");
         assertThat(me.json().get("message").asString()).isEqualTo("이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요.");
 
-        // 관리자 대상 사용자 없음은 공통 404 문구 (적용 범위 밖)
+        // 관리자 대상 사용자 없음은 회원 확인 API와 같은 문구 (2026-12-26 P7-10, 상태·코드는 그대로)
         Res missing = changeRole(admin, admin.id() + 10_000, "ROLE_ADMIN");
         assertThat(missing.status()).isEqualTo(404);
         assertThat(missing.json().get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
-        assertThat(missing.json().get("message").asString()).isEqualTo("리소스를 찾을 수 없습니다.");
+        assertThat(missing.json().get("message").asString()).isEqualTo("회원을 찾을 수 없습니다. 회원 번호를 확인해 주세요.");
 
         // 경로 없음 404도 공통 문구
         Res unknown = get("/api/v1/me/no-such-path-x13", "Authorization", bearer(admin.jwt()));

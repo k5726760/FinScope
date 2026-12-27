@@ -18,6 +18,8 @@ export const SIDE_MAIN: NavItem[] = [
   { to: '/income-simulation', label: '소득 변화 분석', icon: 'ledger' },
   { to: '/finance', label: '내 재무정보', icon: 'wallet' },
 ]
+/** 마이페이지 바로 위. ROLE_ADMIN일 때만 DOM에 넣는다(화면 편의, 권한은 서버가 확인). */
+export const SIDE_ADMIN: NavItem = { to: '/admin', label: '관리자', icon: 'user', adminOnly: true }
 export const SIDE_SETTINGS: NavItem = { to: '/mypage', label: '마이페이지', icon: 'settings' }
 
 /** 모바일 하단 내비게이션 5개. */
@@ -37,6 +39,16 @@ export const MORE_ITEMS: NavItem[] = [
   { to: '/alerts', label: '알림', icon: 'bell' },
   { to: '/mypage', label: '마이페이지', icon: 'settings' },
   { to: '/admin', label: '관리자', icon: 'user', adminOnly: true },
+]
+
+/** 관리자 화면 안의 보조 메뉴. */
+export const ADMIN_NAV: readonly { to: string; label: string }[] = [
+  { to: '/admin', label: '운영 현황' },
+  { to: '/admin/members', label: '관리자 권한' },
+  { to: '/admin/notices', label: '공지 관리' },
+  { to: '/admin/maintenance', label: '점검 일정' },
+  { to: '/admin/service-mode', label: '서비스 점검' },
+  { to: '/admin/audit-logs', label: '관리 기록' },
 ]
 
 /** 하단 내비게이션에서 '더보기'를 선택 상태로 보여 줄 경로. */

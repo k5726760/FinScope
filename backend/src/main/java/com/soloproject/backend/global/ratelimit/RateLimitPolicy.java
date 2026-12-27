@@ -43,7 +43,9 @@ public enum RateLimitPolicy {
      */
     PROFILE_IMAGE_UPLOAD_USER(Kind.KEYED, 10, Duration.ofHours(1)),
     /** 현재 비밀번호 확인({@code POST /api/v1/me/password-verification}) 사용자 15분 10회. 일치·불일치와 관계없는 시도 수라 되돌리지 않는다 */
-    PASSWORD_VERIFICATION_USER(Kind.KEYED, 10, Duration.ofMinutes(15));
+    PASSWORD_VERIFICATION_USER(Kind.KEYED, 10, Duration.ofMinutes(15)),
+    /** 관리자의 회원 확인({@code GET /api/v1/admin/users/{userId}}) 관리자별 15분 20회. 없는 회원 조회를 포함한 시도 수라 되돌리지 않는다 */
+    ADMIN_USER_LOOKUP_USER(Kind.KEYED, 20, Duration.ofMinutes(15));
 
     public enum Kind { ENDPOINT_TOTAL, KEYED }
 

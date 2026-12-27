@@ -44,6 +44,7 @@ import com.soloproject.backend.support.HttpApiTest;
  *       다른 분류 개수는 그대로다.</li>
  *   <li>(2026-12-24, 의도된 계약 변경) 현재 비밀번호 확인 {@code POST /api/v1/me/password-verification}이 생겨 58개 → 59개다. 회원 탈퇴와 같은
  *       JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED(4 → 5), 점검 중 인증 요청 차단 25 → 26. 다른 분류 개수는 그대로다.</li>
+ *   <li>(2026-12-26, 의도된 계약 변경) 권한 부여 전 회원 확인 {@code GET /api/v1/admin/users/{userId}}가 생겨 59개 → 60개, ADMIN 18 → 19다. 나머지 분류는 그대로다.</li>
  *   <li>(2026-12-11 X7, 의도된 계약 변경) 관리자 API 4개가 생겨 운영 엔드포인트가 28개 → 32개, ADMIN이 0개 → 4개가 되었다.
  *       ADMIN 경로는 {@code /api/v1/admin/} 아래이고 이메일 인증 matcher에 걸리지 않으며(역할로만 보호), 토큰 없이 호출하면 401이다.</li>
  *   <li>확인: ① 열거 결과 = 분류표 ② 이메일 분류는 SecurityConfig의 실제 matcher로 판정(예외 3개·/me/** 기본 보호)
@@ -98,6 +99,7 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
             Map.entry("GET /api/v1/me/budget/daily", Access.EMAIL_VERIFIED),
             // 2026-12-11 PX X7: 관리자 API (ROLE_ADMIN, API §9.3)
             Map.entry("PUT /api/v1/admin/users/{userId}/role", Access.ADMIN),
+            Map.entry("GET /api/v1/admin/users/{userId}", Access.ADMIN),   // 2026-12-26
             Map.entry("GET /api/v1/admin/admins", Access.ADMIN),
             Map.entry("GET /api/v1/admin/audit-logs", Access.ADMIN),
             Map.entry("GET /api/v1/admin/ops/summary", Access.ADMIN),
@@ -192,11 +194,11 @@ class EndpointAccessPolicyIntegrationTest extends HttpApiTest {
         assertThat(registered).as("분류표에 없는 운영 엔드포인트가 있거나 분류표 항목이 사라졌다").isEqualTo(new TreeSet<>(POLICY.keySet()));
         assertThat(POLICY.values().stream().filter(a -> a == Access.EMAIL_VERIFIED).count()).isEqualTo(21);   // PY Y2: 17 → 18 (사진 등록), P7-B: 18 → 21
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT).count()).isEqualTo(3);
-        assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isEqualTo(18);  // X7: 0 → 4, X8: 4 → 11, X9: 11 → 18 (의도된 변경)
+        assertThat(POLICY.values().stream().filter(a -> a == Access.ADMIN).count()).isEqualTo(19);  // X7: 0 → 4, X8: 4 → 11, X9: 11 → 18, 2026-12-26: 18 → 19 (의도된 변경)
         assertThat(POLICY.values().stream().filter(a -> a == Access.PUBLIC).count()).isEqualTo(11); // X8: 7 → 9 (공개 공지 GET 2개), X9: 9 → 11 (점검 안내·서비스 상태 GET)
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT_EMAIL_EXEMPT_MAINTENANCE_BLOCKED).count()).isEqualTo(5);  // PY Y1: 0 → 1, PY Y2: 1 → 3, PY Y3: 3 → 4, 2026-12-24: 4 → 5
         assertThat(POLICY.values().stream().filter(a -> a == Access.JWT_SPECIAL).count()).isEqualTo(1);
-        assertThat(POLICY).hasSize(59);                                                               // X7: 28 → 32, X8: 32 → 41, X9: 41 → 50, PY Y1: 50 → 51, PY Y2: 51 → 54, PY Y3: 54 → 55, P7-B: 55 → 58, 2026-12-24: 58 → 59
+        assertThat(POLICY).hasSize(60);                                                               // X7: 28 → 32, X8: 32 → 41, X9: 41 → 50, PY Y1: 50 → 51, PY Y2: 51 → 54, PY Y3: 54 → 55, P7-B: 55 → 58, 2026-12-24: 58 → 59, 2026-12-26: 59 → 60
         POLICY.forEach((endpoint, access) -> assertThat(endpoint.split(" ", 2)[1].startsWith("/api/v1/admin/"))
                 .as(endpoint).isEqualTo(access == Access.ADMIN));
 

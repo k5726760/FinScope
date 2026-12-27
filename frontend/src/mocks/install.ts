@@ -6,6 +6,8 @@ import type { MeResponse, NoticePage, ServiceStatusResponse } from '@/api/types'
 import { MOCK_ITEMS, MOCK_MAINTENANCE, MOCK_PINNED } from './publicFixtures'
 import { handleAccountMock, mockMe, setMockAccountScenario, setMockPhoto, type MockAccountScenario } from './accountMocks'
 import { checkPhoto, drawStoredPreview } from '@/features/mypage/photoFile'
+import { handleAdminMock, mockServiceMode, setMockAdminScenario, setMockServiceMode, type MockAdminScenario } from './adminMocks'
+import { handleAlertMock, setMockAlertScenario, type MockAlertScenario } from './alertMocks'
 import { handleAnalysisMock, handleOutlookMock } from './analysisMocks'
 import { setMockAnalysisScenario, type MockAnalysisScenario } from './analysisState'
 import { handleAuthMock, mockAccountByToken, registerMockAccount } from './authMocks'
@@ -55,8 +57,12 @@ export function setMockScenario(next: {
   analysis?: MockAnalysisScenario
   spending?: MockSpendingScenario
   account?: MockAccountScenario
+  alerts?: MockAlertScenario
+  admin?: MockAdminScenario
 }): void {
-  if (next.service) mockState.maintenance = next.service
+  if (next.service) setMockMaintenance(next.service)
+  if (next.alerts) setMockAlertScenario(next.alerts)
+  if (next.admin) setMockAdminScenario(next.admin)
   if (next.notices) mockState.notices = next.notices
   if (next.me) mockState.me = next.me
   if (next.finance) setMockFinanceScenario(next.finance)
@@ -70,6 +76,12 @@ export function setMockScenario(next: {
 
 export function setMockMaintenance(mode: MockServiceScenario): void {
   mockState.maintenance = mode
+  const on = mode === 'ON' || mode === 'ON_WITH_END'
+  setMockServiceMode({
+    enabled: on,
+    message: on ? '개발용 점검 안내 문구입니다.\n점검 중에는 거래 등록과 분석 조회를 이용할 수 없습니다.' : null,
+    expectedEndAt: mode === 'ON_WITH_END' ? '2026-12-18T23:30:00+09:00' : null,
+  })
 }
 
 export function setMockMeDelay(ms: number): void {
@@ -123,7 +135,7 @@ const adapter: AxiosAdapter = async (config) => {
   }
   if (config.method === 'get' && isNoticeApi) await wait(mockState.notices === 'slow' ? 2500 : 120, config.signal)
 
-  const maintenanceOn = mockState.maintenance === 'ON' || mockState.maintenance === 'ON_WITH_END'
+  const maintenanceOn = mockServiceMode.enabled
   const ifMatchRaw = (config.headers as { get?: (n: string) => unknown } | undefined)?.get?.('If-Match')
   const accountReply = await handleAccountMock(config.method ?? 'get', url, config.data, typeof ifMatchRaw === 'string' ? ifMatchRaw : undefined, token, maintenanceOn, storedPhoto)
   if (accountReply) {
@@ -189,6 +201,15 @@ const adapter: AxiosAdapter = async (config) => {
   }
 
   const txReply =
+    handleAdminMock(config.method ?? 'get', url, config.data, (config.params ?? {}) as Record<string, unknown>, typeof ifMatchRaw === 'string' ? ifMatchRaw : undefined, token) ??
+    handleAlertMock(
+      config.method ?? 'get',
+      url,
+      (config.params ?? {}) as Record<string, unknown>,
+      financeAccount ? token : null,
+      financeAccount ? financeAccount.emailVerified : null,
+      maintenanceOn,
+    ) ??
     handleTransactionWriteMock(
       config.method ?? 'get',
       url,
@@ -222,7 +243,7 @@ const adapter: AxiosAdapter = async (config) => {
     return res
   }
 
-  const authReply = handleAuthMock(config.method ?? 'get', url, config.data, token, mockState.maintenance === 'ON' || mockState.maintenance === 'ON_WITH_END')
+  const authReply = handleAuthMock(config.method ?? 'get', url, config.data, token, maintenanceOn)
   if (authReply) {
     await wait(350, config.signal)
     if (authReply.network) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
@@ -230,11 +251,10 @@ const adapter: AxiosAdapter = async (config) => {
   } else if (config.method === 'get' && url === '/service-status') {
     await wait(50, config.signal)
     if (mockState.maintenance === 'NETWORK_ERROR') throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config)
-    const on = mockState.maintenance === 'ON' || mockState.maintenance === 'ON_WITH_END'
     res = respond(config, 200, {
-      mode: on ? 'ON' : (mockState.maintenance as ServiceStatusResponse['mode']),
-      message: on ? '개발용 점검 안내 문구입니다.\n점검 중에는 거래 등록과 분석 조회를 이용할 수 없습니다.' : null,
-      expectedEndAt: mockState.maintenance === 'ON_WITH_END' ? '2026-12-18T23:30:00+09:00' : null,
+      mode: mockServiceMode.enabled ? 'ON' : mockState.maintenance === 'UNKNOWN' ? 'UNKNOWN' : 'OFF',
+      message: mockServiceMode.enabled ? mockServiceMode.message : null,
+      expectedEndAt: mockServiceMode.enabled ? mockServiceMode.expectedEndAt : null,
       checkedAt: new Date().toISOString(),
     } satisfies ServiceStatusResponse)
   } else if (config.method === 'get' && url === '/notices') {

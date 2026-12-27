@@ -84,6 +84,21 @@ class NoticeInputUnitTest {
     }
 
     @Test
+    void periodErrorsUseThePublishPeriodTermShownOnTheScreen() {
+        OffsetDateTime start = OffsetDateTime.of(2026, 12, 12, 9, 0, 0, 0, ZoneOffset.ofHours(9));
+        FieldErrorDetail order = errors(new NoticeRequest("t", "b", null, start, start)).getFirst();
+        assertThat(order.field()).isEqualTo("publishEndsAt");
+        assertThat(order.reason()).isEqualTo("must be after publishStartsAt");
+        assertThat(order.message()).isEqualTo("공개 종료 시각은 공개 시작 시각보다 뒤여야 합니다. (초 단위로 비교합니다)");
+
+        OffsetDateTime tooOld = OffsetDateTime.of(1969, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
+        List<FieldErrorDetail> range = errors(new NoticeRequest("t", "b", null, tooOld, tooOld));
+        assertThat(range).extracting(FieldErrorDetail::field).containsExactly("publishStartsAt", "publishEndsAt");
+        assertThat(range.get(0).message()).startsWith("공개 시작 시각");
+        assertThat(range.get(1).message()).startsWith("공개 종료 시각");
+    }
+
+    @Test
     void periodMustEndAfterStartComparedAtSecondPrecision() {
         OffsetDateTime start = OffsetDateTime.of(2026, 12, 12, 9, 0, 0, 0, ZoneOffset.ofHours(9));
         NoticeInput ok = NoticeInput.from(new NoticeRequest("t", "b", null, start, start.plusSeconds(1)));

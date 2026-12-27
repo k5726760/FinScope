@@ -11,7 +11,9 @@ declare module 'vue-router' {
   }
 }
 
-const Pending = () => import('@/views/PendingView.vue')
+// 작성과 수정이 같은 화면 파일을 쓴다.
+const NoticeEdit = () => import('@/features/admin/NoticeEditView.vue')
+const MaintenanceEdit = () => import('@/features/admin/MaintenanceEditView.vue')
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', component: () => import('@/features/landing/LandingView.vue'), meta: { title: 'FinScope', access: 'public', layout: 'public' } },
@@ -36,10 +38,26 @@ export const routes: RouteRecordRaw[] = [
   { path: '/balance', component: () => import('@/features/balance/BalanceView.vue'), meta: { title: '잔액 전망', access: 'verified', layout: 'app' } },
   { path: '/income-simulation', component: () => import('@/features/income/IncomeView.vue'), meta: { title: '소득 변화 분석', access: 'verified', layout: 'app' } },
   { path: '/finance', component: () => import('@/features/finance/FinanceView.vue'), meta: { title: '내 재무정보', access: 'verified', layout: 'app' } },
-  { path: '/alerts', component: Pending, meta: { title: '알림', access: 'verified', layout: 'app' } },
+  { path: '/alerts', component: () => import('@/features/alerts/AlertsView.vue'), meta: { title: '알림', access: 'verified', layout: 'app' } },
   { path: '/mypage', component: () => import('@/features/mypage/MyPageView.vue'), meta: { title: '마이페이지', access: 'user', layout: 'app' } },
   { path: '/more', component: () => import('@/views/MoreView.vue'), meta: { title: '더보기', access: 'user', layout: 'app' } },
-  { path: '/admin', component: Pending, meta: { title: '관리자', access: 'admin', layout: 'app' } },
+  {
+    path: '/admin',
+    component: () => import('@/features/admin/AdminLayout.vue'),
+    meta: { title: '관리자', access: 'admin', layout: 'app' },
+    children: [
+      { path: '', component: () => import('@/features/admin/OpsSummaryView.vue'), meta: { title: '운영 현황' } },
+      { path: 'members', component: () => import('@/features/admin/MembersView.vue'), meta: { title: '관리자 권한' } },
+      { path: 'notices', component: () => import('@/features/admin/NoticeAdminListView.vue'), meta: { title: '공지 관리' } },
+      { path: 'notices/new', component: NoticeEdit, meta: { title: '공지 작성' } },
+      { path: 'notices/:id', component: NoticeEdit, meta: { title: '공지 수정' } },
+      { path: 'maintenance', component: () => import('@/features/admin/MaintenanceListView.vue'), meta: { title: '점검 일정' } },
+      { path: 'maintenance/new', component: MaintenanceEdit, meta: { title: '점검 일정 등록' } },
+      { path: 'maintenance/:id', component: MaintenanceEdit, meta: { title: '점검 일정 수정' } },
+      { path: 'service-mode', component: () => import('@/features/admin/ServiceModeView.vue'), meta: { title: '서비스 점검' } },
+      { path: 'audit-logs', component: () => import('@/features/admin/AuditLogsView.vue'), meta: { title: '관리 기록' } },
+    ],
+  },
   ...(import.meta.env.DEV
     ? [
         {

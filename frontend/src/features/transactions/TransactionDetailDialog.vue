@@ -39,7 +39,7 @@ const props = defineProps<{
   returnFocus?: (() => HTMLElement | null | undefined) | null
 }>()
 
-const emit = defineEmits<{ close: []; changed: [kind: DetailChange]; retryCategories: [] }>()
+const emit = defineEmits<{ close: []; changed: [kind: DetailChange]; retryCategories: []; loaded: [] }>()
 
 type Mode = 'loading' | 'loadError' | 'notFound' | 'view' | 'edit' | 'discard' | 'delete' | 'classify'
 type Conflict = null | 'open' | 'confirm' | 'reloading'
@@ -183,6 +183,7 @@ async function load(): Promise<void> {
     if (disposed) return
     applyDetail(r.item, r.etag)
     mode.value = 'view'
+    emit('loaded')
     await nextTick()
     dialog.value?.focusInitial()
   } catch (e) {

@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
@@ -105,8 +106,9 @@ abstract class NoticeApiTestSupport extends HttpApiTest {
         return json("title", title, "body", body, "pinned", pinned, "publishStartsAt", iso(starts), "publishEndsAt", iso(ends));
     }
 
+    /** 응답과 같은 형식(초가 0이어도 초를 쓴다). {@code OffsetDateTime.toString()}은 0초를 생략한다. */
     static String iso(Instant i) {
-        return i == null ? null : OffsetDateTime.ofInstant(i, TimeConfig.BUSINESS_ZONE).toString();
+        return i == null ? null : OffsetDateTime.ofInstant(i, TimeConfig.BUSINESS_ZONE).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
     }
 
     Res create(Account a, String json) {

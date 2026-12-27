@@ -1,0 +1,72 @@
+/* 공통 입력란(TextField)과 같은 모양. */
+.field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+
+.field__label {
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.field__required {
+  color: var(--c-danger);
+}
+
+.field__input {
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 10px 12px;
+  border: 1px solid var(--c-input);
+  border-radius: var(--radius-control);
+  background: #fff;
+  color: var(--c-ink);
+}
+
+textarea.field__input {
+  line-height: 1.6;
+  resize: vertical;
+}
+
+/* 날짜 입력란은 안쪽 달력 버튼에 초점이 있을 때도 표시한다. */
+.field__input:focus-within {
+  outline: 2px solid var(--c-brand);
+  outline-offset: 1px;
+}
+
+.field__input--error {
+  border-color: var(--c-danger);
+}
+
+.field__input:disabled {
+  background: var(--c-side);
+  color: var(--c-muted);
+}
+
+.field__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+}
+
+.field__help {
+  color: var(--c-muted);
+  font-size: var(--fs-sm);
+}
+
+.field__count {
+  margin-left: auto;
+}
+
+.field__count--over,
+.field__error {
+  color: var(--c-danger);
+}
+
+.field__error {
+  font-size: var(--fs-sm);
+}

@@ -142,6 +142,10 @@ onBeforeUnmount(() => {
             <dt>{{ T.joined }}</dt>
             <dd class="line"><span class="value num">{{ joined }}</span></dd>
           </div>
+          <div class="row">
+            <dt>{{ T.userId }}</dt>
+            <dd class="line"><span class="value num">{{ me.userId }}</span></dd>
+          </div>
         </dl>
       </section>
 

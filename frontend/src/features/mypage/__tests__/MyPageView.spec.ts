@@ -42,6 +42,14 @@ describe('화면', () => {
     expect(document.querySelectorAll('input')).toHaveLength(0)
   })
 
+  it('회원 번호는 이미 받은 내 정보로 읽기 전용으로 보여 주고 새로 요청하지 않는다', async () => {
+    await open({ userId: 4821 })
+    const row = [...document.querySelectorAll('.row')].find((r) => r.textContent?.includes('회원 번호'))!
+    expect(row.textContent).toContain('4821')
+    expect(row.querySelectorAll('button, input, a')).toHaveLength(0)
+    expect(fetchMe).not.toHaveBeenCalled()
+  })
+
   it('미인증이면 사진 등록을 막고 기존 인증 안내로 연결한다. 닉네임은 바꿀 수 있다', async () => {
     await open({ emailVerified: false, nickname: null })
     expect(button('사진 등록').disabled).toBe(true)

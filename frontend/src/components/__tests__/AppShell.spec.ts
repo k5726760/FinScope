@@ -5,6 +5,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import AppShell from '../layout/AppShell.vue'
 import MoreView from '@/views/MoreView.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useUnreadAlertsStore } from '@/stores/unreadAlerts'
+import { me } from '@/features/auth/__tests__/support'
 
 const Blank = { template: '<div />' }
 
@@ -58,6 +60,29 @@ describe('AppShell', () => {
   it('상단 프로필은 계정 메뉴 버튼이다(P7-6A)', async () => {
     const w = await mountAt(AppShell, '/home')
     expect(w.findAll('.topbar__actions button').map((b) => b.attributes('aria-label') ?? b.text())).toEqual(['계정 메뉴', '로그아웃'])
+  })
+})
+
+describe('AppShell — 관리자 항목과 알림의 점(P7-10)', () => {
+  it('관리자일 때만 마이페이지 바로 위에 관리자 항목이 있다', async () => {
+    useAuthStore().me = me({ role: 'ROLE_ADMIN', emailVerified: false })
+    const w = await mountAt(AppShell, '/admin/notices/3')
+    expect(w.findAll('.sidebar a.nav-item').map((a) => a.text()).slice(-2)).toEqual(['관리자', '마이페이지'])
+    expect(w.findAll('.sidebar [aria-current="page"]').map((a) => a.text())).toEqual(['관리자'])
+    useAuthStore().me = me({ emailVerified: false })
+    await flushPromises()
+    expect(w.find('.sidebar').text()).not.toContain('관리자')
+  })
+
+  it('읽지 않은 알림이 있으면 점과 이름으로 알리고 숫자는 보이지 않는다', async () => {
+    const w = await mountAt(AppShell, '/home')
+    const bell = w.find('a[href="/alerts"]')
+    expect(w.find('.icon-button__dot').exists()).toBe(false)
+    useUnreadAlertsStore().unread = true
+    await flushPromises()
+    expect(w.find('.icon-button__dot').exists()).toBe(true)
+    expect(bell.attributes('aria-label')).toBe('알림, 읽지 않은 알림 있음')
+    expect(bell.text()).toBe('')
   })
 })
 

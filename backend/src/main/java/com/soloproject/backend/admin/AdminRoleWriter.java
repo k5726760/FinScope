@@ -38,7 +38,7 @@ public class AdminRoleWriter {
         procedure.applyLockTimeout();
         procedure.lockRoleChange();
         RoleChangeProcedure.Target target = procedure.lockTarget(targetUserId)
-                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND));
+                .orElseThrow(() -> new ApiException(ErrorCode.RESOURCE_NOT_FOUND, AdminUserLookupService.USER_NOT_FOUND_MESSAGE));
         // 인증 필터가 요청 시작 때 읽은 역할은 잠금 대기 중 회수됐을 수 있다: 잠금 뒤 다시 읽는다
         String actorRole = procedure.currentRole(actorUserId).orElse(null);
         if (!RoleChangeProcedure.ROLE_ADMIN.equals(actorRole)) {

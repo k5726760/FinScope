@@ -429,3 +429,120 @@ export interface SpendingOverview extends SpendingSummary {
   periodDays: number
   analysisIntegrity: 'OK' | 'UNRESOLVED'
 }
+
+/** 알림 종류 (API §6). 모르는 값은 계약 위반으로 본다 */
+export type AlertType = 'ANOMALY_DETECTED' | 'DAILY_BUDGET_EXCEEDED'
+
+interface AlertBase {
+  id: number
+  alertDate: string
+  isRead: boolean
+  createdAt: string
+}
+
+/** 이상 지출 알림. message는 화면에서 쓰지 않으므로 받지 않는다(문장은 category·amount로 만든다, API §6) */
+export interface AnomalyAlert extends AlertBase {
+  alertType: 'ANOMALY_DETECTED'
+  transactionId: number
+  payload: { amount: number; anomalyScore: string | null; category: string | null }
+  transactionState: 'ACTIVE' | 'REFUNDED' | 'DELETED'
+}
+
+/** 일일 예산 초과 알림. 연결된 거래가 없다 */
+export interface BudgetAlert extends AlertBase {
+  alertType: 'DAILY_BUDGET_EXCEEDED'
+  payload: { spent: number; budget: number; over: number; budgetBasis: 'CONFIRMED' | 'EXPECTED_INCOME' }
+}
+
+/** GET /api/v1/me/alerts 항목 */
+export type AlertItem = AnomalyAlert | BudgetAlert
+
+/** GET /api/v1/admin/users/{userId}: 권한 부여 전 확인하는 네 값 */
+export interface AdminUser {
+  userId: number
+  email: string
+  role: 'ROLE_ADMIN' | 'ROLE_USER'
+  emailVerified: boolean
+}
+
+/** GET /api/v1/admin/admins 항목 (API §9.3) */
+export interface AdminMember {
+  userId: number
+  email: string
+  nickname: string | null
+  grantedAt: string | null
+}
+
+/** GET /api/v1/admin/audit-logs 항목. action·targetType은 서버 문자열 그대로 둔다(모르는 값도 숨기지 않음) */
+export interface AuditLog {
+  id: number
+  actorUserId: number | null
+  action: string
+  targetType: string
+  targetId: number | null
+  detail: Record<string, unknown> | null
+  createdAt: string
+}
+
+/** GET /api/v1/admin/ops/summary */
+export interface OpsSummary {
+  userCount: number
+  outboxStatusCounts: Record<'PENDING' | 'PROCESSING' | 'PUBLISHED' | 'DEAD', number>
+  deadCount: number
+  importStatusCounts: Record<'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED', number>
+  serviceMode: ServiceMode
+}
+
+/** 관리자 공지 (API §9.4) */
+export interface AdminNotice {
+  id: number
+  title: string
+  body: string
+  status: 'DRAFT' | 'PUBLISHED'
+  pinned: boolean
+  publishedAt: string | null
+  publishStartsAt: string | null
+  publishEndsAt: string | null
+  createdAt: string
+  updatedAt: string
+  version: number
+}
+
+export interface NoticeBody {
+  title: string
+  body: string
+  pinned: boolean
+  publishStartsAt: string | null
+  publishEndsAt: string | null
+}
+
+/** 관리자 점검 일정 (API §9.4). 안내용이며 서비스를 막지 않는다 */
+export interface AdminMaintenanceWindow {
+  id: number
+  title: string
+  body: string
+  scheduledStartAt: string
+  scheduledEndAt: string
+  status: 'SCHEDULED' | 'CANCELLED'
+  createdAt: string
+  updatedAt: string
+  version: number
+}
+
+export interface MaintenanceWindowBody {
+  title: string
+  body: string
+  scheduledStartAt: string
+  scheduledEndAt: string
+}
+
+/** GET·PUT /api/v1/admin/service-mode. 요청은 전체 교체다 */
+export interface ServiceModeBody {
+  enabled: boolean
+  message: string | null
+  expectedEndAt: string | null
+}
+
+export interface ServiceModeState extends ServiceModeBody {
+  updatedAt: string
+}

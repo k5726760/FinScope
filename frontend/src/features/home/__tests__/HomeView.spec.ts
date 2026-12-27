@@ -50,7 +50,7 @@ describe('인증 여부를 확인하지 못한 홈', () => {
     await until(() => q('#home-recent'))
     // 확인이 끝난 뒤에만 홈 조회가 나간다(그 전까지 0건은 위에서 확인). 미등록 응답이라 런웨이·예산은 요청하지 않는다.
     await until(() =>
-      expect(protectedCalls(calls).sort()).toEqual(['GET /categories', 'GET /me/financial-profile', 'GET /me/spending/summary', 'GET /me/transactions']),
+      expect(protectedCalls(calls).sort()).toEqual(['GET /categories', 'GET /me/alerts', 'GET /me/financial-profile', 'GET /me/spending/summary', 'GET /me/transactions']),
     )
     expect(calls.indexOf('GET /me/financial-profile')).toBeGreaterThan(calls.lastIndexOf('GET /me'))
   }, TIMEOUT)

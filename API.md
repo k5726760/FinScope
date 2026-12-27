@@ -121,6 +121,7 @@
   | 예측·런웨이·시뮬레이션 관측 일수 30일 미만 | 422 `INSUFFICIENT_TRANSACTION_DATA` | 분석을 하려면 최소 30일의 거래 데이터가 필요합니다. (분석에 필요한 거래 데이터가 부족합니다.) |
   | 거래 조회·수정·삭제·분류 확정(`/api/v1/me/transactions/{id}`·`/expense-type`): 없음·다른 사용자·삭제됨 | 404 `RESOURCE_NOT_FOUND` | 거래 내역을 찾을 수 없습니다. (공통 문구). 삭제된 거래의 재삭제는 `204` 그대로 |
   | 업로드 상세 조회(`GET /api/v1/me/imports/{importId}`): 없음·다른 사용자 | 404 `RESOURCE_NOT_FOUND` | 업로드 내역을 찾을 수 없습니다. (공통 문구) |
+- **P7-10 문구 (2026-12-26, 사용자 승인)**: 상태·`code`·`field`·`reason`·판정 순서는 그대로다. 역할 변경 API의 대상 사용자 없음 404는 회원 확인 API와 같은 "회원을 찾을 수 없습니다. 회원 번호를 확인해 주세요."이고, 공지 기간의 `errors[].message`는 "노출" 대신 "공개 시작 시각"·"공개 종료 시각"을 쓴다.
 ### 1.6 커서 페이지네이션
 목록 API는 모두 같은 방식이다.
 
@@ -1040,11 +1041,13 @@
 |---|---|---|
 | `PUT /api/v1/admin/users/{userId}/role` | `{"role":"ROLE_ADMIN"\|"ROLE_USER"}` → `200 {"userId","role","changed":true\|false}` (같은 역할이면 `changed:false`, 변화 없음) | `404`(대상 없음), `400 TARGET_EMAIL_NOT_VERIFIED`(승격 대상 미인증, Q7), `409 LAST_ADMIN_REQUIRED`, `403`(잠금 후 재확인에서 행위자 권한 없음), `503 RESOURCE_BUSY` |
 | `GET /api/v1/admin/admins` | → `200 {"items":[{"userId","email","grantedAt"}]}` (관리자만, 페이지 없음) | |
+| `GET /api/v1/admin/users/{userId}` (2026-12-26 P7-10 보완) | → `200 {"userId":21,"email":"user@example.com","role":"ROLE_ADMIN"\|"ROLE_USER","emailVerified":true\|false}`, `Cache-Control: no-store`. 읽기만 하며 DB·감사 기록 변화 없음 | `400`(번호 형식), `404`(없는 회원·탈퇴 회원 같은 응답), `429 TOO_MANY_REQUESTS` + `Retry-After`(관리자별 15분 20회, 매시 0·15·30·45분에 초기화, 없는 회원 조회 포함) |
 | `GET /api/v1/admin/audit-logs` | 커서 → `{"items":[{"id","actorUserId","action","targetType","targetId","detail","createdAt"}],"nextCursor","hasNext"}`, 정렬 `(createdAt, id)` 내림차순 | `400`(커서) |
 | `GET /api/v1/admin/ops/summary` | → `200 {"userCount","outboxStatusCounts":{"PENDING":0,"PROCESSING":0,"PUBLISHED":0,"DEAD":0},"deadCount","importStatusCounts":{"PENDING":0,"PROCESSING":0,"COMPLETED":0,"FAILED":0},"serviceMode":"ON"\|"OFF"\|"UNKNOWN"}` | |
 - 관리자 API도 점검 중 허용이며, 인증·권한 확인은 건너뛰지 않는다.
 - `grantedAt`은 마지막 `ROLE_GRANT`·`BOOTSTRAP_PROMOTE` 감사 기록 시각이다(감사 기록이 없으면 `null`).
 - 관리자용 사용자 검색·목록 API, 다른 사용자의 금융 데이터 API는 없다(D15, SPEC §10.5).
+  - (2026-12-26) 회원 번호 하나를 확인하는 위 `GET /api/v1/admin/users/{userId}`만 예외로 추가했다. 권한 부여 대상을 확인하는 용도이고, 부여 때 `PUT …/role`이 다시 검증한다.
 - (PY Y0, 2026-12-16 사용자 승인 명세, 미구현) Y1부터 `GET /api/v1/admin/admins` 항목에 `nickname`(문자열\|`null`)을 보조 정보로 추가한다(`{"userId","email","nickname","grantedAt"}`). 권한 판정·대상 지정에 쓰지 않으며 사용자 검색·전체 목록 API는 계속 없다. Y3부터 `GET /api/v1/admin/audit-logs`에 `ACCOUNT_WITHDRAWAL` action이 나타난다(§10.4).
 - (X7 2026-12-11 DONE) 세부:
   - 역할 변경 요청의 `role`이 없거나 두 값 밖이면 `400 INVALID_REQUEST`(`errors[].field = role`). 경로 `userId` 형식 오류도 `400`. 바뀐 경우에만 대상의 `token_version`이 오르고(기존 토큰 401) 감사 1건이 남는다. `503 RESOURCE_BUSY`는 `Retry-After: 5`, 자동 재시도 없음.
@@ -1153,6 +1156,7 @@
 | EMAIL_VERIFIED | 17 | 18 | `PUT /api/v1/me/profile-image` |
 | ADMIN | 18 | 18 | — |
 - (2026-12-24 P7-9 보완) `POST /api/v1/me/password-verification` 추가: 운영 엔드포인트 58 → 59(55 → 58은 P7-B), "이메일 인증 예외 + 점검 차단" 4 → 5, 점검 시 인증 요청 차단 25 → 26, 이메일 인증 예외 7 → 8. 나머지 분류는 그대로다(`EndpointAccessPolicyIntegrationTest`).
+- (2026-12-26 P7-10 보완) `GET /api/v1/admin/users/{userId}` 추가: 운영 엔드포인트 59 → 60, ADMIN 18 → 19. 나머지 분류는 그대로다.
 - 변경: `POST /api/v1/auth/signup`(요청 필드), `GET /api/v1/me`·`GET /api/v1/admin/admins`(응답 필드·헤더).
 - 이름 매핑(§8.1에 구현 때 추가): `nickname` ↔ `nickname`, `profile_version` → `ETag`, `profile_image_key` → 외부 노출 없음(`hasProfileImage`), `profile_image_updated_at` ↔ `profileImageUpdatedAt`.
 ### 10.6 현재 비밀번호 확인 — `POST /api/v1/me/password-verification` (2026-12-24 P7-9 보완, 이메일 인증 예외, 점검 중 차단)

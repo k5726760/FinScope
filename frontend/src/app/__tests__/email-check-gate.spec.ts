@@ -46,7 +46,8 @@ describe('인증 여부를 확인하지 못한 금융 화면', () => {
     reply = okMe()
     await until(() => expect((byText('다시 시도', '#main') as HTMLButtonElement).disabled).toBe(false))
     byText('다시 시도', '#main').click()
-    await until(() => expect(protectedCalls(calls)).toEqual(['GET /me/financial-profile']))
+    // 상단 알림의 점(P7-10)도 인증이 확인된 뒤에만 한 번 조회한다.
+    await until(() => expect(protectedCalls(calls).sort()).toEqual(['GET /me/alerts', 'GET /me/financial-profile']))
     expect(path()).toBe('/finance')
     expect(calls.indexOf('GET /me/financial-profile')).toBeGreaterThan(calls.lastIndexOf('GET /me'))
   }, TIMEOUT)

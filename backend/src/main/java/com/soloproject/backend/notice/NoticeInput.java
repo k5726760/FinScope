@@ -39,11 +39,11 @@ record NoticeInput(String title, String body, boolean pinned, Instant publishSta
         }
         text(errors, "title", "제목", request.title(), TITLE_MAX);
         text(errors, "body", "본문", request.body(), BODY_MAX);
-        Instant starts = time(errors, "publishStartsAt", "노출 시작 시각", request.publishStartsAt());
-        Instant ends = time(errors, "publishEndsAt", "노출 종료 시각", request.publishEndsAt());
+        Instant starts = time(errors, "publishStartsAt", "공개 시작 시각", request.publishStartsAt());
+        Instant ends = time(errors, "publishEndsAt", "공개 종료 시각", request.publishEndsAt());
         if (starts != null && ends != null && !ends.isAfter(starts)) {
             errors.add(FieldErrorDetail.of("publishEndsAt", "must be after publishStartsAt", InputErrorKind.RANGE,
-                    "노출 종료 시각은 노출 시작 시각보다 뒤여야 합니다. (초 단위로 비교합니다)"));
+                    "공개 종료 시각은 공개 시작 시각보다 뒤여야 합니다. (초 단위로 비교합니다)"));
         }
         if (!errors.isEmpty()) {
             throw ApiException.invalid(errors);

@@ -1,5 +1,7 @@
 package com.soloproject.backend.admin;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.soloproject.backend.admin.dto.AdminList;
+import com.soloproject.backend.admin.dto.AdminUserView;
 import com.soloproject.backend.admin.dto.AuditLogPage;
 import com.soloproject.backend.admin.dto.OpsSummary;
 import com.soloproject.backend.admin.dto.RoleChangeRequest;
@@ -31,6 +34,7 @@ import jakarta.validation.constraints.Min;
 /**
  * 관리자 API (API §9.3, SPEC §10.5, PX X7). 경로 전체가 {@code ROLE_ADMIN}(요청마다 읽은 현재 DB 역할)이어야 하고 아니면 403이다(SecurityConfig).
  * 행위자는 항상 인증 주체이고, 경로의 {@code userId}는 변경 대상 리소스 id다(AGENTS §5). 사용자 검색·목록, 다른 사용자의 금융 데이터 API는 없다.
+ * 회원 한 명 확인(2026-12-26)은 권한 부여 전에 번호가 맞는지 보기 위한 것이다.
  */
 @Tag(name = "관리자", description = "관리자 역할 변경·관리자 목록·감사 기록·운영 요약 (API §9.3). 모두 ROLE_ADMIN 필요")
 @SecurityRequirement(name = OpenApiConfig.BEARER)
@@ -39,10 +43,12 @@ public class AdminController {
 
     private final AdminRoleService roles;
     private final AdminQueryService queries;
+    private final AdminUserLookupService lookups;
 
-    public AdminController(AdminRoleService roles, AdminQueryService queries) {
+    public AdminController(AdminRoleService roles, AdminQueryService queries, AdminUserLookupService lookups) {
         this.roles = roles;
         this.queries = queries;
+        this.lookups = lookups;
     }
 
     @Operation(summary = "사용자 역할 변경",
@@ -59,6 +65,19 @@ public class AdminController {
     public RoleChangeResponse changeRole(@AuthenticationPrincipal Jwt jwt, @PathVariable long userId,
                                          @Valid @RequestBody RoleChangeRequest request, HttpServletRequest http) {
         return roles.changeRole(CurrentUser.id(jwt), userId, request.role(), RequestIdFilter.serverGeneratedRequestId(http).orElse(null));
+    }
+
+    @Operation(summary = "회원 한 명 확인(권한 부여 전)",
+            description = "회원 번호·이메일·현재 권한·이메일 인증 상태만. 아무것도 바꾸지 않는다. 권한 부여 때의 조건은 역할 변경 API가 다시 확인한다")
+    @ApiResponse(responseCode = "200", description = "userId, email, role, emailVerified (Cache-Control: no-store)")
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 회원 번호 형식 오류")
+    @ApiResponse(responseCode = "401", description = "UNAUTHORIZED")
+    @ApiResponse(responseCode = "403", description = "FORBIDDEN: 관리자가 아님")
+    @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없는 회원 또는 탈퇴한 회원(구분하지 않음)")
+    @ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS: 관리자별 15분 20회 초과(없는 회원 조회 포함, Retry-After)")
+    @GetMapping("/api/v1/admin/users/{userId}")
+    public ResponseEntity<AdminUserView> user(@AuthenticationPrincipal Jwt jwt, @PathVariable long userId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(lookups.lookup(CurrentUser.id(jwt), userId));
     }
 
     @Operation(summary = "관리자 목록", description = "관리자의 userId·이메일·지정 시각만. 페이지 없음, userId 오름차순")

@@ -20,6 +20,7 @@ export const MYPAGE_TEXT = {
   emailVerified: '인증된 이메일', // [명세] §8.2
   emailVerify: '이메일 인증하기', // [디자인]
   joined: '가입일', // [디자인]
+  userId: '회원 번호', // [승인 2026-12-26] P7-10, 읽기 전용(인증 수단으로 쓰지 않는다)
   passwordLabel: '비밀번호', // [디자인]
   passwordChange: '비밀번호 변경', // [디자인]
   devices: '로그인 관리', // [승인 2026-12-24] 모든 기기 로그아웃 줄의 이름

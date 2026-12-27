@@ -6,12 +6,14 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.soloproject.backend.admin.dto.AdminList;
+import com.soloproject.backend.admin.dto.AdminUserView;
 import com.soloproject.backend.admin.dto.AuditLogPage;
 import com.soloproject.backend.admin.dto.OpsSummary;
 import com.soloproject.backend.global.config.TimeConfig;
@@ -20,7 +22,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 관리자 조회 3종 (API §9.3, SPEC §10.5). 다른 사용자의 금융 데이터(거래·프로필·잔액·알림·분석 결과)를 읽지 않으며 그 리포지토리에 의존하지 않는다.
+ * 관리자 조회 4종 (API §9.3, SPEC §10.5). 다른 사용자의 금융 데이터(거래·프로필·잔액·알림·분석 결과)를 읽지 않으며 그 리포지토리에 의존하지 않는다.
  * 운영 요약은 집계 5종만 준다(사용자별 금액·이메일·거래 정보 없음). 관리자 목록은 관리자 본인들의 id·이메일·닉네임(PY Y1, 보조 정보)·지정 시각만
  * 준다. 닉네임은 표시용이며 권한 판정·대상 지정은 계속 userId·role이다.
  */
@@ -60,6 +62,14 @@ public class AdminQueryService {
                     granted == null ? null : display(granted.toInstant()));
         });
         return new AdminList(items);
+    }
+
+    /** 권한 부여 전 확인할 회원 한 명. 요청 제한과 로그는 {@link AdminUserLookupService}가 먼저 처리한다 */
+    @Transactional(readOnly = true)
+    public Optional<AdminUserView> user(long userId) {
+        return jdbc.query("SELECT id, email, role, email_verified_at IS NOT NULL AS email_verified FROM users WHERE id = ?",
+                (rs, n) -> new AdminUserView(rs.getLong("id"), rs.getString("email"), rs.getString("role"), rs.getBoolean("email_verified")),
+                userId).stream().findFirst();
     }
 
     @Transactional(readOnly = true)

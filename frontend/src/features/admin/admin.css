@@ -1,0 +1,172 @@
+/* 관리자 화면 공통(이 폴더에서만 scoped로 불러 쓴다). 색·간격은 기존 디자인 토큰을 따른다. */
+.page {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.page:focus {
+  outline: none;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bar__text {
+  color: var(--c-muted);
+}
+
+.state {
+  padding: 32px 4px;
+  color: var(--c-muted);
+}
+
+.done {
+  color: var(--c-select);
+  font-weight: var(--fw-semibold);
+}
+
+.note {
+  max-width: 760px;
+  color: var(--c-muted);
+}
+
+.sub {
+  color: var(--c-muted);
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  color: var(--c-ink);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+}
+
+.name:hover {
+  text-decoration: underline;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+}
+
+/* 이동 버튼(링크): BaseButton의 기본 모양과 같게. */
+.go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  padding: 9px 19px;
+  border-radius: var(--radius-control);
+  background: var(--c-brand);
+  color: #fff;
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.form {
+  display: grid;
+  gap: 20px;
+  max-width: 760px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--touch-min);
+  color: var(--c-ink);
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--c-brand);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.actions__side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--c-muted);
+}
+
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--c-ink);
+  overflow-wrap: anywhere;
+}
+
+.pre {
+  white-space: pre-line;
+}
+
+.dialog-body {
+  display: grid;
+  gap: 14px;
+  word-break: keep-all;
+}
+
+@media (max-width: 760px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .facts--row {
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 8px 20px;
+  }
+
+  .facts:not(.facts--row) dd + dt {
+    margin-top: 10px;
+  }
+
+  .actions__side {
+    margin-left: 0;
+  }
+}

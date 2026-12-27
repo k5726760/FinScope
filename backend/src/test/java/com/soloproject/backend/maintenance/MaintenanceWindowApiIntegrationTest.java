@@ -32,6 +32,17 @@ class MaintenanceWindowApiIntegrationTest extends MaintenanceApiTestSupport {
         return jdbcTemplate.queryForMap("SELECT * FROM maintenance_windows WHERE id = ?", id);
     }
 
+    /** 실행 시각과 무관하게 초가 0인 시각과 아닌 시각의 응답 형식을 고정한다. */
+    @Test
+    void responseTimesAlwaysIncludeSecondsAndMatchTheHelper() {
+        Account admin = admin("x9-admin@example.com");
+        Instant zero = Instant.parse("2030-01-01T00:05:00Z");
+        Instant nonZero = Instant.parse("2030-01-02T00:05:07Z");
+        JsonNode n = postJson(WINDOWS, windowBody("t", "b", zero, nonZero), auth(admin)).json();
+        assertThat(n.get("scheduledStartAt").asString()).isEqualTo("2030-01-01T09:05:00+09:00").isEqualTo(iso(zero));
+        assertThat(n.get("scheduledEndAt").asString()).isEqualTo("2030-01-02T09:05:07+09:00").isEqualTo(iso(nonZero));
+    }
+
     @Test
     void createUpdateCancelWithEtagsNoOpsAndAudits() {
         Account admin = admin("x9-admin@example.com");

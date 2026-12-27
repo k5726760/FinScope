@@ -1,20 +1,30 @@
 <script setup lang="ts">
 // 로그인 후 공통 셸: PC 사이드바(264px) / 태블릿(200px) / 모바일 상단 68px + 하단 내비게이션 5개 (P7_FINAL_UI_SPEC §3).
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import AppLogo from '@/components/base/AppLogo.vue'
 import AccountMenu from './AccountMenu.vue'
-import { BOTTOM_NAV, SIDE_MAIN, SIDE_NOTICE, SIDE_SETTINGS, bottomNavKey } from '@/app/navigation'
+import { pageTitle } from '@/app/pageTitle'
+import { BOTTOM_NAV, SIDE_ADMIN, SIDE_MAIN, SIDE_NOTICE, SIDE_SETTINGS, bottomNavKey } from '@/app/navigation'
+import { useAuthStore } from '@/stores/auth'
+import { useServiceStatusStore } from '@/stores/serviceStatus'
+import { useUnreadAlertsStore } from '@/stores/unreadAlerts'
 
 const route = useRoute()
-const title = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : 'FinScope'))
+const auth = useAuthStore()
+const service = useServiceStatusStore()
+const alerts = useUnreadAlertsStore()
+const title = computed(() => pageTitle.value ?? (typeof route.meta.title === 'string' ? route.meta.title : 'FinScope'))
 const isHome = computed(() => route.path === '/home')
 const activeBottom = computed(() => bottomNavKey(route.path))
 
 function isActive(to: string): boolean {
   return route.path === to || route.path.startsWith(to + '/')
 }
+
+// 로그인 뒤 한 번만 확인한다. 점검 중에는 알림을 조회할 수 없으므로 점검이 끝난 것을 안 뒤로 미룬다.
+watch([() => auth.emailVerified, () => service.status?.mode], () => void alerts.ensure(), { immediate: true })
 </script>
 
 <template>
@@ -46,6 +56,15 @@ function isActive(to: string): boolean {
         </RouterLink>
       </nav>
       <RouterLink
+        v-if="auth.isAdmin"
+        :to="SIDE_ADMIN.to"
+        class="nav-item nav-item--admin"
+        :class="{ 'is-active': isActive(SIDE_ADMIN.to) }"
+        :aria-current="isActive(SIDE_ADMIN.to) ? 'page' : undefined"
+      >
+        <AppIcon :name="SIDE_ADMIN.icon" />{{ SIDE_ADMIN.label }}
+      </RouterLink>
+      <RouterLink
         :to="SIDE_SETTINGS.to"
         class="nav-item nav-item--settings"
         :class="{ 'is-active': isActive(SIDE_SETTINGS.to) }"
@@ -62,8 +81,9 @@ function isActive(to: string): boolean {
         </RouterLink>
         <h1 class="topbar__title" :class="{ 'topbar__title--home': isHome }">{{ title }}</h1>
         <div class="topbar__actions">
-          <RouterLink to="/alerts" class="icon-button" aria-label="알림">
+          <RouterLink to="/alerts" class="icon-button" :aria-label="alerts.unread ? '알림, 읽지 않은 알림 있음' : '알림'">
             <AppIcon name="bell" />
+            <span v-if="alerts.unread" class="icon-button__dot" aria-hidden="true" />
           </RouterLink>
           <AccountMenu />
         </div>
@@ -166,6 +186,14 @@ function isActive(to: string): boolean {
   border-radius: 0;
 }
 
+.nav-item--admin {
+  margin-top: auto;
+}
+
+.nav-item--admin + .nav-item--settings {
+  margin-top: 3px;
+}
+
 .layout {
   margin-left: var(--sidebar-w);
   min-width: 0;
@@ -202,6 +230,7 @@ function isActive(to: string): boolean {
 }
 
 .icon-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -209,6 +238,17 @@ function isActive(to: string): boolean {
   height: var(--touch-min);
   border-radius: 50%;
   color: var(--c-body);
+}
+
+.icon-button__dot {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: var(--c-brand);
 }
 
 .icon-button:hover {

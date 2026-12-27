@@ -52,12 +52,15 @@ class FixedWindowRateLimiterUnitTest {
         // 2026-12-24: 현재 비밀번호 확인 사용자 15분 10회
         assertThat(RateLimitPolicy.PASSWORD_VERIFICATION_USER).extracting(RateLimitPolicy::kind, RateLimitPolicy::limit,
                 RateLimitPolicy::window).containsExactly(RateLimitPolicy.Kind.KEYED, 10, Duration.ofMinutes(15));
-        // 전체 버킷 6개, 개별 정책(= overflow 버킷) 7개 (의도된 변경: PY Y2 5 → 6, 2026-12-24 현재 비밀번호 확인 6 → 7)
+        // 2026-12-26: 관리자의 회원 확인 관리자별 15분 20회
+        assertThat(RateLimitPolicy.ADMIN_USER_LOOKUP_USER).extracting(RateLimitPolicy::kind, RateLimitPolicy::limit,
+                RateLimitPolicy::window).containsExactly(RateLimitPolicy.Kind.KEYED, 20, Duration.ofMinutes(15));
+        // 전체 버킷 6개, 개별 정책(= overflow 버킷) 8개 (의도된 변경: PY Y2 5 → 6, 2026-12-24 현재 비밀번호 확인 6 → 7, 2026-12-26 회원 확인 7 → 8)
         assertThat(java.util.Arrays.stream(RateLimitPolicy.values())
                 .filter(p -> p.kind() == RateLimitPolicy.Kind.ENDPOINT_TOTAL)).hasSize(6);
         assertThat(java.util.Arrays.stream(RateLimitPolicy.values())
-                .filter(p -> p.kind() == RateLimitPolicy.Kind.KEYED)).hasSize(7);
-        assertThat(limiter.fixedEntries()).isEqualTo(13);   // PY Y2: 11 → 12, 2026-12-24: 12 → 13
+                .filter(p -> p.kind() == RateLimitPolicy.Kind.KEYED)).hasSize(8);
+        assertThat(limiter.fixedEntries()).isEqualTo(14);   // PY Y2: 11 → 12, 2026-12-24: 12 → 13, 2026-12-26: 13 → 14
         assertThat(FixedWindowRateLimiter.MAX_KEYS).isEqualTo(10_000);
     }
 
@@ -287,7 +290,7 @@ class FixedWindowRateLimiterUnitTest {
         RateLimiterTestAccess.reset(limiter);
         assertThat(limiter.trackedKeyCount()).isZero();
         assertThat(limiter.keyedEntries()).isZero();
-        assertThat(limiter.fixedEntries()).isEqualTo(13);   // PY Y2: 11 → 12, 2026-12-24: 12 → 13
+        assertThat(limiter.fixedEntries()).isEqualTo(14);   // PY Y2: 11 → 12, 2026-12-24: 12 → 13, 2026-12-26: 13 → 14
         assertThat(limiter.currentCount(RateLimitPolicy.LOGIN_TOTAL, null)).isZero();
         assertThat(limiter.tryAcquire(RateLimitPolicy.LOGIN_IP, "a").allowed()).isTrue();
     }

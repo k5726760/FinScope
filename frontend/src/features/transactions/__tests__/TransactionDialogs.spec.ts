@@ -307,6 +307,30 @@ describe('거래 상세 대화상자', () => {
     expect(document.activeElement?.tagName).toBe('H2')
   })
 
+  it('loaded: 처음 조회가 실패하면 보내지 않고, [다시 시도]로 불러오면 한 번 보낸다', async () => {
+    vi.mocked(fetchTransaction).mockRejectedValueOnce(http(500, 'INTERNAL_ERROR')).mockResolvedValueOnce({ item: detail(), etag: '"3"' })
+    const w = await mountDetail()
+    expect(w.emitted('loaded')).toBeUndefined()
+    await press('다시 시도')
+    expect(w.emitted('loaded')).toHaveLength(1)
+  })
+
+  it('loaded: 없는 거래면 보내지 않는다', async () => {
+    vi.mocked(fetchTransaction).mockRejectedValue(http(404, 'RESOURCE_NOT_FOUND'))
+    const w = await mountDetail()
+    expect(w.emitted('loaded')).toBeUndefined()
+  })
+
+  it('loaded: 창을 닫은 뒤 도착한 응답에는 보내지 않는다', async () => {
+    const d = deferred<{ item: TransactionDetail; etag: string }>()
+    vi.mocked(fetchTransaction).mockReturnValue(d.promise)
+    const w = await mountDetail()
+    w.unmount()
+    d.resolve({ item: detail(), etag: '"3"' })
+    await flushPromises()
+    expect(w.emitted('loaded')).toBeUndefined()
+  })
+
   it('파일 거래는 수정·삭제 버튼 없이 안내, 지출 유형은 변경할 수 있다', async () => {
     vi.mocked(fetchTransaction).mockResolvedValue({ item: detail({ source: 'CSV', editable: false, accountName: null }), etag: '"3"' })
     await mountDetail()
@@ -360,6 +384,7 @@ describe('거래 상세 대화상자', () => {
     expect(input('금액').value).toBe('20,000')
     expect(dlg().textContent).toContain('최신 내용을 불러왔습니다.')
     expect(w.emitted('changed')?.[0]).toEqual(['refreshed'])
+    expect(w.emitted('loaded')).toHaveLength(1)
     expect(document.activeElement).toBe(input('거래일'))
     await type('금액', '21000')
     await submitCreate()

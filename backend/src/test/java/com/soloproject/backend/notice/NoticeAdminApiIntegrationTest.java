@@ -44,6 +44,17 @@ class NoticeAdminApiIntegrationTest extends NoticeApiTestSupport {
         assertThat(auditCount()).isEqualTo(auditBefore);
     }
 
+    /** 실행 시각과 무관하게 초가 0인 시각과 아닌 시각의 응답 형식을 고정한다(2026-12-26 정각 분에 실패한 결함의 재현). */
+    @Test
+    void responseTimesAlwaysIncludeSecondsAndMatchTheHelper() {
+        Account admin = admin("x8-admin@example.com");
+        Instant zero = Instant.parse("2030-01-01T00:05:00Z");
+        Instant nonZero = Instant.parse("2030-01-02T00:05:07Z");
+        JsonNode n = create(admin, body("t", "b", false, zero, nonZero)).json();
+        assertThat(n.get("publishStartsAt").asString()).isEqualTo("2030-01-01T09:05:00+09:00").isEqualTo(iso(zero));
+        assertThat(n.get("publishEndsAt").asString()).isEqualTo("2030-01-02T09:05:07+09:00").isEqualTo(iso(nonZero));
+    }
+
     @Test
     void createReturns201DraftWithEtagAndAuditWithoutContent() {
         Account admin = admin("x8-admin@example.com");
