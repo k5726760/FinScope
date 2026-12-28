@@ -816,7 +816,7 @@ onBeforeUnmount(() => {
   width: 100%;
   min-height: var(--touch-min);
   padding: 10px 14px;
-  border: 1px solid var(--c-input);
+  border: 1px solid var(--c-field);
   border-radius: var(--radius-control);
   background: #fff;
   color: var(--c-ink);

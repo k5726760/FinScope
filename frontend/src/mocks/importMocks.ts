@@ -115,7 +115,7 @@ function historyPage(token: string, params: Record<string, unknown>): ImportMock
   const more = typeof params.cursor === 'string'
   const s = historyScenario
   if (s === 'error' || (s === 'moreError' && more)) return { status: 0, network: true, delayMs: 200 }
-  if (s === 'serverError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+  if (s === 'serverError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
   if (s === 'busy' || (s === 'moreBusy' && more)) return err(503, 'SERVICE_STATUS_UNAVAILABLE', BUSY, { 'retry-after': '15' })
   if (s === 'tooMany') return err(429, 'TOO_MANY_REQUESTS', '요청이 많습니다. 잠시 후 다시 시도해 주세요.', { 'retry-after': '15' })
   const all = owned(token)
@@ -244,7 +244,7 @@ export function handleImportMock(
   if (scenario === 'inProgress') return { ...err(409, 'IMPORT_IN_PROGRESS', '현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요.'), upload }
   if (scenario === 'headerMismatch') return { ...err(400, 'INVALID_FILE_FORMAT', '선택한 데이터 유형과 CSV 파일의 형식이 일치하지 않습니다.'), upload }
   if (scenario === 'tooMany') return { ...err(429, 'TOO_MANY_REQUESTS', '요청이 많습니다. 잠시 후 다시 시도해 주세요.', { 'retry-after': '15' }), upload }
-  if (scenario === 'serverError') return { ...err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.'), upload }
+  if (scenario === 'serverError') return { ...err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'), upload }
   const fileKey = `${file.name}|${file.size}`
   const same = imports.find((m) => m.token === token && m.fileKey === fileKey && statusOf(m) === 'COMPLETED')
   if (same) return { status: 200, data: { importId: same.id, status: 'COMPLETED', duplicateOf: same.id }, delayMs: 300, upload }

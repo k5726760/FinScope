@@ -61,7 +61,7 @@ describe('로그인 화면', () => {
     await flushPromises()
     expect(useAuthStore().token).toBeNull()
     expect(router.currentRoute.value.path).toBe('/login')
-    expect(wrapper.find('.auth__form-error').text()).toBe('서버 오류가 발생했습니다.')
+    expect(wrapper.find('.auth__form-error').text()).toBe('서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
   })
 
   it('401은 서버 문구를 폼 오류(role=alert)로 보여 주고 세션을 만들지 않는다', async () => {

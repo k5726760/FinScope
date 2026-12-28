@@ -33,7 +33,7 @@ let override: Record<string, Ask | undefined>
 let wrapper: VueWrapper | null
 let router: Router
 
-const error = (status: number, code: string, message = '서버 오류가 발생했습니다.', headers?: Record<string, string>): Reply => ({ status, data: { code, message }, headers })
+const error = (status: number, code: string, message = '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', headers?: Record<string, string>): Reply => ({ status, data: { code, message }, headers })
 const FAIL = () => error(500, 'INTERNAL_ERROR')
 const count = (url: string, period?: string) => calls.filter((c) => c.url === url && (period === undefined || c.params.period === period)).length
 function real(url: string, params: Record<string, unknown>, token = A): Reply {
@@ -273,7 +273,7 @@ describe('일일 예산 7일', () => {
   })
 
   it('재무정보가 없어도 소비는 보여 주고 예산 자리에서만 등록을 안내한다', async () => {
-    override[S3] = () => error(422, 'PROFILE_REQUIRED', '재무 프로필을 먼저 등록하세요.')
+    override[S3] = () => error(422, 'PROFILE_REQUIRED', '재무정보를 먼저 등록해 주세요.')
     await open()
     expect(text('budget')).toContain('재무정보를 등록하면 잔액 전망과 예산을 확인할 수 있습니다.')
     expect(card('budget').querySelector('a')!.getAttribute('href')).toBe('/finance')

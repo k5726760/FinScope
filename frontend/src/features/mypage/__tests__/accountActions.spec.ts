@@ -66,7 +66,7 @@ describe.each(CASES)('$name', ({ api, open, go, path, notice, unknown }) => {
   it.each([
     ['연결 실패', new ApiError({ kind: 'network' })],
     ['시간 초과', new ApiError({ kind: 'timeout' })],
-    ['500', httpError(500, 'INTERNAL_ERROR', '서버 오류')],
+    ['500', httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')],
     ['code 없는 502', httpError(502, null, null)],
     ['204가 아닌 성공', new ApiContractError('x')],
   ])('결과를 알 수 없으면 완료로 보이지 않고 다시 보내지 않는다: %s', async (_n, error) => {
@@ -74,6 +74,8 @@ describe.each(CASES)('$name', ({ api, open, go, path, notice, unknown }) => {
     await open()
     await press(go, dialog()!)
     expect(dialog()!.textContent).toContain(unknown)
+    // 이미 처리됐을 수 있으므로 서버 문구의 재시도 안내를 보여 주지 않는다.
+    expect(dialog()!.textContent).not.toContain('다시 시도')
     expect(document.querySelectorAll('input[type="password"]')).toHaveLength(0)
     expect(m.auth.token).not.toBeNull()
     expect(takeFlowNotice()).toBeNull()
@@ -148,6 +150,33 @@ describe('비밀번호 입력', () => {
     expect(m.auth.token).not.toBeNull()
   })
 
+  it('현재 비밀번호가 틀리면 그 칸만 비우고 새 비밀번호 두 칸은 유지한다. 고쳐서 다시 보낼 수 있다', async () => {
+    vi.mocked(changePassword).mockRejectedValueOnce(httpError(400, 'CURRENT_PASSWORD_MISMATCH', '현재 비밀번호와 일치하지 않습니다. 다시 입력해 주세요.'))
+    await openPassword()
+    await press('변경', dialog()!)
+    expect(['currentPassword', 'newPassword', 'newPasswordConfirm'].map(inputValue)).toEqual(['', '새로운 값1', '새로운 값1'])
+    vi.mocked(changePassword).mockResolvedValue()
+    await fill('currentPassword', '맞는 값')
+    await press('변경', dialog()!)
+    expect(vi.mocked(changePassword).mock.calls).toEqual([
+      [' 지금 값 ', '새로운 값1'],
+      ['맞는 값', '새로운 값1'],
+    ])
+  })
+
+  it.each([
+    ['새 비밀번호 형식 오류', httpError(400, 'INVALID_REQUEST', '입력 오류', { fieldErrors: [{ field: 'newPassword', reason: 'x', message: '서버 문구: 규칙' }] })],
+    ['현재 비밀번호 형식 오류', httpError(400, 'INVALID_REQUEST', '입력 오류', { fieldErrors: [{ field: 'currentPassword', reason: 'x', message: '서버 문구: 필수' }] })],
+    ['요청 제한', httpError(429, 'TOO_MANY_REQUESTS', '시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.', { retryAfterSeconds: 30 })],
+    ['처리 지연', httpError(503, 'RESOURCE_BUSY', '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.', { retryAfterSeconds: 5 })],
+  ])('불일치가 아닌 거부는 입력을 비우지 않는다: %s', async (_n, error) => {
+    vi.mocked(changePassword).mockRejectedValue(error)
+    await openPassword()
+    await press('변경', dialog()!)
+    expect(['currentPassword', 'newPassword', 'newPasswordConfirm'].map(inputValue)).toEqual([' 지금 값 ', '새로운 값1', '새로운 값1'])
+    expect(changePassword).toHaveBeenCalledTimes(1)
+  })
+
   it('취소하고 다시 열면 비어 있다', async () => {
     await openPassword()
     await press('취소')
@@ -196,7 +225,7 @@ describe('탈퇴 전 비밀번호 확인', () => {
   it.each([
     ['연결 실패', new ApiError({ kind: 'network' })],
     ['시간 초과', new ApiError({ kind: 'timeout' })],
-    ['500', httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')],
+    ['500', httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')],
     ['204가 아닌 성공', new ApiContractError('x')],
     ['점검 중 503', httpError(503, 'SERVICE_MAINTENANCE', '서비스 점검 중입니다.')],
   ])('확인하지 못하면 다음으로 가지 않고, 탈퇴 결과를 알 수 없다고 하지 않으며 다시 보내지 않는다: %s', async (_n, error) => {
@@ -302,7 +331,7 @@ describe('탈퇴 안전장치', () => {
     await press('회원 탈퇴', dialog()!)
     expect(dialog()!.querySelector('h2')?.textContent).toBe('탈퇴 처리 결과를 확인할 수 없습니다.')
     const detail = document.getElementById(dialog()!.getAttribute('aria-describedby')!)
-    expect(detail?.textContent).toBe('이 창을 닫으면 로그아웃됩니다.\n다시 로그인해 계정 상태를 확인해 주세요.')
+    expect(detail?.textContent).toBe('이 창을 닫으면 로그아웃됩니다.\n다시 로그인한 뒤 계정 상태를 확인해 주세요.')
     expect(m.auth.token).not.toBeNull()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushPromises()

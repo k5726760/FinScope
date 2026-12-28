@@ -290,7 +290,7 @@ class EmailVerificationServiceUnitTest {
             when(accountTokens.consume(USER, TOKEN, AccountTokenPurpose.EMAIL_VERIFICATION)).thenReturn(Optional.empty());
             ApiException e = catchThrowableOfType(ApiException.class, () -> writer.confirm(TOKEN));
             assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_TOKEN);
-            assertThat(e.getMessage()).isEqualTo("유효하지 않거나 만료된 인증 토큰입니다.").doesNotContain(TOKEN);
+            assertThat(e.getMessage()).isEqualTo("링크가 만료되었거나 사용할 수 없습니다.").doesNotContain(TOKEN);
             verify(users, never()).markEmailVerified(anyLong(), any());
         }
 

@@ -45,7 +45,7 @@ describe('인증 오류 표시 변환', () => {
 
   it('401·500은 서버 문구, 네트워크 오류는 네트워크 문구, 취소·이전 세션은 무시', () => {
     expect(toAuthFeedback(httpErr(401, 'INVALID_CREDENTIALS', '이메일 또는 비밀번호가 올바르지 않습니다.'), []).form).toBe('이메일 또는 비밀번호가 올바르지 않습니다.')
-    expect(toAuthFeedback(httpErr(500, 'INTERNAL_ERROR', null), []).form).toBe('서버 오류가 발생했습니다.')
+    expect(toAuthFeedback(httpErr(500, 'INTERNAL_ERROR', null), []).form).toBe('서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
     expect(toAuthFeedback(new ApiError({ kind: 'network' }), []).form).toBe('네트워크 연결을 확인한 뒤 다시 시도해 주세요.')
     expect(toAuthFeedback(new ApiError({ kind: 'stale' }), []).ignore).toBe(true)
     expect(toAuthFeedback(new ApiError({ kind: 'canceled' }), []).ignore).toBe(true)

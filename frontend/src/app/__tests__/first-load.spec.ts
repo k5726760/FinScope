@@ -81,6 +81,41 @@ describe('첫 진입에서 이동이 끝나기 전', () => {
   }, TIMEOUT)
 })
 
+describe('첫 화면을 기다리는 동안(P7-11C2 R2)', () => {
+  const notice = () => document.querySelector('.first-wait')?.textContent?.trim()
+
+  it('1초가 지나면 불러오는 중, 10초가 지나면 늦어진다고 알리고, 다시 요청하지 않는다', async () => {
+    const hold = holdStatus()
+    vi.useFakeTimers()
+    try {
+      const { calls } = await bootApp('/', hold.server, null)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(notice()).toBe('')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(notice()).toBe('화면을 불러오고 있습니다.')
+      await vi.advanceTimersByTimeAsync(9_000)
+      expect(notice()).toBe('화면을 불러오는 데 시간이 걸리고 있습니다.잠시만 더 기다려 주세요.')
+      expect(q('.first-wait').getAttribute('role')).toBe('status')
+      expect(calls).toEqual(['GET /service-status'])
+    } finally {
+      vi.useRealTimers()
+    }
+    hold.release()
+    await until(() => expect(shell()).toBe('public'))
+    expect(document.querySelector('.first-wait')).toBeNull()
+  }, TIMEOUT)
+
+  it('첫 화면이 바로 열리면 안내가 나타나지 않는다', async () => {
+    const texts: string[] = []
+    const observer = new MutationObserver(() => texts.push(notice() ?? ''))
+    observer.observe(document.documentElement, { childList: true, subtree: true })
+    await bootApp('/', () => undefined, null)
+    await until(() => expect(shell()).toBe('public'))
+    observer.disconnect()
+    expect(texts.join('')).toBe('')
+  }, TIMEOUT)
+})
+
 describe('첫 이동이 오류로 끝났을 때(화면 파일을 불러오지 못함)', () => {
   it.each([
     ['비로그인', null, 'public'],

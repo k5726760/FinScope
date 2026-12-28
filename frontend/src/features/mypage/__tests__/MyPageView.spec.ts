@@ -218,7 +218,7 @@ describe('닉네임', () => {
     await press('변경', dialog()!)
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
     await router.push('/home')
-    expect(ask).toHaveBeenCalledExactlyOnceWith('처리 중입니다. 화면을 나가면 결과를 확인하지 못할 수 있습니다.')
+    expect(ask).toHaveBeenCalledExactlyOnceWith('처리 중입니다. 화면을 나가면 결과를 확인하지 못할 수 있습니다. 나가시겠습니까?')
     expect(router.currentRoute.value.path).toBe('/mypage')
   })
 })

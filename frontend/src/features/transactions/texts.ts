@@ -88,7 +88,7 @@ export const TX_EDIT_TEXT = {
   registerButton: '＋ 거래 등록',
   importLink: 'CSV 업로드',
   submitCreate: '등록',
-  saving: '저장하는 중',
+  saving: '저장 중…',
   detailTitle: '거래 상세',
   editTitle: '거래 수정',
   openDetail: '상세 보기',
@@ -130,6 +130,7 @@ export const TX_EDIT_TEXT = {
   similarBack: '입력 내용 확인',
   similarProceed: '그대로 등록',
   // 닫기 확인
+  leaveConfirm: '저장하지 않은 변경 내용이 있습니다. 이 화면을 나가시겠습니까?', // [P7-4]와 같은 문구
   discardTitle: '입력한 내용을 저장하지 않고 닫을까요?',
   discardDetail: '닫으면 지금까지 입력한 내용이 사라집니다.',
   discardKeep: '계속 입력',
@@ -201,6 +202,11 @@ export const TX_EDIT_TEXT = {
   reloadedTitle: '최신 내용을 불러왔습니다.',
   reloadedDetail: '필요한 내용을 다시 수정해 주세요.',
   reloadedViewDetail: '내용을 확인한 뒤 다시 시도해 주세요.',
+  // 결과를 모르는 저장 뒤 최신 내용 확인(P7-11C2). 읽은 값으로 저장의 성공 여부를 단정하지 않는다.
+  latestLabel: '저장된 내용',
+  latestSame: '저장된 내용이 입력한 내용과 같습니다.',
+  latestDiffers: '저장된 내용이 입력한 내용과 다릅니다. 입력한 내용은 그대로 있으니 비교한 뒤 저장해 주세요.',
+  checkFailed: '최신 내용을 불러오지 못했습니다.',
   reloadFailed: '최신 내용을 불러오지 못했습니다. 다시 시도해 주세요.',
   // 삭제
   deleteTitle: '이 거래를 삭제할까요?',
@@ -228,7 +234,7 @@ export const TX_EDIT_TEXT = {
   classifiedNoneDetail: '이미 같은 지출 유형으로 확정되어 있습니다.',
   classifyTitle: '지출 유형 변경',
   // 수정 중 나가기 확인
-  discardEditTitle: '수정한 내용을 저장하지 않을까요?',
+  discardEditTitle: '수정한 내용을 저장하지 않고 닫을까요?',
   discardEditDetail: '지금까지 수정한 내용이 사라집니다.',
   discardEditYes: '저장하지 않기',
   discardKeepEdit: '계속 수정',

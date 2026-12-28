@@ -1,5 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiError } from '@/api/errors'
 import type { CategoryItem, TransactionDetail } from '@/api/types'
@@ -221,7 +222,7 @@ describe('거래 등록 대화상자', () => {
     await mountCreate()
     await fillValid()
     await submitCreate()
-    expect(btn('저장하는 중')?.disabled).toBe(true)
+    expect(btn('저장 중…')?.disabled).toBe(true)
     expect((dlg().querySelector('fieldset') as HTMLFieldSetElement).disabled).toBe(true)
     expect((dlg().querySelector('button[aria-label="닫기"]') as HTMLButtonElement).disabled).toBe(true)
     await submitCreate()
@@ -619,14 +620,14 @@ describe('거래 상세 대화상자', () => {
 
   it('B9: 수정 실패(500)는 "수정하지 못했다"가 주 문장, 서버 문구와 오류 확인 번호는 보조', async () => {
     vi.mocked(fetchTransaction).mockResolvedValue({ item: detail(), etag: '"3"' })
-    vi.mocked(updateTransaction).mockRejectedValue(http(500, 'INTERNAL_ERROR', { serverMessage: '서버 오류가 발생했습니다.' }))
+    vi.mocked(updateTransaction).mockRejectedValue(http(500, 'INTERNAL_ERROR', { serverMessage: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' }))
     await mountDetail()
     await press('수정')
     await type('결제 수단', '카드')
     await submitCreate()
     const texts = Array.from(dlg().querySelectorAll('.txv-feedback p')).map((p) => p.textContent?.trim())
     expect(texts[0]).toBe('거래를 수정하지 못했습니다.')
-    expect(texts).toContain('서버 오류가 발생했습니다.')
+    expect(texts).toContain('서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
     expect(dlg().textContent).toContain('오류 확인 번호: t-1')
   })
 
@@ -656,9 +657,207 @@ describe('거래 상세 대화상자', () => {
     await type('거래 내용', '저녁 식사')
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await flushPromises()
-    expect(dlg().textContent).toContain('수정한 내용을 저장하지 않을까요?')
+    expect(dlg().textContent).toContain('수정한 내용을 저장하지 않고 닫을까요?')
     expect(document.activeElement?.textContent?.trim()).toBe('계속 수정')
     await press('저장하지 않고 닫기')
     expect(w.emitted('close')).toHaveLength(1)
+  })
+})
+
+describe('저장하지 않은 입력 보호(P7-11C2 M3)', () => {
+  afterEach(() => vi.mocked(window.confirm).mockRestore())
+  const LEAVE = '저장하지 않은 변경 내용이 있습니다. 이 화면을 나가시겠습니까?'
+  /** 새로고침·탭 닫기 때 브라우저가 보내는 이벤트. 막았으면 true */
+  function unloadBlocked(): boolean {
+    const e = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(e)
+    return e.defaultPrevented
+  }
+  async function mountInRoute(kind: 'create' | 'edit') {
+    vi.mocked(fetchTransaction).mockResolvedValue({ item: detail(), etag: '"3"' })
+    const props = { categories: CATS, categoriesFailed: false, today: TODAY }
+    const Page = {
+      render: () => (kind === 'create' ? h(TransactionCreateDialog, props) : h(TransactionDetailDialog, { ...props, transactionId: 7 })),
+    }
+    const r = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/transactions', component: Page },
+        { path: '/:p(.*)*', component: { template: '<div />' } },
+      ],
+    })
+    await r.push('/home')
+    await r.push('/transactions')
+    const w = mount({ template: '<RouterView />' }, { global: { plugins: [r] }, attachTo: document.body })
+    mounted.push(w)
+    await flushPromises()
+    if (kind === 'edit') await press('수정')
+    return r
+  }
+
+  it.each(['create', 'edit'] as const)('%s: 바꾼 내용이 없으면 묻지 않는다', async (kind) => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const r = await mountInRoute(kind)
+    expect(unloadBlocked()).toBe(false)
+    await r.push('/alerts')
+    expect(r.currentRoute.value.path).toBe('/alerts')
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it.each(['create', 'edit'] as const)('%s: 바꾼 뒤 이동·뒤로 가기는 확인하고, 취소하면 입력이 남는다', async (kind) => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const r = await mountInRoute(kind)
+    await type('거래 내용', '저녁 식사')
+    expect(unloadBlocked()).toBe(true)
+    await r.push('/alerts')
+    r.back()
+    await flushPromises()
+    expect(ask.mock.calls).toEqual([[LEAVE], [LEAVE]])
+    expect(r.currentRoute.value.path).toBe('/transactions')
+    expect(input('거래 내용').value).toBe('저녁 식사')
+    ask.mockReturnValue(true)
+    await r.push('/alerts')
+    expect(r.currentRoute.value.path).toBe('/alerts')
+    expect(unloadBlocked()).toBe(false)
+  })
+
+  it('값을 원래대로 돌리면 묻지 않는다', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const r = await mountInRoute('edit')
+    await type('거래 내용', '저녁 식사')
+    await type('거래 내용', '점심 식사')
+    expect(unloadBlocked()).toBe(false)
+    await r.push('/alerts')
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it('저장에 성공한 뒤에는 묻지 않는다', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    vi.mocked(updateTransaction).mockResolvedValue({ item: detail({ description: '저녁 식사', version: 4 }), etag: '"4"', possibleDuplicates: [] } as never)
+    const r = await mountInRoute('edit')
+    await type('거래 내용', '저녁 식사')
+    await submitCreate()
+    expect(unloadBlocked()).toBe(false)
+    await r.push('/alerts')
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it.each(['/login', '/verify-required', '/maintenance'])('로그아웃·점검 같은 강제 이동(%s)은 막지 않는다', async (path) => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const r = await mountInRoute('edit')
+    await type('거래 내용', '저녁 식사')
+    await r.push(path)
+    expect(r.currentRoute.value.path).toBe(path)
+    expect(ask).not.toHaveBeenCalled()
+  })
+})
+
+describe('수정 결과를 알 수 없을 때(P7-11C2 M4)', () => {
+  async function uncertainEdit() {
+    vi.mocked(fetchTransaction).mockResolvedValueOnce({ item: detail(), etag: '"3"' })
+    vi.mocked(updateTransaction).mockRejectedValueOnce(new ApiError({ kind: 'timeout' }))
+    const w = await mountDetail()
+    await press('수정')
+    await type('거래 내용', '저녁 식사')
+    await submitCreate()
+    expect(dlg().textContent).toContain('응답을 받지 못해 처리 결과를 확인할 수 없습니다.')
+    expect(document.activeElement?.textContent?.trim()).toBe('최신 내용 불러오기')
+    return w
+  }
+
+  it('지출 유형 변경의 결과를 몰라도 [최신 내용 불러오기]로 포커스하고, 다시 보내지 않고 조회만 한다', async () => {
+    vi.mocked(fetchTransaction).mockResolvedValue({ item: detail(), etag: '"3"' })
+    vi.mocked(confirmExpenseType).mockReset().mockRejectedValueOnce(new ApiError({ kind: 'timeout' }))
+    await mountDetail()
+    await press('지출 유형 변경')
+    ;(dlg().querySelector('input[value="FIXED"]') as HTMLInputElement).click()
+    await flushPromises()
+    await submitCreate()
+    expect(dlg().textContent).toContain('응답을 받지 못해 처리 결과를 확인할 수 없습니다.')
+    expect(document.activeElement?.textContent?.trim()).toBe('최신 내용 불러오기')
+    await press('최신 내용 불러오기')
+    expect(fetchTransaction).toHaveBeenCalledTimes(2)
+    expect(confirmExpenseType).toHaveBeenCalledTimes(1)
+    expect(dlg().textContent).toContain('최신 내용을 불러왔습니다.')
+  })
+
+  it('최신 내용이 입력과 다르면 입력을 지우지 않고 비교해 보여 주며, 저절로 다시 보내지 않는다', async () => {
+    const w = await uncertainEdit()
+    vi.mocked(fetchTransaction).mockResolvedValueOnce({ item: detail({ version: 5, amount: 13_000 }), etag: '"5"' })
+    await press('최신 내용 불러오기')
+    expect(fetchTransaction).toHaveBeenCalledTimes(2)
+    expect(updateTransaction).toHaveBeenCalledTimes(1)
+    expect(dlg().textContent).toContain('저장된 내용이 입력한 내용과 다릅니다.')
+    expect(dlg().querySelector('dl[aria-label="저장된 내용"]')?.textContent).toContain('13,000원')
+    expect(dlg().textContent).not.toMatch(/저장했습니다|저장되지 않았습니다/)
+    expect(input('거래 내용').value).toBe('저녁 식사')
+    expect(w.emitted('changed')).toEqual([['updated']])
+    // 다시 저장은 사용자가 눌렀을 때만, 확인한 최신 버전으로 보낸다.
+    vi.mocked(updateTransaction).mockRejectedValueOnce(http(409, 'CONCURRENT_MODIFICATION'))
+    await submitCreate()
+    expect(updateTransaction).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(updateTransaction).mock.calls[1]).toContain('"5"')
+  })
+
+  it('[최신 내용으로 바꾸기]를 눌러야 입력을 바꾼다', async () => {
+    await uncertainEdit()
+    vi.mocked(fetchTransaction).mockResolvedValueOnce({ item: detail({ version: 5, description: '회식' }), etag: '"5"' })
+    await press('최신 내용 불러오기')
+    ;(dlg().querySelector('.txv-take') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(input('거래 내용').value).toBe('회식')
+    expect(updateTransaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('최신 내용이 입력과 같으면 같다고만 알리고 성공으로 단정하지 않는다', async () => {
+    await uncertainEdit()
+    vi.mocked(fetchTransaction).mockResolvedValueOnce({ item: detail({ version: 4, description: '저녁 식사' }), etag: '"4"' })
+    await press('최신 내용 불러오기')
+    expect(dlg().textContent).toContain('저장된 내용이 입력한 내용과 같습니다.')
+    expect(dlg().textContent).not.toMatch(/저장했습니다|수정했습니다/)
+    expect(dlg().querySelector('.txv-take')).toBeNull()
+  })
+
+  it('조회 실패는 결과 불명과 따로 알리고 입력을 남기며, 다시 확인할 수 있다', async () => {
+    await uncertainEdit()
+    vi.mocked(fetchTransaction).mockRejectedValueOnce(http(500, 'INTERNAL_ERROR'))
+    await press('최신 내용 불러오기')
+    expect(dlg().textContent).toContain('응답을 받지 못해 처리 결과를 확인할 수 없습니다.')
+    expect(dlg().textContent).toContain('최신 내용을 불러오지 못했습니다.')
+    expect(input('거래 내용').value).toBe('저녁 식사')
+    expect(document.activeElement?.textContent?.trim()).toBe('최신 내용 불러오기')
+    expect(updateTransaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('429면 대기 시간 동안 다시 조회하지 못한다', async () => {
+    await uncertainEdit()
+    vi.mocked(fetchTransaction).mockRejectedValueOnce(http(429, 'TOO_MANY_REQUESTS', { retryAfterSeconds: 30 }))
+    await press('최신 내용 불러오기')
+    expect(btn('최신 내용 불러오기')!.disabled).toBe(true)
+    expect(dlg().textContent).toContain('최신 내용을 불러오지 못했습니다.')
+    btn('최신 내용 불러오기')!.click()
+    expect(fetchTransaction).toHaveBeenCalledTimes(2)
+  })
+
+  it('거래가 없으면 없다고 알리고 저장할 수 없다', async () => {
+    await uncertainEdit()
+    vi.mocked(fetchTransaction).mockRejectedValueOnce(http(404, 'RESOURCE_NOT_FOUND'))
+    await press('최신 내용 불러오기')
+    expect(dlg().textContent).toContain('서버 RESOURCE_NOT_FOUND')
+    expect(btn('저장')).toBeUndefined()
+    expect(updateTransaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('연달아 눌러도 한 번만 조회한다', async () => {
+    await uncertainEdit()
+    const d = deferred<Awaited<ReturnType<typeof fetchTransaction>>>()
+    vi.mocked(fetchTransaction).mockReturnValueOnce(d.promise)
+    const b = btn('최신 내용 불러오기')!
+    b.click()
+    b.click()
+    await flushPromises()
+    expect(fetchTransaction).toHaveBeenCalledTimes(2)
+    d.resolve({ item: detail({ version: 4 }), etag: '"4"' })
+    await flushPromises()
   })
 })

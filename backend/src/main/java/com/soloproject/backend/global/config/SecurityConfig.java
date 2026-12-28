@@ -64,6 +64,8 @@ public class SecurityConfig {
 
     /** PX X4 비밀번호 재설정 요청 (인증 불필요, API §9.2) */
     public static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/auth/password-reset/request";
+    /** 비밀번호 재설정 링크 확인 (인증 불필요, API §9.2). 토큰을 소비하지 않는다 */
+    public static final String PASSWORD_RESET_VERIFICATION_PATH = "/api/v1/auth/password-reset/verification";
     /** PX X4 비밀번호 재설정 확인 (인증 불필요, API §9.2) */
     public static final String PASSWORD_RESET_CONFIRM_PATH = "/api/v1/auth/password-reset/confirm";
     /** PX X5 이메일 인증 메일 재요청 (<b>인증 필요</b>, API §9.2). permitAll 목록에 넣지 않는다(아래 anyRequest().authenticated()) */
@@ -163,8 +165,9 @@ public class SecurityConfig {
             .logout(logout -> logout.disable())
             .authorizeHttpRequests(auth -> {
                 auth.requestMatchers(HttpMethod.POST, SIGNUP_PATH, "/api/v1/auth/login").permitAll()
-                    // PX X4: 비밀번호 재설정 요청·확인 POST 두 경로만 (와일드카드 없음)
-                    .requestMatchers(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH, PASSWORD_RESET_CONFIRM_PATH).permitAll()
+                    // PX X4: 비밀번호 재설정 요청·링크 확인·확인 POST 세 경로만 (와일드카드 없음)
+                    .requestMatchers(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH, PASSWORD_RESET_VERIFICATION_PATH,
+                            PASSWORD_RESET_CONFIRM_PATH).permitAll()
                     // PX X5: 이메일 인증 확인 POST 한 경로만 (재요청은 인증된 본인만 하므로 열지 않는다)
                     .requestMatchers(HttpMethod.POST, EMAIL_VERIFICATION_CONFIRM_PATH).permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/health", "/api/v1/categories").permitAll()

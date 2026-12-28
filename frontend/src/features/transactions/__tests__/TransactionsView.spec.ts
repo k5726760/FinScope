@@ -176,7 +176,7 @@ describe('거래 내역: 기본 기간과 KPI', () => {
   // 2026-12-22 A5 승인으로 의도된 계약 변경: S1 실패는 목록 실패 문장이 아니라 합계 실패 문장으로, KPI 자리에서 안내한다.
   it('S1 실패는 목록을 부르지 않고 KPI 자리에 합계 실패(A5) + [다시 시도] 하나, 다시 시도가 성공하면 목록', async () => {
     vi.mocked(fetchSpendingSummary)
-      .mockRejectedValueOnce(new ApiError({ kind: 'http', status: 500, code: 'INTERNAL_ERROR', serverMessage: '서버 오류가 발생했습니다.', traceId: 't-1' }))
+      .mockRejectedValueOnce(new ApiError({ kind: 'http', status: 500, code: 'INTERNAL_ERROR', serverMessage: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', traceId: 't-1' }))
       .mockResolvedValueOnce(summary('THIS_MONTH'))
     vi.mocked(fetchTransactionPage).mockResolvedValue(page([tx({ description: '복구된 거래' })]))
     const { wrapper } = await open()
@@ -462,7 +462,7 @@ describe('거래 내역: 커서와 더 보기', () => {
   it('다음 페이지 실패는 받은 목록을 유지하고 그 자리에서 다시 시도', async () => {
     vi.mocked(fetchTransactionPage)
       .mockResolvedValueOnce(page([tx({ description: '첫 줄' })], 'c-1'))
-      .mockRejectedValueOnce(new ApiError({ kind: 'http', status: 500, code: 'INTERNAL_ERROR', serverMessage: '서버 오류가 발생했습니다.', traceId: 'm-1' }))
+      .mockRejectedValueOnce(new ApiError({ kind: 'http', status: 500, code: 'INTERNAL_ERROR', serverMessage: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', traceId: 'm-1' }))
       .mockResolvedValueOnce(page([tx({ description: '둘째 줄' })]))
     const { wrapper } = await open()
     await click(wrapper, '더 보기')

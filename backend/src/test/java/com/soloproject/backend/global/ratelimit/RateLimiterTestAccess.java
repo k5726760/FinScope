@@ -9,7 +9,7 @@ public final class RateLimiterTestAccess {
     private RateLimiterTestAccess() {
     }
 
-    /** 개별 키 맵·키 수·전체 버킷 6개·overflow 버킷(PY Y2부터 6개)을 모두 초기 상태로 */
+    /** 개별 키 맵·키 수·엔드포인트 전체 버킷·정책별 overflow 버킷을 모두 초기 상태로 */
     public static void reset(FixedWindowRateLimiter limiter) {
         limiter.clear();
     }

@@ -70,13 +70,13 @@ export function handleAlertMock(method: string, url: string, params: Record<stri
   if (!emailVerified) return err(403, 'EMAIL_NOT_VERIFIED', '이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요.')
   const all = alertsOf(token)
   if (read) {
-    if (scenario === 'readError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+    if (scenario === 'readError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
     const found = all.find((a) => a.id === Number(read[1]))
-    if (!found) return err(404, 'RESOURCE_NOT_FOUND', '리소스를 찾을 수 없습니다.')
+    if (!found) return err(404, 'RESOURCE_NOT_FOUND', '요청한 정보를 찾을 수 없습니다.')
     found.isRead = true
     return { status: 204, delayMs: 200 }
   }
-  if (scenario === 'error' || (scenario === 'moreError' && params.cursor)) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+  if (scenario === 'error' || (scenario === 'moreError' && params.cursor)) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
   const live = new Set(ledger(token).map((t) => t.id))
   const source = scenario === 'empty' ? [] : all.filter((a) => !params.unreadOnly || !a.isRead)
   const offset = params.cursor ? Number(String(params.cursor).replace('mock-', '')) : 0

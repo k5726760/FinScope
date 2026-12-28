@@ -52,7 +52,7 @@ function tabLink(key: string) {
     <ul v-else-if="status === 'ready'" class="notices__list">
       <li v-for="row in rows" :key="row.key" class="notices__row">
         <RouterLink :to="row.to" class="notices__link">
-          <span class="notices__name" :class="{ 'notices__name--maintenance': row.status === 'ongoing' || row.status === 'upcoming' }"
+          <span class="notices__name" :class="{ 'notices__name--pinned': row.status === 'pinned', 'notices__name--maintenance': row.status === 'ongoing' || row.status === 'upcoming' }"
             ><span v-if="row.status" class="notices__mark"><NoticeStatusMark :status="row.status" /></span
             ><span class="notices__text">{{ row.title }}</span></span
           >
@@ -155,6 +155,10 @@ function tabLink(key: string) {
   font-size: 20px;
   font-weight: var(--fw-semibold);
   line-height: 1.45;
+}
+
+.notices__name--pinned {
+  gap: 8px;
 }
 
 /* 상태 표시를 제목 첫 줄 높이에 맞춰 세로 가운데 정렬(긴 제목이 여러 줄이어도 첫 줄 기준) */

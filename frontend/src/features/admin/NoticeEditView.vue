@@ -12,6 +12,7 @@ import { usePageTitle } from '@/app/pageTitle'
 import { formatKstDateTime } from '@/utils/format'
 import ConfirmDialog from './ConfirmDialog.vue'
 import DateTimeField from './DateTimeField.vue'
+import EditActions from './EditActions.vue'
 import EditFrame from './EditFrame.vue'
 import TextArea from './TextArea.vue'
 import { clearFlash, setFlash } from './flash'
@@ -145,19 +146,19 @@ async function onClose(refresh: boolean): Promise<void> {
       <template #actions>
         <div class="form">
           <p class="note">{{ live ? T.liveNote : T.draftNote }}</p>
-          <div class="actions">
-            <BaseButton type="submit" form="notice-form" :loading="submitting" :disabled="blocked">{{ submitting ? T.saving : isNew ? T.noticeCreateAction : T.save }}</BaseButton>
-            <RouterLink :to="LIST" class="link">{{ T.toList }}</RouterLink>
-            <div v-if="item" class="actions__side">
+          <EditActions>
+            <template v-if="item" #status>
               <BaseButton variant="secondary" :disabled="blocked || dirty" :aria-describedby="dirty ? 'save-first' : undefined" @click="open(live ? 'unpublish' : 'publish')">{{ live ? T.unpublish : T.publish }}</BaseButton>
               <BaseButton variant="danger" :disabled="blocked || dirty" :aria-describedby="dirty ? 'save-first' : undefined" @click="open('remove')">{{ T.remove }}</BaseButton>
-            </div>
-          </div>
+            </template>
+            <RouterLink :to="LIST" class="go go--secondary">{{ T.toList }}</RouterLink>
+            <BaseButton type="submit" form="notice-form" :loading="submitting" :disabled="blocked">{{ submitting ? T.saving : isNew ? T.noticeCreateAction : T.save }}</BaseButton>
+          </EditActions>
           <p v-if="item && dirty" id="save-first" class="note">{{ T.saveFirst }}</p>
         </div>
       </template>
     </EditFrame>
-    <RouterLink v-if="f.status.value === 'missing'" :to="LIST" class="link">{{ T.toList }}</RouterLink>
+    <div v-if="f.status.value === 'missing'"><RouterLink :to="LIST" class="go go--secondary">{{ T.toList }}</RouterLink></div>
 
     <ConfirmDialog v-if="dialog && item" :title="dialogText.title" :confirm-label="dialogText.action" :danger="dialog === 'remove'" :task="send" @close="onClose" @done="onDone">
       <dl class="facts">

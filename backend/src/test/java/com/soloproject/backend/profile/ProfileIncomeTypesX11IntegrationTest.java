@@ -143,9 +143,9 @@ class ProfileIncomeTypesX11IntegrationTest extends HttpApiTest {
         String daily = "\"currentBalance\":1,\"balanceAsOf\":\"2019-10-01\",\"payCycle\":\"DAILY\",\"payAmount\":1";
         List<Case> cases = List.of(
                 new Case("{" + daily + "}", "workDays", "must not be null when payCycle is DAILY",
-                        "급여 주기가 근무일마다 지급이면 근무 요일을 입력해 주세요."),
+                        "지급 주기가 근무일마다 지급이면 근무 요일을 입력해 주세요."),
                 new Case("{" + daily + ",\"workDays\":null}", "workDays", "must not be null when payCycle is DAILY",
-                        "급여 주기가 근무일마다 지급이면 근무 요일을 입력해 주세요."),
+                        "지급 주기가 근무일마다 지급이면 근무 요일을 입력해 주세요."),
                 new Case("{" + daily + ",\"workDays\":[]}", "workDays", valuesReason, values),
                 new Case("{" + daily + ",\"workDays\":[\"MON\",\"MON\"]}", "workDays", valuesReason, values),
                 new Case("{" + daily + ",\"workDays\":[\"mon\"]}", "workDays", valuesReason, values),
@@ -155,17 +155,17 @@ class ProfileIncomeTypesX11IntegrationTest extends HttpApiTest {
                 new Case("{" + daily + ",\"workDays\":[1]}", "workDays", "invalid value", fmt),
                 new Case("{" + daily + ",\"workDays\":{\"MON\":true}}", "workDays", "invalid value", fmt),
                 new Case(profile("WEEKLY", 1, null, "2019-09-27", List.of("MON")), "workDays",
-                        "must be null when payCycle is WEEKLY", "급여 주기가 매주 지급이면 근무 요일을 비워 주세요."),
+                        "must be null when payCycle is WEEKLY", "지급 주기가 매주 지급이면 근무 요일을 비워 주세요."),
                 new Case(profile("MONTHLY", 1, 25, null, List.of("MON")), "workDays",
-                        "must be null when payCycle is MONTHLY", "급여 주기가 매월 지급이면 근무 요일을 비워 주세요."),
+                        "must be null when payCycle is MONTHLY", "지급 주기가 매월 지급이면 근무 요일을 비워 주세요."),
                 new Case(profile("WEEKLY", 1, null, null, null), "payAnchorDate",
-                        "must not be null when payCycle is WEEKLY", "급여 주기가 매주 지급이면 기준 지급일을 입력해 주세요."),
+                        "must not be null when payCycle is WEEKLY", "지급 주기가 매주 지급이면 기준 지급일을 입력해 주세요."),
                 new Case(profile("NONE", 1, null, null, null), "payAmount", "must be 0 when payCycle is NONE",
-                        "급여 주기가 정기 소득 없음이면 회당 급여 금액을 0으로 입력해 주세요."),
+                        "지급 주기가 정기 소득 없음이면 회당 지급액을 0으로 입력해 주세요."),
                 new Case(profile("NONE", 0, 25, null, null), "payday", "must be null when payCycle is NONE",
-                        "급여 주기가 정기 소득 없음이면 급여일을 비워 주세요."),
+                        "지급 주기가 정기 소득 없음이면 지급일을 비워 주세요."),
                 new Case(profile("YEARLY", 0, null, null, null), "payCycle", "must be MONTHLY or BIWEEKLY",
-                        "급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요."));
+                        "지급 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요."));
         for (Case c : cases) {
             Res res = put(c.body());
             assertThat(res.status()).as(c.body()).isEqualTo(400);

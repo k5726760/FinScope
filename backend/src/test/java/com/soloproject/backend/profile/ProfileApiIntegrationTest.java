@@ -156,7 +156,7 @@ class ProfileApiIntegrationTest extends HttpApiTest {
         assertThat(e.size()).isEqualTo(1);
         assertThat(e.get(0).get("field").asString()).isEqualTo("payday");
         assertThat(e.get(0).get("reason").asString()).isEqualTo("must be null when payCycle is BIWEEKLY");
-        assertThat(e.get(0).get("message").asString()).isEqualTo("급여를 2주마다 받는 경우 급여일을 비워 주세요.");
+        assertThat(e.get(0).get("message").asString()).isEqualTo("2주마다 지급받는 경우 지급일을 비워 주세요.");
 
         Res anchor = putJson(PATH, json("currentBalance", 1, "balanceAsOf", "2019-10-01", "payCycle", "BIWEEKLY",
                 "payAmount", 1, "payday", null, "payAnchorDate", null), "Authorization", bearer(token));
@@ -166,7 +166,7 @@ class ProfileApiIntegrationTest extends HttpApiTest {
         assertThat(a.size()).isEqualTo(1);
         assertThat(a.get(0).get("field").asString()).isEqualTo("payAnchorDate");
         assertThat(a.get(0).get("reason").asString()).isEqualTo("must not be null when payCycle is BIWEEKLY");
-        assertThat(a.get(0).get("message").asString()).isEqualTo("급여 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요.");
+        assertThat(a.get(0).get("message").asString()).isEqualTo("지급 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요.");
 
         Res both = putJson(PATH, json("currentBalance", 1, "balanceAsOf", "2019-10-01", "payCycle", "BIWEEKLY",
                 "payAmount", 1, "payday", 25, "payAnchorDate", null), "Authorization", bearer(token));
@@ -174,7 +174,7 @@ class ProfileApiIntegrationTest extends HttpApiTest {
         assertThat(both.json().get("code").asString()).isEqualTo("INVALID_REQUEST");
         assertThat(both.json().get("errors").findValuesAsString("field")).containsExactly("payAnchorDate", "payday");
         assertThat(both.json().get("errors").findValuesAsString("message")).containsExactly(
-                "급여 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요.", "급여를 2주마다 받는 경우 급여일을 비워 주세요.");
+                "지급 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요.", "2주마다 지급받는 경우 지급일을 비워 주세요.");
 
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM financial_profiles", Integer.class)).isZero();
         assertThat(forecastEvents()).isZero();

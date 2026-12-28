@@ -60,7 +60,7 @@ class IncomeTypeValidationX11UnitTest {
             "근무 요일은 MON, TUE, WED, THU, FRI, SAT, SUN 중에서 겹치지 않게 1~7개를 선택해 주세요.");
 
     private static final FieldErrorDetail NONE_PAY = FieldErrorDetail.of("payAmount", "must be 0 when payCycle is NONE",
-            InputErrorKind.UNSUPPORTED_VALUE, "급여 주기가 정기 소득 없음이면 회당 급여 금액을 0으로 입력해 주세요.");
+            InputErrorKind.UNSUPPORTED_VALUE, "지급 주기가 정기 소득 없음이면 회당 지급액을 0으로 입력해 주세요.");
 
     private static final FieldErrorDetail FUTURE = FieldErrorDetail.of("balanceAsOf", "must not be in the future",
             InputErrorKind.RANGE, InputErrorMessages.notFuture(InputErrorMessages.label("balanceAsOf")));
@@ -68,43 +68,43 @@ class IncomeTypeValidationX11UnitTest {
     @Test
     void approvedDisplayNamesAndChoiceMessage() {
         assertThat(InputErrorMessages.payCycleValues())
-                .isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
+                .isEqualTo("지급 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
         assertThat(InputErrorMessages.label("workDays")).isEqualTo("근무 요일");
         // 기존 확정 문구(F6·F14)는 그대로
-        assertThat(InputErrorMessages.requiredForCycle("급여일", "MONTHLY")).isEqualTo("급여 주기가 매월 지급이면 급여일을 입력해 주세요.");
-        assertThat(InputErrorMessages.mustBeEmptyForCycle("급여일", "BIWEEKLY")).isEqualTo("급여를 2주마다 받는 경우 급여일을 비워 주세요.");
+        assertThat(InputErrorMessages.requiredForCycle("지급일", "MONTHLY")).isEqualTo("지급 주기가 매월 지급이면 지급일을 입력해 주세요.");
+        assertThat(InputErrorMessages.mustBeEmptyForCycle("지급일", "BIWEEKLY")).isEqualTo("2주마다 지급받는 경우 지급일을 비워 주세요.");
     }
 
     @Test
     void weeklyRequiresAnchorAndForbidsPaydayAndWorkDays() {
         assertThat(profileErrors("WEEKLY", 1, 3, null, MON_FRI, TODAY)).containsExactly(
-                required("payAnchorDate", "WEEKLY", "급여 주기가 매주 지급이면 기준 지급일을 입력해 주세요."),
-                mustBeNull("payday", "WEEKLY", "급여 주기가 매주 지급이면 급여일을 비워 주세요."),
-                mustBeNull("workDays", "WEEKLY", "급여 주기가 매주 지급이면 근무 요일을 비워 주세요."));
+                required("payAnchorDate", "WEEKLY", "지급 주기가 매주 지급이면 기준 지급일을 입력해 주세요."),
+                mustBeNull("payday", "WEEKLY", "지급 주기가 매주 지급이면 지급일을 비워 주세요."),
+                mustBeNull("workDays", "WEEKLY", "지급 주기가 매주 지급이면 근무 요일을 비워 주세요."));
         assertThat(profileErrors("WEEKLY", 1, null, ANCHOR, null, TODAY.plusDays(1))).containsExactly(FUTURE);
     }
 
     @Test
     void dailyRequiresValidWorkDaysAndForbidsPaydayAndAnchor() {
         assertThat(profileErrors("DAILY", 1, 3, ANCHOR, null, TODAY.plusDays(1))).containsExactly(
-                required("workDays", "DAILY", "급여 주기가 근무일마다 지급이면 근무 요일을 입력해 주세요."),
-                mustBeNull("payday", "DAILY", "급여 주기가 근무일마다 지급이면 급여일을 비워 주세요."),
-                mustBeNull("payAnchorDate", "DAILY", "급여 주기가 근무일마다 지급이면 기준 지급일을 비워 주세요."),
+                required("workDays", "DAILY", "지급 주기가 근무일마다 지급이면 근무 요일을 입력해 주세요."),
+                mustBeNull("payday", "DAILY", "지급 주기가 근무일마다 지급이면 지급일을 비워 주세요."),
+                mustBeNull("payAnchorDate", "DAILY", "지급 주기가 근무일마다 지급이면 기준 지급일을 비워 주세요."),
                 FUTURE);
         for (List<String> bad : List.of(List.<String>of(), List.of("MON", "MON"), List.of("mon"), List.of("MONDAY"),
                 List.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN", "MON"))) {
             assertThat(profileErrors("DAILY", 1, null, null, bad, TODAY)).as(bad.toString()).containsExactly(BAD_WORK_DAYS);
         }
         assertThat(profileErrors("DAILY", 1, 3, null, List.of(), TODAY)).containsExactly(BAD_WORK_DAYS,
-                mustBeNull("payday", "DAILY", "급여 주기가 근무일마다 지급이면 급여일을 비워 주세요."));
+                mustBeNull("payday", "DAILY", "지급 주기가 근무일마다 지급이면 지급일을 비워 주세요."));
     }
 
     @Test
     void noneForbidsEveryScheduleFieldThenANonZeroAmount() {
         assertThat(profileErrors("NONE", 5, 3, ANCHOR, MON_FRI, TODAY.plusDays(1))).containsExactly(
-                mustBeNull("payday", "NONE", "급여 주기가 정기 소득 없음이면 급여일을 비워 주세요."),
-                mustBeNull("payAnchorDate", "NONE", "급여 주기가 정기 소득 없음이면 기준 지급일을 비워 주세요."),
-                mustBeNull("workDays", "NONE", "급여 주기가 정기 소득 없음이면 근무 요일을 비워 주세요."),
+                mustBeNull("payday", "NONE", "지급 주기가 정기 소득 없음이면 지급일을 비워 주세요."),
+                mustBeNull("payAnchorDate", "NONE", "지급 주기가 정기 소득 없음이면 기준 지급일을 비워 주세요."),
+                mustBeNull("workDays", "NONE", "지급 주기가 정기 소득 없음이면 근무 요일을 비워 주세요."),
                 NONE_PAY, FUTURE);
         assertThat(profileErrors("NONE", 1, null, null, null, TODAY)).containsExactly(NONE_PAY);
     }
@@ -112,13 +112,13 @@ class IncomeTypeValidationX11UnitTest {
     @Test
     void existingCyclesNowAlsoForbidWorkDaysAfterTheirOldErrors() {
         assertThat(profileErrors("MONTHLY", 1, null, ANCHOR, MON_FRI, TODAY)).containsExactly(
-                required("payday", "MONTHLY", "급여 주기가 매월 지급이면 급여일을 입력해 주세요."),
-                mustBeNull("payAnchorDate", "MONTHLY", "급여 주기가 매월 지급이면 기준 지급일을 비워 주세요."),
-                mustBeNull("workDays", "MONTHLY", "급여 주기가 매월 지급이면 근무 요일을 비워 주세요."));
+                required("payday", "MONTHLY", "지급 주기가 매월 지급이면 지급일을 입력해 주세요."),
+                mustBeNull("payAnchorDate", "MONTHLY", "지급 주기가 매월 지급이면 기준 지급일을 비워 주세요."),
+                mustBeNull("workDays", "MONTHLY", "지급 주기가 매월 지급이면 근무 요일을 비워 주세요."));
         assertThat(profileErrors("BIWEEKLY", 1, 3, null, MON_FRI, TODAY)).containsExactly(
-                required("payAnchorDate", "BIWEEKLY", "급여 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요."),
-                mustBeNull("payday", "BIWEEKLY", "급여를 2주마다 받는 경우 급여일을 비워 주세요."),
-                mustBeNull("workDays", "BIWEEKLY", "급여를 2주마다 받는 경우 근무 요일을 비워 주세요."));
+                required("payAnchorDate", "BIWEEKLY", "지급 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요."),
+                mustBeNull("payday", "BIWEEKLY", "2주마다 지급받는 경우 지급일을 비워 주세요."),
+                mustBeNull("workDays", "BIWEEKLY", "2주마다 지급받는 경우 근무 요일을 비워 주세요."));
     }
 
     // ------------------------------------------------------------------ 가정값 병합 (RunwayAssumptions)

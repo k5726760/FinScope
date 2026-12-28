@@ -2,13 +2,16 @@
 // M01 마이페이지(명세 §8.2, 시안 07·08·26). 내 정보는 인증 스토어의 GET /me 값만 쓰고, 이메일은 바꿀 수 없다.
 // 이메일 인증은 기존 인증 안내 화면(/verify-required)이 맡는다. 여기서는 이동만 한다.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterLink, onBeforeRouteLeave } from 'vue-router'
+import { onBeforeRouteLeave } from 'vue-router'
 import brandSymbol from '@/assets/brand/brand-symbol.svg'
 import BaseButton from '@/components/base/BaseButton.vue'
 import UserAvatar from '@/components/base/UserAvatar.vue'
 import { focusMainIfLost } from '@/app/logout'
 import { onSessionEnd } from '@/app/session'
 import MeCheckFailed from '@/features/auth/MeCheckFailed.vue'
+import VerifyCheckFailed from '@/features/auth/VerifyCheckFailed.vue'
+import VerifyLink from '@/features/auth/VerifyLink.vue'
+import { useVerificationRefresh } from '@/features/auth/useVerificationRefresh'
 import { useAuthStore } from '@/stores/auth'
 import { useProfileImageStore } from '@/stores/profileImage'
 import { formatKstDate } from '@/utils/format'
@@ -53,17 +56,14 @@ async function onSaved(message: string): Promise<void> {
   await focusMainIfLost()
 }
 
-/** 다른 탭에서 인증을 마치고 돌아오면 내 정보를 다시 읽는다. 대화상자가 열려 있으면 하지 않는다. */
-async function recheck(): Promise<void> {
-  if (document.visibilityState !== 'visible' || me.value?.emailVerified !== false || opened.value) return
-  const hadFocus = document.activeElement !== document.body
-  try {
-    await auth.loadMe()
-  } catch {
-    return
-  }
-  if (hadFocus && auth.emailVerified) await focusMainIfLost()
-}
+// 다른 탭·창에서 인증을 마치고 돌아오거나 [이메일 인증하기]를 누르면 내 정보를 다시 읽는다. 대화상자가 열려 있으면 하지 않는다.
+const GUIDE = { path: '/verify-required', query: { redirect: '/mypage' } }
+const { guide, openGuide } = useVerificationRefresh({
+  paused: () => me.value === null || opened.value !== null,
+  onVerified: async (hadFocus) => {
+    if (hadFocus) await focusMainIfLost()
+  },
+})
 
 function onBeforeUnload(e: BeforeUnloadEvent): void {
   if (!busy.value) return
@@ -82,13 +82,11 @@ const offSession = onSessionEnd(() => {
   announcement.value = ''
 })
 onMounted(() => {
-  document.addEventListener('visibilitychange', recheck)
   window.addEventListener('beforeunload', onBeforeUnload)
   void image.retry()
 })
 onBeforeUnmount(() => {
   offSession()
-  document.removeEventListener('visibilitychange', recheck)
   window.removeEventListener('beforeunload', onBeforeUnload)
 })
 </script>
@@ -135,7 +133,8 @@ onBeforeUnmount(() => {
             <dt>{{ T.email }}</dt>
             <dd class="line">
               <span class="value value--email">{{ me.email }}<img v-if="me.emailVerified" class="mark" :src="brandSymbol" :alt="T.emailVerified" width="20" height="20" /></span>
-              <RouterLink v-if="!me.emailVerified" :to="{ path: '/verify-required', query: { redirect: '/mypage' } }" class="verify">{{ T.emailVerify }}</RouterLink>
+              <VerifyLink v-if="!me.emailVerified" :to="GUIDE" :label="T.emailVerify" :checking="guide.submitting.value" class="verify" @open="openGuide(GUIDE)" />
+              <VerifyCheckFailed v-if="!me.emailVerified" :state="guide" class="line__failed" />
             </dd>
           </div>
           <div class="row">
@@ -283,6 +282,11 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 28px;
+}
+
+/* 확인 실패 안내는 메일 주소 아래 줄 전체를 쓴다. */
+.line__failed {
+  flex: 1 0 100%;
 }
 
 .value {

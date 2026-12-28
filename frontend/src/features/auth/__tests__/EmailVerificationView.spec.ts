@@ -45,7 +45,7 @@ describe('이메일 인증 링크 화면', () => {
   })
 
   it('쓸 수 없는 토큰(400 INVALID_TOKEN)은 링크 오류 문구(서버 code로 판정), 다시 시도 버튼 없음, 실패 아이콘', async () => {
-    vi.mocked(confirmEmailVerification).mockRejectedValue(httpError(400, 'INVALID_TOKEN', '유효하지 않거나 만료된 인증 토큰입니다.'))
+    vi.mocked(confirmEmailVerification).mockRejectedValue(httpError(400, 'INVALID_TOKEN', '링크가 만료되었거나 사용할 수 없습니다.'))
     const { wrapper } = await open('#token=used')
     const alert = wrapper.find('[role="alert"]')
     expect(alert.find('.status-message__title').text()).toBe('유효하지 않거나 만료된 링크입니다.')
@@ -124,12 +124,40 @@ describe('이메일 인증 링크 화면(같은 탭에서 다른 링크)', () =>
 
 describe('이메일 인증 링크 실패(로그인 상태)', () => {
   it('다음 행동은 인증 안내 화면 이동이며 메일을 보낸 것처럼 표현하지 않는다', async () => {
-    vi.mocked(confirmEmailVerification).mockRejectedValue(httpError(400, 'INVALID_TOKEN', '유효하지 않거나 만료된 인증 토큰입니다.'))
+    vi.mocked(confirmEmailVerification).mockRejectedValue(httpError(400, 'INVALID_TOKEN', '링크가 만료되었거나 사용할 수 없습니다.'))
     window.sessionStorage.setItem('finscope.session.v1', 'h.p.s')
     const { wrapper } = await open('#token=old')
     const link = wrapper.find('.auth__primary-link')
     expect(link.attributes('href')).toBe('/verify-required')
     expect(link.text()).toBe('이메일 인증 안내로 이동')
     expect(wrapper.text()).not.toContain('인증 메일 다시 보내기')
+  })
+
+  it('이미 인증된 회원이면 다시 요청하라고 하지 않고 본인 이메일과 함께 알린다', async () => {
+    vi.mocked(confirmEmailVerification).mockRejectedValue(httpError(400, 'INVALID_TOKEN', '링크가 만료되었거나 사용할 수 없습니다.'))
+    window.sessionStorage.setItem('finscope.session.v1', 'h.p.s')
+    const { wrapper } = await open('#token=old')
+    await useAuthStore().loadMe() // 실제 앱에서는 화면을 열기 전에 라우터가 읽는다.
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').text()).toBe('이미 인증된 이메일입니다.')
+    expect(wrapper.find('.auth__email').text()).toBe('a@example.test')
+    expect(wrapper.find('.auth__mail--done').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('.auth__primary-link').attributes('href')).toBe('/home')
+  })
+
+  it.each([
+    ['로그인하지 않았으면', false],
+    ['로그인한 회원이 미인증이면', true],
+  ])('%s 인증 여부를 알리지 않고 기존 만료 안내를 보여 준다', async (_, signedIn) => {
+    vi.mocked(confirmEmailVerification).mockRejectedValue(httpError(400, 'INVALID_TOKEN', '링크가 만료되었거나 사용할 수 없습니다.'))
+    vi.mocked(fetchMe).mockResolvedValue({ me: me({ emailVerified: false }), etag: '"1"' })
+    if (signedIn) window.sessionStorage.setItem('finscope.session.v1', 'h.p.s')
+    const { wrapper } = await open('#token=old')
+    await useAuthStore().loadMe()
+    await flushPromises()
+    expect(wrapper.find('[role="alert"] .status-message__title').text()).toBe('유효하지 않거나 만료된 링크입니다.')
+    expect(wrapper.text()).not.toContain('이미 인증된')
+    expect(wrapper.text()).not.toContain('a@example.test')
   })
 })

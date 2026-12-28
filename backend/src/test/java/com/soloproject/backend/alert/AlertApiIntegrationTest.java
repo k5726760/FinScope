@@ -550,7 +550,7 @@ class AlertApiIntegrationTest extends HttpApiTest {
             long id = rawAlert(a.userId(), link, type, c[1], BASE);
             Res r = list(a, "", "X-Request-Id", "trace-alert-500");
             assertError(r, 500, "INTERNAL_ERROR", "trace-alert-500");
-            assertThat(r.json().get("message").asString()).isEqualTo("서버 오류가 발생했습니다.");
+            assertThat(r.json().get("message").asString()).isEqualTo("서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
             assertThat(r.json().has("errors")).isFalse();
             assertThat(r.body()).as(c[2]).doesNotContain("8888888", "7777777", "7.77", "SECRETCAT", "CORRUPT-DESC",
                     "Exception", "at com.");

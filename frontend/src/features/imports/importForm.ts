@@ -6,6 +6,7 @@ export const MAX_FILE_BYTES = 10 * 1024 * 1024
 export const DEFAULT_RATE = '1345'
 const NAME_MAX = 255
 const RATE_RE = /^\d{1,8}(\.\d{1,4})?$/
+const GROUPED_RE = /^\d{1,3}(,\d{3})+(\.\d+)?$/
 
 export type ImportField = 'sourceType' | 'exchangeRate' | 'file'
 export type ImportErrors = Partial<Record<ImportField, string>>
@@ -29,11 +30,44 @@ export function fileError(file: Pick<File, 'name' | 'size'>): string | null {
   return null
 }
 
+/**
+ * 입력한 글자를 보낼 환율 문자열로 바꾼다. 쉼표는 천 단위 자리에 있을 때만 받아 지운다. 올바르지 않으면 null이다.
+ * 숫자로 바꾸거나 반올림하지 않으므로 소수 자릿수가 그대로 남는다(정수 8자리·소수 4자리, 0보다 큼).
+ */
+export function parseRate(text: string): string | null {
+  const v = text.trim()
+  const plain = GROUPED_RE.test(v) ? v.replace(/,/g, '') : v
+  return RATE_RE.test(plain) && /[1-9]/.test(plain) ? plain : null
+}
+
 export function rateError(rate: string): string | null {
-  const v = rate.trim()
-  if (v === '') return V.rateRequired
-  if (!RATE_RE.test(v) || !/[1-9]/.test(v)) return V.rateInvalid
-  return null
+  if (rate.trim() === '') return V.rateRequired
+  return parseRate(rate) === null ? V.rateInvalid : null
+}
+
+/** 환율을 1만 배한 정수. 소수 계산 오차 없이 비교하고 환산하는 데 쓴다. */
+function scaled(rate: string): bigint {
+  const [int, frac = ''] = rate.split('.')
+  return BigInt(int! + frac.padEnd(4, '0'))
+}
+
+/** 입력 실수를 알아차리게 하는 주의 기준(원). 시장의 정상 범위가 아니며 서버는 제한하지 않는다. */
+export const RATE_LOW = 500
+export const RATE_HIGH = 3000
+
+/** 500원 미만이면 low, 3,000원 초과면 high. */
+export function rateRange(rate: string): 'low' | 'usual' | 'high' {
+  const v = scaled(rate)
+  if (v < BigInt(RATE_LOW) * 10_000n) return 'low'
+  return v > BigInt(RATE_HIGH) * 10_000n ? 'high' : 'usual'
+}
+
+/** 환산 예시에 쓰는 달러 금액 */
+export const EXAMPLE_USD = 10
+
+/** 10달러의 원화 금액. 서버와 같이 원 단위로 반올림(HALF_UP)하고 천 단위 쉼표를 넣는다. */
+export function convertExample(rate: string): string {
+  return formatRate(((scaled(rate) * BigInt(EXAMPLE_USD) + 5_000n) / 10_000n).toString())
 }
 
 export function validateImport(form: ImportForm): ImportErrors {
@@ -48,9 +82,9 @@ export function validateImport(form: ImportForm): ImportErrors {
   return errors
 }
 
-/** 보낼 환율: 캐글 샘플만. 국내 카드는 보내지 않는다. */
+/** 보낼 환율: 달러 거래 내역만(쉼표를 뺀 값). 국내 카드는 보내지 않는다. 검사를 통과한 입력에만 쓴다. */
 export function rateToSend(form: ImportForm): string | null {
-  return form.sourceType === 'KAGGLE_SAMPLE' ? form.exchangeRate.trim() : null
+  return form.sourceType === 'KAGGLE_SAMPLE' ? parseRate(form.exchangeRate) : null
 }
 
 /** 같은 제출인지 비교하는 값(응답을 못 받은 재시도에만 같은 멱등 키를 쓴다). 파일 내용이 달라졌으면 서버가 409로 구분한다. */

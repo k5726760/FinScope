@@ -6,6 +6,7 @@ export const HOME_TEXT = {
   unverifiedTitle: '이메일 인증이 필요합니다.', // [승인]
   unverifiedDetail: '인증을 완료하면 거래 내역과 분석 결과를 이용할 수 있습니다.', // [승인]
   unverifiedAction: '이메일 인증하기', // [승인] 명세 §8.1.0
+  unverifiedMyPage: '마이페이지로 이동', // [승인 2026-12-28] P7-11C1
 
   loading: '불러오는 중',
   retry: '다시 시도',

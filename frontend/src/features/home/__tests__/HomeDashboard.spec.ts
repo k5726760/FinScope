@@ -249,7 +249,7 @@ describe('분석 대기', () => {
 
 describe('조회 실패', () => {
   it('일부만 실패하면 그 카드에서만 안내하고 다시 시도는 그 조회만 요청한다. 포커스는 카드 제목으로 간다', async () => {
-    override['/me/transactions'] = () => error(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+    override['/me/transactions'] = () => error(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
     await open()
     expect(document.querySelectorAll('.card-failure')).toHaveLength(1)
     expect(el('home-recent').textContent).toContain('거래 내역을 불러오지 못했습니다.')

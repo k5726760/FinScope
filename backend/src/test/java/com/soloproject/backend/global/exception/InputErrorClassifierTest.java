@@ -73,7 +73,7 @@ class InputErrorClassifierTest {
         FieldErrorDetail over = only(profile(1L, "MONTHLY", 1_000_000_000_000L, 25, 0L), "payAmount");
         assertThat(over.kind()).isEqualTo(InputErrorKind.RANGE);
         assertThat(over.reason()).isEqualTo("must be less than or equal to 999999999999");
-        assertThat(over.message()).isEqualTo("회당 급여 금액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
+        assertThat(over.message()).isEqualTo("회당 지급액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
 
         FieldErrorDetail under = only(profile(-1L, "MONTHLY", 1L, 25, 0L), "currentBalance");
         assertThat(under.kind()).isEqualTo(InputErrorKind.RANGE);
@@ -102,7 +102,7 @@ class InputErrorClassifierTest {
         FieldErrorDetail payday = only(profile(1L, "MONTHLY", 1L, 29, 0L), "payday");
         assertThat(payday.kind()).isEqualTo(InputErrorKind.RANGE);
         assertThat(payday.reason()).isEqualTo("must be between 1 and 28");
-        assertThat(payday.message()).isEqualTo("급여일은 1일 이상 28일 이하로 입력해 주세요.").doesNotContain("원");
+        assertThat(payday.message()).isEqualTo("지급일은 1일 이상 28일 이하로 입력해 주세요.").doesNotContain("원");
     }
 
     @Test
@@ -110,7 +110,7 @@ class InputErrorClassifierTest {
         FieldErrorDetail cycle = only(profile(1L, "YEARLY", 1L, 25, 0L), "payCycle");
         assertThat(cycle.kind()).isEqualTo(InputErrorKind.UNSUPPORTED_VALUE);
         assertThat(cycle.reason()).isEqualTo("must be MONTHLY or BIWEEKLY");
-        assertThat(cycle.message()).isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
+        assertThat(cycle.message()).isEqualTo("지급 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
 
         FieldErrorDetail txType = only(new CreateTransactionRequest(D, "시장", 1L, "TRANSFER", "Groceries", null), "txType");
         assertThat(txType.message()).isEqualTo("거래 유형은 INCOME, EXPENSE 중 하나로 입력해 주세요.");
@@ -165,13 +165,13 @@ class InputErrorClassifierTest {
 
         FieldErrorDetail blank = only(new CreateTransactionRequest(D, "   ", 1L, "EXPENSE", "Groceries", null), "description");
         assertThat(blank.kind()).isEqualTo(InputErrorKind.REQUIRED);
-        assertThat(blank.message()).isEqualTo("거래 설명을 입력해 주세요. 비어 있거나 공백만 있는 값은 사용할 수 없습니다.");
+        assertThat(blank.message()).isEqualTo("거래 내용을 입력해 주세요. 비어 있거나 공백만 있는 값은 사용할 수 없습니다.");
 
         FieldErrorDetail tooLong = only(new CreateTransactionRequest(D, "a".repeat(201), 1L, "EXPENSE", "Groceries", null),
                 "description");
         assertThat(tooLong.kind()).isEqualTo(InputErrorKind.RANGE);
         assertThat(tooLong.reason()).isEqualTo("must be at most 200 characters");
-        assertThat(tooLong.message()).isEqualTo("거래 설명은 200자 이하로 입력해 주세요.").doesNotContain("원");
+        assertThat(tooLong.message()).isEqualTo("거래 내용은 200자 이하로 입력해 주세요.").doesNotContain("원");
 
         FieldErrorDetail account = only(new CreateTransactionRequest(D, "시장", 1L, "EXPENSE", "Groceries", "a".repeat(51)),
                 "accountName");
@@ -278,7 +278,7 @@ class InputErrorClassifierTest {
             assertThat(e.field()).as(raw).isEqualTo("payAmount");
             assertThat(e.kind()).as(raw).isEqualTo(InputErrorKind.FORMAT);
             assertThat(e.reason()).as(raw).isEqualTo("must be an integer between 0 and 999999999999");
-            assertThat(e.message()).as(raw).isEqualTo("회당 급여 금액은 따옴표·소수점·지수 표기 없이 숫자만 입력해 주세요. (예: 3200000)");
+            assertThat(e.message()).as(raw).isEqualTo("회당 지급액은 따옴표·소수점·지수 표기 없이 숫자만 입력해 주세요. (예: 3200000)");
             // 사용자 입력 원문을 넣지 않는다 (고정 예시 "3200000"과 같은 입력은 구분할 수 없으므로 다른 값으로 확인)
             if (!raw.equals("\"3200000\"") && !raw.equals("\"\"")) {
                 assertThat(e.message()).doesNotContain(raw.replace("\"", ""));
@@ -292,7 +292,7 @@ class InputErrorClassifierTest {
             FieldErrorDetail e = unreadable(profileJson(raw), ProfileRequest.class);
             assertThat(e.kind()).as(raw).isEqualTo(InputErrorKind.RANGE);
             assertThat(e.reason()).isEqualTo("must be an integer between 0 and 999999999999");
-            assertThat(e.message()).isEqualTo("회당 급여 금액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
+            assertThat(e.message()).isEqualTo("회당 지급액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
         }
         // Long 범위 안의 업무 최댓값 초과는 역직렬화를 통과하고 Bean Validation이 범위 오류로 잡는다(값이 잘리지 않는다)
         ProfileRequest r = MAPPER.readValue(profileJson("9223372036854775807"), ProfileRequest.class);

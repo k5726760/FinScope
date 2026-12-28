@@ -103,7 +103,7 @@ public class AdminNoticeController {
     }
 
     @Operation(summary = "공지 수정 (전체 교체)",
-            description = "제목·본문·고정·노출 기간을 모두 이 값으로 바꾼다. 값이 모두 같으면 변경 없음(버전·감사 그대로). "
+            description = "제목·본문·고정·공개 기간을 모두 이 값으로 바꾼다. 값이 모두 같으면 변경 없음(버전·감사 그대로). "
                     + "게시 중 공지를 고정으로 바꿔 게시 중 고정이 6개가 되면 409")
     @ApiResponse(responseCode = "200", description = "수정됨(또는 변경 없음)",
             headers = @Header(name = "ETag", description = ETAG_DESCRIPTION, schema = @Schema(type = "string", example = "\"2\"")))

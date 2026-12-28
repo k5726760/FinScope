@@ -41,7 +41,7 @@ watch(() => props.source.error, () => limit.start(props.source.blockedSeconds())
     <StatusMessage v-else :title="title ?? message ?? ''" :detail="title && feedback.kind !== 'wait' ? message : null" tone="danger" live="polite" />
     <RouterLink v-if="feedback.kind === 'maintenance'" to="/maintenance" class="card-failure__link">{{ T.maintenanceLink }}</RouterLink>
     <p v-if="feedback.kind === 'message' && feedback.traceId" class="card-failure__trace num">{{ TX_TEXT.traceId(feedback.traceId) }}</p>
-    <div><BaseButton class="card-failure__retry" variant="secondary" :disabled="limit.active.value" @click="$emit('retry')">{{ T.retry }}</BaseButton></div>
+    <div><BaseButton class="card-failure__retry" variant="secondary" :aria-label="title ? `${T.retry}, ${title}` : undefined" :disabled="limit.active.value" @click="$emit('retry')">{{ T.retry }}</BaseButton></div>
   </div>
 </template>
 

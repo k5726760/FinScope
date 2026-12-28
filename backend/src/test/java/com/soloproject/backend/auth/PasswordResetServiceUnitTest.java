@@ -14,6 +14,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
@@ -51,6 +52,7 @@ import com.soloproject.backend.account.IssuedAccountToken;
 import com.soloproject.backend.auth.dto.PasswordResetAcceptedResponse;
 import com.soloproject.backend.auth.dto.PasswordResetConfirmRequest;
 import com.soloproject.backend.auth.dto.PasswordResetRequest;
+import com.soloproject.backend.auth.dto.PasswordResetVerificationRequest;
 import com.soloproject.backend.global.config.SecurityConfig;
 import com.soloproject.backend.global.db.AccountLockTimeout;
 import com.soloproject.backend.global.error.ApiException;
@@ -239,7 +241,7 @@ class PasswordResetServiceUnitTest {
 
             assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_TOKEN);
             assertThat(e.errorCode().status()).isEqualTo(HttpStatus.BAD_REQUEST);
-            assertThat(e.getMessage()).isEqualTo("유효하지 않거나 만료된 인증 토큰입니다.");
+            assertThat(e.getMessage()).isEqualTo("링크가 만료되었거나 사용할 수 없습니다.");
             assertNoSecrets(e);
             verifyNoInteractions(encoder, lockTimeout);
             verify(writer, never()).confirm(anyString(), anyString());
@@ -333,6 +335,56 @@ class PasswordResetServiceUnitTest {
 
             assertThat(SecurityConfig.PASSWORD_RESET_REQUEST_PATH).isEqualTo("/api/v1/auth/password-reset/request");
             assertThat(SecurityConfig.PASSWORD_RESET_CONFIRM_PATH).isEqualTo("/api/v1/auth/password-reset/confirm");
+        }
+    }
+
+    // ================================================================== 링크 확인 (P7-11B)
+
+    @Nested
+    class Verification {
+
+        @Test
+        void aCandidateIsAcceptedWithOnlyTheReadOnlyLookup() {
+            when(writer.hasCandidate(TOKEN)).thenReturn(true);
+
+            service.verify(new PasswordResetVerificationRequest(TOKEN));
+
+            verify(writer).hasCandidate(TOKEN);
+            verifyNoMoreInteractions(writer);
+            verifyNoInteractions(encoder, lockTimeout);   // 소비·해시 계산·잠금 없음
+        }
+
+        @Test
+        void malformedAndUnknownTokensAreTheSameInvalidTokenWithoutSecrets() {
+            when(writer.hasCandidate(TOKEN)).thenReturn(false);
+            for (String raw : List.of(TOKEN, TOKEN.substring(1), "+" + TOKEN.substring(1), "x".repeat(256))) {
+                ApiException e = catchThrowableOfType(ApiException.class, () -> service.verify(new PasswordResetVerificationRequest(raw)));
+                assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_TOKEN);
+                assertThat(e.getMessage()).isEqualTo("링크가 만료되었거나 사용할 수 없습니다.");
+                assertNoSecrets(e);
+            }
+            verify(writer).hasCandidate(TOKEN);           // 형식이 다르면 DB를 읽지 않는다
+            verifyNoMoreInteractions(writer);
+            verifyNoInteractions(encoder, lockTimeout);
+        }
+
+        @Test
+        void lookupFailuresAreNotReportedAsAnInvalidLink() {
+            DataAccessResourceFailureException failure = new DataAccessResourceFailureException("unit-test failure");
+            when(writer.hasCandidate(TOKEN)).thenThrow(failure);
+            assertThatThrownBy(() -> service.verify(new PasswordResetVerificationRequest(TOKEN))).isSameAs(failure);
+        }
+
+        @Test
+        void theEndpointHasItsOwnPathAndRateLimitsAndTheRequestHidesTheToken() throws NoSuchMethodException {
+            Method verify = PasswordResetController.class.getMethod("verify", PasswordResetVerificationRequest.class);
+            assertThat(verify.getAnnotation(PostMapping.class).value()).containsExactly("/api/v1/auth/password-reset/verification");
+            assertThat(verify.getReturnType()).isEqualTo(void.class);
+            assertThat(verify.getAnnotation(ResponseStatus.class).value()).isEqualTo(HttpStatus.NO_CONTENT);
+            RateLimited limits = verify.getAnnotation(RateLimited.class);
+            assertThat(limits.total()).isEqualTo(RateLimitPolicy.PASSWORD_RESET_VERIFICATION_TOTAL);
+            assertThat(limits.ip()).containsExactly(RateLimitPolicy.PASSWORD_RESET_VERIFICATION_IP);
+            assertThat(new PasswordResetVerificationRequest(TOKEN).toString()).doesNotContain(TOKEN);
         }
     }
 

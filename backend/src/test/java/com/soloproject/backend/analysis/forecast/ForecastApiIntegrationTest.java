@@ -368,7 +368,7 @@ class ForecastApiIntegrationTest extends HttpApiTest {
         FAKE.errorCode = "INVALID_REQUEST";
         Res res = forecast(l);
         assertError(res, 500, "INTERNAL_ERROR");
-        assertThat(res.json().get("message").asString()).isEqualTo("서버 오류가 발생했습니다.");
+        assertThat(res.json().get("message").asString()).isEqualTo("서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
         assertThat(FAKE.calls.get()).isEqualTo(1);                                     // 4xx는 재시도·폴백 안 함
     }
 

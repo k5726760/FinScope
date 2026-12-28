@@ -21,7 +21,7 @@ export const RUNWAY = '/me/runway'
 export const FORECAST = '/me/forecast'
 export const SIMULATION = '/me/income-simulations'
 
-export const error = (status: number, code: string, message = '서버 오류가 발생했습니다.', extra: Record<string, unknown> = {}, headers?: Record<string, string>): Reply => ({
+export const error = (status: number, code: string, message = '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', extra: Record<string, unknown> = {}, headers?: Record<string, string>): Reply => ({
   status,
   data: { code, message, ...extra },
   headers,

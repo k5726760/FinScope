@@ -75,7 +75,7 @@ export interface AccountReply extends MockReply {
 
 function failure(): MockReply | null {
   if (scenario === 'network') return { status: 0, network: true }
-  if (scenario === 'error') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+  if (scenario === 'error') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
   if (scenario === 'limit' || scenario === 'limitShort')
     return err(429, 'TOO_MANY_REQUESTS', '시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.', {}, { 'retry-after': scenario === 'limit' ? '185' : '5' })
   if (scenario === 'busy') return err(503, 'RESOURCE_BUSY', '다른 작업이 진행 중이라 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.', {}, { 'retry-after': '5' })
@@ -109,7 +109,7 @@ export async function handleAccountMock(
   const p = profileOf(account.userId)
 
   if (key === 'GET /me/profile-image') {
-    if (scenario === 'photoError') return reply(err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.'))
+    if (scenario === 'photoError') return reply(err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'))
     return reply(p.image ? { status: 200, data: p.image, headers: { 'content-type': 'image/jpeg' } } : { status: 204 })
   }
   if (key === 'PUT /me/profile-image' && !account.emailVerified)

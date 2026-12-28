@@ -86,6 +86,12 @@ async function pickFile() {
   await input.trigger('change')
 }
 
+/** 업로드를 누르고, 확인 대화상자가 열리면 [업로드]로 보낸다(P7-11C2). 결과를 모르는 업로드의 [다시 시도]에는 대화상자가 없다. */
+async function submit() {
+  await wrapper.get('form').trigger('submit')
+  document.querySelector<HTMLButtonElement>('.confirm__submit')?.click()
+}
+
 beforeEach(() => {
   vi.mocked(uploadImport).mockReset().mockResolvedValue({ kind: 'accepted', importId: 50 })
   vi.mocked(fetchImport).mockReset().mockImplementation(async (id) => detail(id))
@@ -177,6 +183,8 @@ describe('이력 목록', () => {
     vi.mocked(fetchImportPage).mockRejectedValueOnce(http(status, code, 10))
     await open()
     expect(button('다시 시도')!.attributes('disabled')).toBeDefined()
+    // 업로드의 [다시 시도]와 구분되는 이름(P7-11C2 R8)
+    expect(button('다시 시도')!.attributes('aria-label')).toBe('다시 시도, 업로드 이력을 불러오지 못했습니다.')
     await button('다시 시도')!.trigger('click')
     await vi.advanceTimersByTimeAsync(9_000)
     expect(listCalls()).toBe(1)
@@ -265,7 +273,7 @@ describe('이력에서 결과 보기', () => {
     vi.mocked(uploadImport).mockReturnValue(new Promise(() => {}))
     await open()
     await pickFile()
-    await wrapper.get('form').trigger('submit')
+    await submit()
     expect(item(2).attributes('disabled')).toBeDefined()
     await item(2).trigger('click')
     expect(fetchImport).not.toHaveBeenCalled()
@@ -348,7 +356,7 @@ describe('업로드와 이력', () => {
     vi.useFakeTimers()
     await open()
     await pickFile()
-    await wrapper.get('form').trigger('submit')
+    await submit()
     await flushPromises()
     expect(wrapper.get('.imp__track').text()).toContain('새파일.csv')
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
@@ -366,7 +374,7 @@ describe('업로드와 이력', () => {
     await open()
     await pickFile()
     vi.mocked(fetchImportPage).mockResolvedValue(page([processing(4), summary(3)]))
-    await wrapper.get('form').trigger('submit')
+    await submit()
     await flushPromises()
     expect(wrapper.text()).toContain('처리 중인 다른 업로드가 있습니다.')
     vi.mocked(fetchImport).mockResolvedValue({ ...processing(4), failedRows: [], warnings: [] })
@@ -380,12 +388,12 @@ describe('업로드와 이력', () => {
     vi.mocked(uploadImport).mockRejectedValueOnce(new ApiError({ kind: 'network' }))
     await open()
     await pickFile()
-    await wrapper.get('form').trigger('submit')
+    await submit()
     await flushPromises()
     await item(2).trigger('click')
     await flushPromises()
     await press('업로드 화면으로')
-    await wrapper.get('form').trigger('submit')
+    await submit()
     await flushPromises()
     const keys = vi.mocked(uploadImport).mock.calls.map((c) => c[1])
     expect(keys).toHaveLength(2)
@@ -398,7 +406,7 @@ describe('접수 직후 이력 갱신', () => {
 
   async function upload() {
     await pickFile()
-    await wrapper.get('form').trigger('submit')
+    await submit()
     await flushPromises()
   }
 
@@ -480,7 +488,7 @@ describe('접수 직후 이력 갱신', () => {
     await upload()
     expect(listCalls()).toBe(1)
     vi.mocked(uploadImport).mockResolvedValueOnce({ kind: 'duplicate', importId: 3 })
-    await wrapper.get('form').trigger('submit')
+    await submit()
     await flushPromises()
     expect(title()).toBe('이미 가져온 파일입니다.')
     expect(listCalls()).toBe(1)
@@ -519,7 +527,7 @@ describe('대기 안내 문구', () => {
     vi.mocked(uploadImport).mockRejectedValueOnce(busy(10))
     await open()
     await pickFile()
-    await wrapper.get('form').trigger('submit')
+    await submit()
     await flushPromises()
     const box = () => wrapper.get('.imp__feedback').text()
     expect(box()).toContain('파일을 업로드하지 못했습니다.')
@@ -534,7 +542,7 @@ describe('대기 안내 문구', () => {
     vi.mocked(fetchImport).mockRejectedValue(busy(10))
     await open()
     await pickFile()
-    await wrapper.get('form').trigger('submit')
+    await submit()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
     const box = wrapper.get('.imp__track').text()

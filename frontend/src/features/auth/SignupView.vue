@@ -115,6 +115,7 @@ async function submit(): Promise<void> {
       />
       <TextField
         ref="nicknameField"
+        class="nickname"
         v-model="nickname"
         :label="AUTH_TEXT.nickname"
         name="nickname"
@@ -142,3 +143,10 @@ async function submit(): Promise<void> {
     </p>
   </section>
 </template>
+
+<style scoped>
+/* 닉네임 규칙이 단어 중간에서 줄이 바뀌지 않게 한다. */
+.nickname :deep(.text-field__help) {
+  word-break: keep-all;
+}
+</style>

@@ -114,7 +114,7 @@ class GlobalExceptionHandlerInputErrorTest {
         ErrorResponse.FieldErrorDetail e = r.getBody().errors().getFirst();
         assertThat(e.field()).isEqualTo("payAmount");
         assertThat(e.reason()).isEqualTo("must be an integer between 0 and 999999999999");
-        assertThat(e.message()).isEqualTo("회당 급여 금액은 따옴표·소수점·지수 표기 없이 숫자만 입력해 주세요. (예: 3200000)");
+        assertThat(e.message()).isEqualTo("회당 지급액은 따옴표·소수점·지수 표기 없이 숫자만 입력해 주세요. (예: 3200000)");
         assertThat(json(r)).doesNotContain("3200000.5");
     }
 
@@ -137,9 +137,9 @@ class GlobalExceptionHandlerInputErrorTest {
         ErrorResponse.FieldErrorDetail e = r.getBody().errors().getFirst();
         assertThat(e.field()).isEqualTo("payAmount");
         assertThat(e.reason()).isEqualTo("must be less than or equal to 999999999999");
-        assertThat(e.message()).isEqualTo("회당 급여 금액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
+        assertThat(e.message()).isEqualTo("회당 지급액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
         assertThat(json(r)).contains("\"field\":\"payAmount\"", "\"reason\":\"must be less than or equal to 999999999999\"",
-                "\"message\":\"회당 급여 금액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.\"");
+                "\"message\":\"회당 지급액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.\"");
     }
 
     @Test

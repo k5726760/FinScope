@@ -40,6 +40,8 @@ const announced = computed(() => (props.initialSeconds && props.initialSeconds >
   padding: 18px 20px;
   border-radius: var(--radius-control);
   background: var(--c-warn-bg);
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .retry-notice__message {

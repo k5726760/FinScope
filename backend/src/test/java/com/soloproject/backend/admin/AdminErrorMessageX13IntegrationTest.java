@@ -107,7 +107,7 @@ class AdminErrorMessageX13IntegrationTest extends AdminApiTestSupport {
         Res unknown = get("/api/v1/me/no-such-path-x13", "Authorization", bearer(admin.jwt()));
         assertThat(unknown.status()).isEqualTo(404);
         assertThat(unknown.json().get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
-        assertThat(unknown.json().get("message").asString()).isEqualTo("리소스를 찾을 수 없습니다.");
+        assertThat(unknown.json().get("message").asString()).isEqualTo("요청한 정보를 찾을 수 없습니다.");
         assertThat(auditCount()).isZero();
     }
 }

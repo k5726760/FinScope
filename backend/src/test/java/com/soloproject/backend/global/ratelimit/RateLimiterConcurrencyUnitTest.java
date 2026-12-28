@@ -101,7 +101,7 @@ class RateLimiterConcurrencyUnitTest {
         assertThat(normal).isEqualTo(10_000);
         assertThat(overflowAllowed).isEqualTo(5);   // overflow 버킷도 정책 한도(5) 그대로
         assertThat(denied).isEqualTo(2_000 - 5);
-        assertThat(limiter.fixedEntries()).isEqualTo(14);   // overflow가 맵을 늘리지 않는다 (2026-12-24: 정책 12 → 13개, 2026-12-26: 13 → 14개)
+        assertThat(limiter.fixedEntries()).isEqualTo(16);   // overflow가 맵을 늘리지 않는다 (2026-12-24: 정책 12 → 13개, 2026-12-26: 13 → 14개, 2026-12-28: 14 → 16개)
     }
 
     @Test

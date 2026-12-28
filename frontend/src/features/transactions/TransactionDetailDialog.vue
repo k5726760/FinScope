@@ -14,6 +14,7 @@ import { confirmExpenseType, deleteTransaction, fetchTransaction, updateTransact
 import type { CategoryItem, TransactionDetail } from '@/api/types'
 import { useRetryAfter } from '@/composables/useRetryAfter'
 import TransactionFormFields from './TransactionFormFields.vue'
+import { useLeaveGuard } from './useLeaveGuard'
 import { amountTone, categoryLabel, rowDate, signedAmount, typeLabel as rowTypeLabel } from './display'
 import { toEditFeedback, type EditFeedback } from './editFeedback'
 import { TX_EDIT_TEXT as E, TX_TEXT as T } from './texts'
@@ -92,6 +93,10 @@ const conflict = ref<Conflict>(null)
 const conflictError = ref<string | null>(null)
 const formError = ref<FormError | null>(null)
 const uncertain = ref(false)
+/** 결과를 모르는 저장 뒤 [최신 내용 불러오기]로 읽은 서버 값. 입력은 바꾸지 않고 비교만 하게 한다. */
+const latest = ref<TransactionDetail | null>(null)
+const checkingLatest = ref(false)
+const checkFailure = ref<FormError | null>(null)
 const wait = ref<{ title: string; initialSeconds: number | null } | null>(null)
 const limit = useRetryAfter()
 
@@ -107,7 +112,7 @@ function onNarrowChange(e: MediaQueryListEvent): void {
   narrow.value = e.matches
 }
 
-const busy = computed(() => saving.value || conflict.value === 'reloading' || mode.value === 'loading')
+const busy = computed(() => saving.value || checkingLatest.value || conflict.value === 'reloading' || mode.value === 'loading')
 const editable = computed(() => detail.value?.editable === true)
 const classifiable = computed(() => (detail.value ? isClassifiable(detail.value) : false))
 const codes = computed(() => props.categories.map((c) => c.code))
@@ -148,9 +153,13 @@ const analysisLabels = computed(() => {
   return out
 })
 
+useLeaveGuard(() => (mode.value === 'edit' || mode.value === 'discard') && dirty.value)
+
 function clearFeedback(): void {
   formError.value = null
   uncertain.value = false
+  latest.value = null
+  checkFailure.value = null
   wait.value = null
   limit.clear()
 }
@@ -412,7 +421,8 @@ async function handleWriteFailure(fb: EditFeedback, from: 'edit' | 'delete' | 'c
 }
 
 async function focusAfterFailure(from: 'edit' | 'delete' | 'classify'): Promise<void> {
-  const primary = from === 'edit' ? '.txv-save' : from === 'delete' ? '.txv-delete-confirm' : '.txv-classify-save'
+  // 결과를 모르면 다시 보내기보다 저장된 내용을 먼저 확인하도록 그 버튼으로 옮긴다.
+  const primary = uncertain.value ? '.txv-recheck' : from === 'edit' ? '.txv-save' : from === 'delete' ? '.txv-delete-confirm' : '.txv-classify-save'
   await nextTick()
   if (disposed) return
   const button = q<HTMLButtonElement>(primary)
@@ -511,6 +521,83 @@ async function reloadLatest(): Promise<void> {
     await focusTarget(from === 'edit' ? '.txv-conflict-yes' : '.txv-conflict-reload')
   }
 }
+
+// ── 결과를 모르는 저장(P7-11C2) ──
+/**
+ * 응답을 받지 못한 저장 뒤에 최신 내용만 다시 읽는다. 같은 요청을 다시 보내지 않고, 읽은 값으로 저장의 성공 여부를 단정하지 않는다.
+ * 수정 중이면 입력을 그대로 두고 저장된 값을 함께 보여 준다. 다시 저장하거나 최신 내용으로 바꾸는 것은 사용자가 고른다.
+ */
+async function checkLatest(): Promise<void> {
+  if (!detail.value || busy.value || limit.active.value) return
+  const from = mode.value
+  checkingLatest.value = true
+  checkFailure.value = null
+  wait.value = null
+  try {
+    const r = await fetchTransaction(detail.value.id)
+    if (disposed) return
+    checkingLatest.value = false
+    applyDetail(r.item, r.etag)
+    clearFeedback()
+    // 앞선 저장이 반영됐을 수 있으므로 목록·합계도 다시 받게 한다.
+    emit('changed', 'updated')
+    if (from === 'edit') {
+      initialForm.value = formFromItem(r.item)
+      latest.value = r.item
+      await nextTick()
+      feedbackBox.value?.focus()
+      return
+    }
+    if (from === 'classify' && isClassifiable(r.item)) {
+      formError.value = { title: E.reloadedTitle, detail: E.reloadedViewDetail, traceId: null, maintenance: false }
+      await focusTarget('.txv-classify-save')
+      return
+    }
+    notice.value = { title: E.reloadedTitle, detail: E.reloadedViewDetail }
+    await backToView(r.item.editable ? '.txv-edit' : '.txv-close')
+  } catch (e) {
+    if (disposed) return
+    checkingLatest.value = false
+    const fb = toEditFeedback(e)
+    if (fb.kind === 'ignore') return
+    if (fb.kind === 'notFound') {
+      showNotFound(fb.message)
+      return
+    }
+    if (fb.kind === 'wait') {
+      limit.start(fb.seconds)
+      wait.value = { title: fb.message, initialSeconds: fb.seconds }
+    } else checkFailure.value = failureOf(fb, E.checkFailed)
+    await nextTick()
+    const button = q<HTMLButtonElement>('.txv-recheck')
+    if (button && !button.disabled) button.focus()
+    else feedbackBox.value?.focus()
+  }
+}
+
+/** 입력을 버리고 저장된 값으로 바꾼다(사용자가 [최신 내용으로 바꾸기]를 눌렀을 때만). */
+async function takeLatest(): Promise<void> {
+  if (!latest.value || busy.value) return
+  form.value = formFromItem(latest.value)
+  initialForm.value = formFromItem(latest.value)
+  errors.value = {}
+  latest.value = null
+  await nextTick()
+  fields.value?.focusField('transactedOn')
+}
+
+const latestRows = computed(() => {
+  const d = latest.value
+  if (!d) return []
+  return [
+    { label: E.labelDate, value: rowDate(d.transactedOn) },
+    { label: E.labelType, value: typeLabel.value },
+    { label: E.labelDescription, value: d.description },
+    { label: E.labelAmount, value: `${d.amount.toLocaleString('ko-KR')}원` },
+    { label: E.labelCategory, value: categoryLabel(d.category, props.categories) },
+    { label: E.labelAccount, value: accountEntered.value ? (d.accountName ?? '') : E.notEntered },
+  ]
+})
 
 // ── 닫기·취소 ──
 async function cancelEdit(): Promise<void> {
@@ -634,9 +721,34 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="mode !== 'view' && (wait || formError || uncertain)" ref="feedbackBox" class="txv-feedback" tabindex="-1">
-          <RetryAfterNotice v-if="wait" :title="wait.title" :remaining="limit.remaining.value" :initial-seconds="wait.initialSeconds" />
-          <StatusMessage v-else-if="uncertain" :title="E.uncertainTitle" :detail="E.uncertainUpdate" tone="danger" live="assertive" />
+        <div v-if="mode !== 'view' && (wait || formError || uncertain || latest)" ref="feedbackBox" class="txv-feedback" tabindex="-1">
+          <!-- 결과를 모르는 저장: 다시 보내기 전에 저장된 내용을 확인할 수 있게 한다. -->
+          <template v-if="uncertain">
+            <StatusMessage :title="E.uncertainTitle" :detail="E.uncertainUpdate" tone="danger" live="assertive" />
+            <RetryAfterNotice v-if="wait" :title="E.checkFailed" :detail="wait.title" :remaining="limit.remaining.value" :initial-seconds="wait.initialSeconds" />
+            <template v-else-if="checkFailure">
+              <StatusMessage :title="checkFailure.title" :detail="checkFailure.detail" tone="danger" live="assertive" />
+              <RouterLink v-if="checkFailure.maintenance" to="/maintenance" class="txv-link">{{ E.maintenanceLink }}</RouterLink>
+              <p v-if="checkFailure.traceId" class="txv-trace num">{{ E.traceId(checkFailure.traceId) }}</p>
+            </template>
+            <div class="txv-latest__take">
+              <BaseButton class="txv-recheck" variant="secondary" :loading="checkingLatest" :disabled="blocked" @click="checkLatest">{{ E.conflictReload }}</BaseButton>
+            </div>
+          </template>
+          <RetryAfterNotice v-else-if="wait" :title="wait.title" :remaining="limit.remaining.value" :initial-seconds="wait.initialSeconds" />
+          <template v-else-if="latest">
+            <StatusMessage :title="E.reloadedTitle" :detail="dirty ? E.latestDiffers : E.latestSame" live="polite" />
+            <dl class="txv-list" :aria-label="E.latestLabel">
+              <div v-for="row in latestRows" :key="row.label" class="txv-list__row">
+                <dt>{{ row.label }}</dt>
+                <dd>{{ row.value }}</dd>
+              </div>
+            </dl>
+            <div v-if="dirty" class="txv-latest__take">
+              <p class="txv-help">{{ E.conflictConfirm }}</p>
+              <BaseButton class="txv-take" variant="secondary" :disabled="blocked" @click="takeLatest">{{ E.conflictConfirmYes }}</BaseButton>
+            </div>
+          </template>
           <template v-else-if="formError">
             <StatusMessage
               :title="formError.title"
@@ -956,11 +1068,10 @@ onBeforeUnmount(() => {
   word-break: keep-all;
 }
 
-/* 보이는 크기는 작게(34px), 누를 수 있는 영역은 위아래로 넓혀 44px를 지킨다. 하단 [수정]보다 약하게: 흰 바탕·회색 테두리. */
+/* 누르는 높이 44px(글자 크기는 그대로). 하단 [수정]보다 약하게: 흰 바탕·회색 테두리. */
 .txv-change {
-  position: relative;
   flex: none;
-  min-height: 34px;
+  min-height: var(--touch-min);
   padding: 0 14px;
   border: 1px solid var(--c-input);
   border-radius: var(--radius-control);
@@ -971,12 +1082,6 @@ onBeforeUnmount(() => {
   font-weight: var(--fw-semibold);
   white-space: nowrap;
   cursor: pointer;
-}
-
-.txv-change::before {
-  position: absolute;
-  inset: -5px -4px;
-  content: '';
 }
 
 .txv-change:hover {
@@ -1024,9 +1129,17 @@ onBeforeUnmount(() => {
   background: var(--c-warn-bg);
 }
 
-.txv-feedback:has(.retry-notice) {
+.txv-feedback:has(> .retry-notice:first-child) {
   padding: 0;
   background: none;
+}
+
+/* 결과를 모르는 저장 뒤의 확인·바꾸기 버튼 자리 */
+.txv-latest__take {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 6px;
 }
 
 .txv-conflict {

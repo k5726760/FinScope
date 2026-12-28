@@ -883,7 +883,7 @@ const today = kstToday()
         </select>
         <div v-if="categoriesFailed" ref="categoryHelp" class="tx-field__failed">
           <p :id="`${uid}-cat-error`" class="tx-field__help">{{ T.categoriesUnavailable }}</p>
-          <BaseButton variant="link" :disabled="waiting" :aria-disabled="categoriesLoading ? 'true' : undefined" @click="loadCategories">
+          <BaseButton variant="link" :disabled="waiting" :aria-label="categoriesLoading ? undefined : `${T.retry}, ${T.categoriesUnavailable}`" :aria-disabled="categoriesLoading ? 'true' : undefined" @click="loadCategories">
             {{ categoriesLoading ? T.moreLoading : T.retry }}
           </BaseButton>
         </div>
@@ -1195,7 +1195,7 @@ const today = kstToday()
   min-width: 0;
   min-height: var(--touch-min);
   padding: 9px 12px;
-  border: 1px solid var(--c-input);
+  border: 1px solid var(--c-field);
   border-radius: var(--radius-control);
   background: #fff;
   color: var(--c-ink);
@@ -1319,7 +1319,6 @@ const today = kstToday()
 }
 
 .tx-filter-toggle {
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;

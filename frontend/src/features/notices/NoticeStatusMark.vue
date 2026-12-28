@@ -66,5 +66,10 @@ defineProps<{ status: NoticeStatus }>()
     --mark-icon: 16px;
     --mark-text: 13px;
   }
+
+  /* 고정은 문구 없이 아이콘만 보이므로 줄이지 않는다. */
+  .mark--pinned {
+    --mark-icon: 18px;
+  }
 }
 </style>

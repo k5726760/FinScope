@@ -265,7 +265,7 @@ class IrregularIncomeSimulationX12IntegrationTest extends HttpApiTest {
         assertThat(none.get("changeType").asString()).isEqualTo("STOPPED");
         JsonNode e = bad(call(l, INCOME_SIM, "{\"requestedMonthlyIncome\":1,\"payCycle\":\"NONE\"}"), "requestedMonthlyIncome",
                 "must be 0 when payCycle is NONE");                                                     // V5
-        assertThat(e.get("message").asString()).isEqualTo("급여 주기가 정기 소득 없음이면 변경할 월 소득을 0으로 입력해 주세요.");
+        assertThat(e.get("message").asString()).isEqualTo("지급 주기가 정기 소득 없음이면 변경할 월 소득을 0으로 입력해 주세요.");
 
         bad(call(l, INCOME_SIM, "{\"requestedMonthlyIncome\":1,\"payCycle\":\"WEEKLY\"}"), "payAnchorDate",
                 "is required when payCycle changes");

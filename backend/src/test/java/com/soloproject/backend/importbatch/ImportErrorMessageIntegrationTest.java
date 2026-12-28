@@ -74,7 +74,7 @@ class ImportErrorMessageIntegrationTest extends ImportTestSupport {
         assertFieldError(upload(token, key(), "a.csv", FILE, "BANK", null),
                 ImportErrorMessages.SOURCE_TYPE, "sourceType", "must be KAGGLE_SAMPLE or DOMESTIC_CARD");
         assertThat(ImportErrorMessages.SOURCE_TYPE)   // F8: 사용자에게 보이는 이름
-                .isEqualTo("데이터 유형은 캐글 샘플 데이터 또는 국내 카드 데이터 중 하나를 선택해 주세요.");
+                .isEqualTo("데이터 유형은 국내 카드 거래 내역 또는 달러 거래 내역 중 하나를 선택해 주세요.");
         assertFieldError(upload(token, key(), "a.csv", null, "KAGGLE_SAMPLE", "1345"),
                 ImportErrorMessages.FILE_REQUIRED, "file", "required part is missing");
         assertFieldError(uploadKaggle(token, key(), "a".repeat(252) + ".csv", FILE, "1345"),

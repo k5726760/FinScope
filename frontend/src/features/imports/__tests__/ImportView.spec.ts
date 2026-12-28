@@ -79,8 +79,16 @@ async function fill(type = 'DOMESTIC_CARD') {
   await pick()
 }
 
-const submit = async () => {
+const askUpload = async () => {
   await wrapper.get('form').trigger('submit')
+  await flushPromises()
+}
+const confirmButton = () => document.querySelector<HTMLButtonElement>('.confirm__submit')
+const dialogText = () => document.querySelector('[role="dialog"]')?.textContent ?? null
+/** 업로드를 누르고, 확인 대화상자가 열리면 [업로드]로 보낸다(P7-11C2). 결과를 모르는 업로드의 [다시 시도]에는 대화상자가 없다. */
+const submit = async () => {
+  await askUpload()
+  confirmButton()?.click()
   await flushPromises()
 }
 const button = (text: string) => wrapper.findAll('button').find((b) => b.text() === text)
@@ -99,6 +107,116 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('업로드 전 확인(P7-11C2)', () => {
+  const rateInput = () => wrapper.get<HTMLInputElement>('input[name="exchangeRate"]')
+  const spec = () => wrapper.get('.imp__rate').text()
+  const LOCKED = '파일로 가져온 거래는 수정하거나 삭제할 수 없습니다. 단, 지출 유형은 변경할 수 있습니다.'
+  async function typeRate(value: string) {
+    await rateInput().trigger('focusin')
+    await rateInput().setValue(value)
+    await rateInput().trigger('focusout')
+  }
+
+  it('입력하는 동안에는 쉼표를 빼고, 마치면 넣는다. 소수는 자르지 않는다', async () => {
+    await open()
+    await fill('KAGGLE_SAMPLE')
+    expect(spec()).toContain('적용 환율: 1 USD = 1,345원')
+    expect(spec()).toContain('환산 예시: 10 USD = 13,450원')
+    await rateInput().trigger('focusin')
+    expect(rateInput().element.value).toBe('1345')
+    await rateInput().setValue('1398.1234')
+    await rateInput().trigger('focusout')
+    expect(rateInput().element.value).toBe('1,398.1234')
+    expect(spec()).toContain('환산 예시: 10 USD = 13,981원')
+    await submit()
+    expect(vi.mocked(uploadImport).mock.calls[0]![0].exchangeRate).toBe('1398.1234')
+  })
+
+  it('쉼표 위치가 틀리면 고치지 않고 오류로 알리며 보내지 않는다', async () => {
+    await open()
+    await fill('KAGGLE_SAMPLE')
+    await typeRate('13,45')
+    expect(rateInput().element.value).toBe('13,45')
+    expect(spec()).toContain('환율은 0보다 큰 숫자로')
+    expect(spec()).not.toContain('적용 환율: 1 USD')
+    await askUpload()
+    expect(dialogText()).toBeNull()
+    expect(uploadImport).not.toHaveBeenCalled()
+  })
+
+  it('확인 전에는 보내지 않고, 취소하면 요청 없이 입력이 남고 포커스가 돌아온다', async () => {
+    await open()
+    await fill('KAGGLE_SAMPLE')
+    await askUpload()
+    for (const t of ['카드.csv', '달러 거래 내역', '1 USD = 1,345원', '10 USD = 13,450원', LOCKED]) expect(dialogText()).toContain(t)
+    expect(document.querySelector('.confirm__check')).toBeNull()
+    Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.trim() === '취소')!.click()
+    await flushPromises()
+    expect(dialogText()).toBeNull()
+    expect(uploadImport).not.toHaveBeenCalled()
+    expect(rateInput().element.value).toBe('1,345')
+    expect(document.activeElement).toBe(wrapper.get('.imp__submit').element)
+  })
+
+  it('국내 카드는 환율을 묻지 않는다', async () => {
+    await open()
+    await fill()
+    await askUpload()
+    expect(dialogText()).toContain('국내 카드 거래 내역')
+    expect(dialogText()).toContain(LOCKED)
+    expect(dialogText()).not.toMatch(/환율|USD/)
+    confirmButton()!.click()
+    await flushPromises()
+    expect(vi.mocked(uploadImport).mock.calls[0]![0]).toMatchObject({ sourceType: 'DOMESTIC_CARD', exchangeRate: null })
+  })
+
+  it.each([
+    ['1.345', '입력한 환율이 500원보다 낮습니다.'],
+    ['13450', '입력한 환율이 3,000원보다 높습니다.'],
+  ])('주의 기준 밖(%s)이면 확인란을 직접 선택하고 [업로드]를 눌러야 보낸다', async (rate, warning) => {
+    await open()
+    await fill('KAGGLE_SAMPLE')
+    await typeRate(rate)
+    expect(spec()).toContain(warning)
+    await askUpload()
+    expect(dialogText()).toContain(warning)
+    confirmButton()!.click()
+    await flushPromises()
+    expect(uploadImport).not.toHaveBeenCalled()
+    expect(dialogText()).toContain('환율을 확인한 뒤 선택해 주세요.')
+    const check = document.querySelector<HTMLInputElement>('.confirm__check input')!
+    expect(document.activeElement).toBe(check)
+    check.click()
+    await flushPromises()
+    expect(uploadImport).not.toHaveBeenCalled()
+    confirmButton()!.click()
+    await flushPromises()
+    expect(vi.mocked(uploadImport).mock.calls.map((c) => c[0].exchangeRate)).toEqual([rate])
+  })
+
+  it('[업로드]를 연달아 눌러도 한 번만 보낸다', async () => {
+    vi.mocked(uploadImport).mockReturnValue(new Promise(() => {}))
+    await open()
+    await fill()
+    await askUpload()
+    const b = confirmButton()!
+    b.click()
+    b.click()
+    await flushPromises()
+    expect(uploadImport).toHaveBeenCalledTimes(1)
+  })
+
+  it('세션이 끝나면 확인 대화상자를 닫고 보내지 않는다', async () => {
+    await open()
+    await fill()
+    await askUpload()
+    advanceEpoch()
+    await flushPromises()
+    expect(dialogText()).toBeNull()
+    expect(uploadImport).not.toHaveBeenCalled()
+  })
+})
+
 describe('입력', () => {
   it('빈 입력은 보내지 않고 첫 오류로 포커스를 옮긴다', async () => {
     await open()
@@ -109,12 +227,12 @@ describe('입력', () => {
     expect(document.activeElement?.getAttribute('name')).toBe('sourceType')
   })
 
-  it('환율은 캐글 샘플에서만 입력하고 기본값은 1345', async () => {
+  it('환율은 달러 거래 내역에서만 입력하고 기본값은 1,345(보낼 때는 쉼표 없음)', async () => {
     await open()
     const rate = () => wrapper.get<HTMLInputElement>('input[name="exchangeRate"]').element
     expect(rate().disabled).toBe(true)
     await fill('KAGGLE_SAMPLE')
-    expect([rate().disabled, rate().value]).toEqual([false, '1345'])
+    expect([rate().disabled, rate().value]).toEqual([false, '1,345'])
     await wrapper.get('input[value="DOMESTIC_CARD"]').trigger('change')
     expect([rate().disabled, rate().value]).toEqual([true, ''])
     await submit()
@@ -377,6 +495,27 @@ describe('처리 상태와 결과', () => {
     expect(wrapper.text()).toContain('확인이 필요한 항목이 1건 있습니다.')
     expect(wrapper.text()).toContain('거래는 저장되었습니다.')
     expect(wrapper.text()).toContain('직접 등록한 거래와 중복일 수 있습니다.')
+  })
+
+  it.each(['AMOUNT_MISMATCH', 'ORIGINAL_NOT_FOUND', 'ALREADY_REFUNDED'])('환불을 연결하지 못하면(%s) 연결 조건을 보장 없이 안내한다', async (reason) => {
+    await run(detail({ warningCount: 1, warnings: [{ type: 'REFUND_UNMATCHED', row: 61, reason }] }))
+    await tick()
+    const help = wrapper.get('.result__refund')
+    expect(help.findAll('li').map((li) => li.text())).toEqual([
+      '환불 거래와 카드, 가맹점, 금액이 같은 지출',
+      '환불일 당일을 포함해 이전 90일 이내의 거래',
+      '직접 등록하지 않고 CSV 파일로 저장한 거래',
+      '다른 환불 거래와 연결되지 않은 거래',
+    ])
+    expect(help.text()).toContain('아래 조건을 모두 충족하는 원거래가 있어야 연결할 수 있습니다.')
+    expect(help.text()).toContain('원거래 금액은 지출에서 제외되지 않습니다.')
+    expect(wrapper.text()).not.toContain('자동으로 연결됩니다')
+  })
+
+  it('환불 경고가 없으면 연결 조건을 보여 주지 않는다', async () => {
+    await run(detail({ warningCount: 1, warnings: [{ type: 'POSSIBLE_MANUAL_DUPLICATE', row: 52, reason: null }] }))
+    await tick()
+    expect(wrapper.find('.result__refund').exists()).toBe(false)
   })
 
   it('FAILED만 실패로 보여 주고 다시 업로드할 수 있다', async () => {

@@ -85,7 +85,7 @@ class EmailVerificationConfirmIntegrationTest extends HttpApiTest {
     private static void assertInvalidToken(Res r, String raw) {
         assertThat(r.status()).isEqualTo(400);
         assertThat(r.json().get("code").asString()).isEqualTo("INVALID_TOKEN");
-        assertThat(r.json().get("message").asString()).isEqualTo("유효하지 않거나 만료된 인증 토큰입니다.");
+        assertThat(r.json().get("message").asString()).isEqualTo("링크가 만료되었거나 사용할 수 없습니다.");
         assertThat(r.json().has("errors")).isFalse();
         // 공통 오류 형식의 네 필드만 있다: 입력 원문을 돌려주는 별도 필드가 없다(짧은 입력 포함)
         assertThat(r.json().size()).isEqualTo(4);

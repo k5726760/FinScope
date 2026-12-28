@@ -30,7 +30,7 @@ export const MYPAGE_TEXT = {
   cancel: '취소', // [디자인]
   confirm: '확인', // [디자인]
   close: '닫기', // [디자인]
-  leaveConfirm: '처리 중입니다. 화면을 나가면 결과를 확인하지 못할 수 있습니다.', // [승인]
+  leaveConfirm: '처리 중입니다. 화면을 나가면 결과를 확인하지 못할 수 있습니다. 나가시겠습니까?', // [승인]
 
   // 닉네임·사진 공통
   conflictTitle: '다른 곳에서 내 정보가 변경되었습니다.', // [승인]
@@ -80,7 +80,7 @@ export const MYPAGE_TEXT = {
   passwordNote: '변경하면 모든 기기에서 로그아웃됩니다.', // [승인]
   logoutAllDetail: '현재 기기를 포함해 모든 기기에서 로그아웃됩니다.', // [승인]
   logoutAllAction: '로그아웃', // [공통]
-  unknownLoginDetail: '다시 로그인해 확인해 주세요.', // [승인]
+  unknownLoginDetail: '다시 로그인한 뒤 확인해 주세요.', // [승인]
 
   // 회원 탈퇴
   withdrawAgree: '위 내용을 확인했습니다.', // [디자인]
@@ -89,5 +89,5 @@ export const MYPAGE_TEXT = {
   withdrawLastTarget: '탈퇴할 계정', // [신규]
   withdrawing: '처리 중…', // [신규]
   withdrawUnknownTitle: '탈퇴 처리 결과를 확인할 수 없습니다.', // [명세] §11 #10
-  withdrawUnknownDetail: '이 창을 닫으면 로그아웃됩니다.\n다시 로그인해 계정 상태를 확인해 주세요.', // [승인 2026-12-24] 명세 §11 #10에 첫 문장 추가
+  withdrawUnknownDetail: '이 창을 닫으면 로그아웃됩니다.\n다시 로그인한 뒤 계정 상태를 확인해 주세요.', // [승인 2026-12-24] 명세 §11 #10에 첫 문장 추가
 } as const

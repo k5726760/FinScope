@@ -1,11 +1,15 @@
 <script setup lang="ts">
 // 잘못된 프론트엔드 주소(라우트 없음). 없는 공지·통신 실패·점검은 각 화면이 따로 구분해 보여 준다.
+// 로그인한 화면은 상단 막대가 이미 제목(페이지 없음)을 보여 주므로 본문 제목을 되풀이하지 않는다.
 import { RouterLink } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
 </script>
 
 <template>
-  <section class="not-found" aria-labelledby="nf-title">
-    <h1 id="nf-title" class="not-found__title">페이지를 찾을 수 없습니다.</h1>
+  <section class="not-found" aria-label="페이지 없음">
+    <h1 v-if="!auth.isAuthenticated" class="not-found__title">페이지를 찾을 수 없습니다.</h1>
     <p class="not-found__text">주소가 바뀌었거나 없는 페이지입니다. 입력한 주소를 확인해 주세요.</p>
     <div class="not-found__actions">
       <RouterLink to="/" class="not-found__primary">처음 화면으로</RouterLink>
@@ -31,6 +35,7 @@ import { RouterLink } from 'vue-router'
 .not-found__text {
   margin: 0;
   color: var(--c-muted);
+  word-break: keep-all;
 }
 
 .not-found__actions {

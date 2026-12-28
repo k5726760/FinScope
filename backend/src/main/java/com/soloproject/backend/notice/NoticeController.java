@@ -42,10 +42,10 @@ public class NoticeController {
         return queries.publicPage(limit, cursor);
     }
 
-    @Operation(summary = "공지 상세", description = "게시 중이고 노출 기간(시작 포함·종료 제외) 안인 공지만. 초안·삭제·기간 밖은 404")
+    @Operation(summary = "공지 상세", description = "게시 중이고 공개 기간(시작 포함·종료 제외) 안인 공지만. 초안·삭제·기간 밖은 404")
     @ApiResponse(responseCode = "200", description = "공지")
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: id 형식 오류")
-    @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·초안·삭제됨·노출 기간 밖")
+    @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·초안·삭제됨·공개 기간 밖")
     @GetMapping("/api/v1/notices/{id}")
     public NoticeView detail(@PathVariable long id) {
         return queries.publicDetail(id);

@@ -29,7 +29,7 @@ class UserFacingMessageImprovementTest {
     @Test
     void f4ProfileNotFoundHasItsOwnMessageWhileOther404sKeepTheCommonOne() {
         assertThat(ProfileService.PROFILE_NOT_FOUND_MESSAGE).isEqualTo("등록된 재무 프로필이 없습니다.");
-        assertThat(ErrorCode.RESOURCE_NOT_FOUND.defaultMessage()).isEqualTo("리소스를 찾을 수 없습니다.");
+        assertThat(ErrorCode.RESOURCE_NOT_FOUND.defaultMessage()).isEqualTo("요청한 정보를 찾을 수 없습니다.");
         ApiException e = new ApiException(ErrorCode.RESOURCE_NOT_FOUND, ProfileService.PROFILE_NOT_FOUND_MESSAGE);
         assertThat(e.errorCode().status().value()).isEqualTo(404);
     }
@@ -37,16 +37,16 @@ class UserFacingMessageImprovementTest {
     @Test
     void f6PayCycleMessagesUseKoreanNames() {
         assertThat(InputErrorMessages.payCycleValues())
-                .isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
+                .isEqualTo("지급 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
         assertThat(InputErrorMessages.requiredForCycle(InputErrorMessages.label("payday"), "MONTHLY"))
-                .isEqualTo("급여 주기가 매월 지급이면 급여일을 입력해 주세요.");
+                .isEqualTo("지급 주기가 매월 지급이면 지급일을 입력해 주세요.");
         assertThat(InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payAnchorDate"), "MONTHLY"))
-                .isEqualTo("급여 주기가 매월 지급이면 기준 지급일을 비워 주세요.");
+                .isEqualTo("지급 주기가 매월 지급이면 기준 지급일을 비워 주세요.");
         assertThat(InputErrorMessages.requiredForCycle(InputErrorMessages.label("payAnchorDate"), "BIWEEKLY"))
-                .isEqualTo("급여 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요.");
+                .isEqualTo("지급 주기가 2주마다 지급이면 기준 지급일을 입력해 주세요.");
         // F14 (2026-12-08): BIWEEKLY payday 문구만 변경
         assertThat(InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payday"), "BIWEEKLY"))
-                .isEqualTo("급여를 2주마다 받는 경우 급여일을 비워 주세요.");
+                .isEqualTo("2주마다 지급받는 경우 지급일을 비워 주세요.");
         // 다른 enum 필드는 기존 안내(요청값 나열)를 그대로 쓴다
         assertThat(InputErrorMessages.allowedValues("거래 유형", java.util.List.of("INCOME", "EXPENSE")))
                 .contains("INCOME").contains("EXPENSE");
@@ -59,13 +59,13 @@ class UserFacingMessageImprovementTest {
         FieldErrorDetail d = e.errors().getFirst();
         assertThat(d.field()).isEqualTo("payCycle");
         assertThat(d.reason()).isEqualTo("must be MONTHLY or BIWEEKLY");   // reason은 그대로
-        assertThat(d.message()).isEqualTo("급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
+        assertThat(d.message()).isEqualTo("지급 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
     }
 
     @Test
     void f8SourceTypeMessageUsesDisplayNames() {
         assertThat(ImportErrorMessages.SOURCE_TYPE)
-                .isEqualTo("데이터 유형은 캐글 샘플 데이터 또는 국내 카드 데이터 중 하나를 선택해 주세요.");
+                .isEqualTo("데이터 유형은 국내 카드 거래 내역 또는 달러 거래 내역 중 하나를 선택해 주세요.");
     }
 
     @Test
@@ -95,6 +95,6 @@ class UserFacingMessageImprovementTest {
     @Test
     void f13CsvTransactionMessage() {
         assertThat(ErrorCode.TRANSACTION_NOT_EDITABLE.defaultMessage())
-                .isEqualTo("파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다.");
+                .isEqualTo("파일로 가져온 거래는 수정하거나 삭제할 수 없습니다. 지출 유형은 변경할 수 있습니다.");
     }
 }

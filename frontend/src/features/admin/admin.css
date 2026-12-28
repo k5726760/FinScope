@@ -76,6 +76,14 @@
   white-space: nowrap;
 }
 
+/* 이동 버튼(링크) 중 보조: BaseButton의 보조 모양과 같게. */
+.go--secondary {
+  padding: 12px 19px;
+  border: 1px solid var(--c-input);
+  background: #fff;
+  color: var(--c-body);
+}
+
 .form {
   display: grid;
   gap: 20px;
@@ -110,13 +118,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-}
-
-.actions__side {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-left: auto;
 }
 
 .facts {
@@ -164,9 +165,5 @@
 
   .facts:not(.facts--row) dd + dt {
     margin-top: 10px;
-  }
-
-  .actions__side {
-    margin-left: 0;
   }
 }

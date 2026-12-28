@@ -36,6 +36,7 @@ import com.soloproject.backend.auth.dto.PasswordChangeRequest;
 import com.soloproject.backend.auth.dto.EmailVerificationConfirmRequest;
 import com.soloproject.backend.auth.dto.PasswordResetConfirmRequest;
 import com.soloproject.backend.auth.dto.PasswordResetRequest;
+import com.soloproject.backend.auth.dto.PasswordResetVerificationRequest;
 import com.soloproject.backend.auth.dto.SignupRequest;
 import com.soloproject.backend.global.error.ErrorResponse;
 import com.soloproject.backend.global.error.ErrorResponseFactory;
@@ -130,7 +131,8 @@ class StrictRequestBodyUnitTest {
     private static final Map<Class<?>, String> VALID = Map.of(SignupRequest.class, SIGNUP, LoginRequest.class, LOGIN,
             ProfileRequest.class, PROFILE, CreateTransactionRequest.class, TX, ExpenseTypeRequest.class, EXPENSE_TYPE,
             PasswordChangeRequest.class, PASSWORD_CHANGE, PasswordResetRequest.class, PASSWORD_RESET_REQUEST,
-            PasswordResetConfirmRequest.class, PASSWORD_RESET_CONFIRM, EmailVerificationConfirmRequest.class, EMAIL_VERIFICATION_CONFIRM);
+            PasswordResetConfirmRequest.class, PASSWORD_RESET_CONFIRM, EmailVerificationConfirmRequest.class, EMAIL_VERIFICATION_CONFIRM,
+            PasswordResetVerificationRequest.class, EMAIL_VERIFICATION_CONFIRM);
 
     // ------------------------------------------------------------------ 등록 범위
 
@@ -140,6 +142,7 @@ class StrictRequestBodyUnitTest {
      * PX X9(2026-12-13, 의도된 변경)에서 점검 안내 요청과 점검 모드 요청을 더해 13종이다.
      * PY Y3(2026-12-16, 의도된 변경)에서 회원 탈퇴 요청({@code WithdrawalRequest})을 더해 14종이다.
      * 2026-12-24(의도된 변경)에서 현재 비밀번호 확인 요청({@code PasswordVerificationRequest})을 더해 15종이다.
+     * 2026-12-28(의도된 변경)에서 재설정 링크 확인 요청({@code PasswordResetVerificationRequest})을 더해 16종이다.
      */
     @Test
     void exactlyTheEightApprovedTypesAreStrict() {
@@ -147,7 +150,7 @@ class StrictRequestBodyUnitTest {
                 ProfileRequest.class, CreateTransactionRequest.class, ExpenseTypeRequest.class, PasswordChangeRequest.class,
                 PasswordResetRequest.class, PasswordResetConfirmRequest.class, EmailVerificationConfirmRequest.class,
                 RoleChangeRequest.class, NoticeRequest.class, MaintenanceWindowRequest.class, ServiceModeRequest.class,
-                WithdrawalRequest.class, PasswordVerificationRequest.class);   // PY Y3(2026-12-16, 의도된 변경): 회원 탈퇴 요청을 더해 14종
+                WithdrawalRequest.class, PasswordVerificationRequest.class, PasswordResetVerificationRequest.class);   // PY Y3(2026-12-16, 의도된 변경): 회원 탈퇴 요청을 더해 14종
         JacksonJsonHttpMessageConverter c = strictConverter();
         for (Class<?> t : WebConfig.STRICT_BODY_TYPES) {
             assertThat(c.getMappersForType(t)).as(t.getSimpleName()).containsKeys(MediaType.APPLICATION_JSON);

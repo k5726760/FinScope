@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TOKEN_KEY, bootApp, byText, cleanUp, okMe, protectedCalls, q, until, type Reply, type Server } from './bootApp'
 
 const TIMEOUT = 20000
-const ERROR: Reply = { status: 500, data: { code: 'INTERNAL_ERROR', message: '서버 오류가 발생했습니다.' } }
+const ERROR: Reply = { status: 500, data: { code: 'INTERNAL_ERROR', message: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' } }
 const LIMIT: Reply = { status: 429, data: { code: 'TOO_MANY_REQUESTS', message: '요청이 많습니다. 잠시 후 다시 시도해 주세요.' }, headers: { 'retry-after': '30' } }
 const path = () => window.location.pathname
 const session = () => window.sessionStorage.getItem(TOKEN_KEY)
@@ -41,7 +41,7 @@ describe('인증 여부를 확인하지 못한 금융 화면', () => {
     const { calls } = await bootApp('/finance', meServer(() => reply))
     await until(failed)
     byText('다시 시도', '#main').click()
-    await until(() => expect(document.body.textContent).toContain('서버 오류가 발생했습니다.'))
+    await until(() => expect(document.body.textContent).toContain('서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'))
     expect(protectedCalls(calls)).toEqual([])
     reply = okMe()
     await until(() => expect((byText('다시 시도', '#main') as HTMLButtonElement).disabled).toBe(false))

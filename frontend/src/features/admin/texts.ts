@@ -12,7 +12,7 @@ export const ADMIN_TEXT = {
   cancel: '취소',
   close: '닫기',
   processing: '처리 중',
-  saving: '저장 중',
+  saving: '저장 중…',
   save: '저장',
   saved: '저장했습니다.',
   toList: '목록으로',

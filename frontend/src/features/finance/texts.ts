@@ -65,7 +65,7 @@ export const FINANCE_TEXT = {
   reloadFailed: '최신 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.', // [P7-4]
   leaveConfirm: '저장하지 않은 변경 내용이 있습니다. 이 화면을 나가시겠습니까?', // [P7-4]
   network: '네트워크 연결을 확인한 뒤 다시 시도해 주세요.', // [P7-2] 공통
-  serverError: '서버 오류가 발생했습니다.', // [서버] INTERNAL_ERROR 기본
+  serverError: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', // [서버] INTERNAL_ERROR 기본
   traceId: (id: string) => `오류 확인 번호: ${id}`, // [P7-4] 500·알 수 없는 오류의 traceId(명세 §12)
   maintenanceLink: '점검 안내 보기', // [P7-4]
   tooMany: '시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.', // [서버]·[디자인] Retry-After 없는 429 기본

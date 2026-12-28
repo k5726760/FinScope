@@ -1,28 +1,32 @@
 <script setup lang="ts">
-// P05 비밀번호 찾기(요청, 확정 시안 14) + 메일 링크 확인(/password-reset#token=…, 새 비밀번호 입력).
+// P05 비밀번호 찾기(요청, 확정 시안 14) + 메일 링크 확인(/password-reset#token=…) + 새 비밀번호 입력.
 // 요청: 계정 유무와 관계없이 서버가 같은 202 문구를 주므로 그대로 보여 준다(존재 여부를 화면에서 추측하지 않는다).
-// 확인: 토큰은 읽은 즉시 주소에서 지우고 메모리에만 둔다. 204일 때만 완료이며 기존 로그인은 모두 무효가 되므로 이 탭의 세션도 끝낸다.
-// 쓸 수 없는 토큰이면 서버 문구와 함께 재설정 메일 요청 양식을 보여 준다.
+// 링크: 토큰은 읽은 즉시 주소에서 지우고 메모리에만 둔다. 서버가 쓸 수 있다고 답한 뒤에만 새 비밀번호 입력란을 보여 준다(P7-11B).
+// 쓸 수 없는 링크(400)는 만료 화면, 429·5xx·네트워크 오류는 만료와 구분해 다시 시도할 수 있게 한다. 두 화면 모두 입력란이 없다.
+// 재설정: 확인 뒤에 만료·사용됐을 수 있으므로 서버가 토큰을 다시 검사한다. 204일 때만 완료이며 기존 로그인은 모두 무효가 되므로 이 탭의 세션도 끝낸다.
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import AppIcon from '@/components/base/AppIcon.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
 import RetryAfterNotice from '@/components/base/RetryAfterNotice.vue'
 import StatusMessage from '@/components/base/StatusMessage.vue'
 import TextField from '@/components/base/TextField.vue'
-import { confirmPasswordReset, requestPasswordReset } from '@/api/endpoints/auth'
+import { confirmPasswordReset, requestPasswordReset, verifyPasswordResetToken } from '@/api/endpoints/auth'
+import { focusMainIfLost } from '@/app/logout'
 import { useAuthStore } from '@/stores/auth'
 import { takeHashToken } from './linkToken'
 import { AUTH_TEXT } from './texts'
 import { useAuthSubmit } from './useAuthSubmit'
+import type { AuthFeedback } from './feedback'
 import './auth.css'
 
-type Mode = 'request' | 'confirm' | 'done'
+type Mode = 'request' | 'checking' | 'retry' | 'invalid' | 'confirm' | 'done'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const mode = ref<Mode>('request')
-const tokenProblem = ref<string | null>(null)
+const invalidMessage = ref<string>(AUTH_TEXT.invalidLink)
 let token: string | null = null
 
 // 요청
@@ -31,7 +35,10 @@ const sent = ref<string | null>(null)
 const emailField = ref<InstanceType<typeof TextField> | null>(null)
 const req = useAuthSubmit(['email'])
 
-// 확인
+// 링크 확인
+const check = useAuthSubmit(['token'])
+
+// 새 비밀번호
 const newPassword = ref('')
 const newPasswordConfirm = ref('')
 const newPasswordField = ref<InstanceType<typeof TextField> | null>(null)
@@ -48,14 +55,59 @@ function startFromLink(): void {
   email.value = ''
   sent.value = null
   req.clearMessages()
+  invalidMessage.value = AUTH_TEXT.invalidLink
   if (token === '') {
     token = null
-    tokenProblem.value = AUTH_TEXT.invalidLink
-    mode.value = 'request'
+    mode.value = 'invalid'
     return
   }
-  tokenProblem.value = null
-  mode.value = 'confirm'
+  mode.value = 'checking'
+  void checkLink()
+}
+
+/** 쓸 수 없는 링크의 안내 문구. INVALID_TOKEN은 확정 문구, 형식 오류 등 다른 400은 서버 문구. */
+function invalidText(fb: AuthFeedback): string {
+  return fb.code === 'INVALID_TOKEN' ? AUTH_TEXT.invalidLink : (fb.fields.token ?? fb.form ?? AUTH_TEXT.invalidLink)
+}
+
+/** 링크를 확인한다. 확인하는 동안 같은 탭에서 다른 링크를 열었으면 이전 결과는 버리고 새 링크를 확인한다. */
+async function checkLink(): Promise<void> {
+  if (token === null || check.submitting.value) return
+  if (check.limit.active.value) {
+    mode.value = 'retry'
+    return
+  }
+  const value = token
+  const fromRetry = mode.value === 'retry'
+  let next = 'retry' as Mode
+  const ok = await check.run(
+    () => verifyPasswordResetToken(value),
+    (fb) => {
+      if (fb.status !== 400) return
+      next = 'invalid'
+      invalidMessage.value = invalidText(fb)
+    },
+  )
+  if (token !== value) {
+    invalidMessage.value = AUTH_TEXT.invalidLink
+    check.clearMessages()
+    await checkLink()
+    return
+  }
+  mode.value = ok ? 'confirm' : next
+  if (mode.value === 'invalid') token = null
+  // [다시 시도] 버튼이 사라졌으면 포커스를 다음에 쓸 곳으로 옮긴다.
+  if (!fromRetry || mode.value === 'retry') return
+  await nextTick()
+  if (mode.value === 'confirm') newPasswordField.value?.focus()
+  else await focusMainIfLost()
+}
+
+/** 비밀번호 찾기 화면으로 바꾼다(같은 주소). 메일을 보내거나 이메일을 채우지 않는다. */
+async function requestAgain(): Promise<void> {
+  mode.value = 'request'
+  await nextTick()
+  emailField.value?.focus()
 }
 
 onMounted(startFromLink)
@@ -108,13 +160,19 @@ async function submitConfirm(): Promise<void> {
       await confirmPasswordReset(value, newPassword.value)
     },
     (fb) => {
+      // 기다리는 동안 같은 탭에서 다른 링크를 열었다. 이전 링크의 결과로 새 링크를 버리지 않는다.
+      if (token !== value) {
+        conf.clearMessages()
+        return
+      }
       if (fb.status === 400 && !fb.fields.newPassword) {
-        // 쓸 수 없는 토큰(또는 토큰 형식 오류): 같은 링크로는 다시 할 수 없다. 요청 양식으로 바꾼다.
+        // 확인한 뒤 만료되거나 사용된 링크(또는 토큰 형식 오류): 같은 링크로는 다시 할 수 없다.
         token = null
-        tokenProblem.value = fb.code === 'INVALID_TOKEN' ? AUTH_TEXT.invalidLink : (fb.fields.token ?? fb.form ?? AUTH_TEXT.invalidLink)
+        invalidMessage.value = invalidText(fb)
         newPassword.value = ''
         newPasswordConfirm.value = ''
-        mode.value = 'request'
+        mode.value = 'invalid'
+        void focusMainIfLost()
         return
       }
       focusConfirmError()
@@ -186,16 +244,46 @@ async function submitConfirm(): Promise<void> {
       </form>
     </template>
 
+    <div v-else-if="mode !== 'request'" class="auth__state" :aria-busy="mode === 'checking' ? 'true' : undefined">
+      <span class="auth__mail" :class="{ 'auth__mail--fail': mode === 'invalid' }" aria-hidden="true">
+        <AppIcon :name="mode === 'invalid' ? 'mailx' : 'mail'" />
+      </span>
+      <p v-if="mode === 'checking'" class="auth__headline" role="status">{{ AUTH_TEXT.resetChecking }}</p>
+
+      <template v-else-if="mode === 'invalid'">
+        <div class="auth__result auth__result--center">
+          <StatusMessage :title="invalidMessage" :detail="AUTH_TEXT.resetLinkRetry" tone="danger" live="assertive" />
+        </div>
+        <div class="auth__actions">
+          <BaseButton block @click="requestAgain">{{ AUTH_TEXT.resetRequestAgain }}</BaseButton>
+        </div>
+        <RouterLink to="/login" class="auth__link">{{ AUTH_TEXT.backToLogin }}</RouterLink>
+      </template>
+
+      <template v-else>
+        <p class="auth__headline">{{ AUTH_TEXT.resetCheckFailed }}</p>
+        <div class="auth__result">
+          <RetryAfterNotice
+            v-if="check.wait.value"
+            :title="check.wait.value.title"
+            :detail="check.wait.value.detail"
+            :remaining="check.limit.remaining.value"
+            :initial-seconds="check.wait.value.initialSeconds"
+            :label="AUTH_TEXT.retryLabel"
+          />
+          <p v-if="check.formError.value" class="auth__form-error auth__result--center" role="alert">
+            {{ check.formError.value }}
+            <RouterLink v-if="check.maintenance.value" to="/maintenance" class="auth__link">{{ AUTH_TEXT.maintenanceLink }}</RouterLink>
+          </p>
+        </div>
+        <div class="auth__actions">
+          <BaseButton block :loading="check.submitting.value" :disabled="check.limit.active.value" @click="checkLink">{{ AUTH_TEXT.retry }}</BaseButton>
+        </div>
+      </template>
+    </div>
+
     <template v-else>
-      <StatusMessage
-        v-if="tokenProblem"
-        class="auth__notice auth__result--center"
-        :title="tokenProblem"
-        :detail="AUTH_TEXT.resetLinkRetry"
-        tone="danger"
-        live="assertive"
-      />
-      <p v-else class="auth__lead">{{ AUTH_TEXT.resetLead }}</p>
+      <p class="auth__lead">{{ AUTH_TEXT.resetLead }}</p>
       <form class="auth__form" novalidate @submit.prevent="submitRequest">
         <TextField
           ref="emailField"
@@ -230,3 +318,11 @@ async function submitConfirm(): Promise<void> {
     </template>
   </section>
 </template>
+
+<style scoped>
+/* 좁은 화면에서 마지막 어절("주세요.")만 다음 줄에 남지 않게 줄 길이를 고르게 한다. */
+.auth__result--center :deep(.status-message__detail),
+.auth__form-error.auth__result--center {
+  text-wrap: balance;
+}
+</style>

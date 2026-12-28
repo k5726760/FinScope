@@ -9,7 +9,7 @@ import { ApiContractError } from '@/api/contract'
 import { ApiError } from '@/api/errors'
 import { fetchImport, fetchImportPage, parseImportDetail, uploadImport } from '@/api/endpoints/imports'
 import { toPollFailure, toUploadFailure } from '../feedback'
-import { MAX_FILE_BYTES, emptyImportForm, fileError, formatBytes, formatRate, importFingerprint, rateError, rateToSend, sentPercent, validateImport } from '../importForm'
+import { MAX_FILE_BYTES, convertExample, emptyImportForm, fileError, formatBytes, formatRate, importFingerprint, parseRate, rateError, rateRange, rateToSend, sentPercent, validateImport } from '../importForm'
 import type { ImportSummary } from '@/api/types'
 import { batchErrorText, historyCounts, historyStatus, rowReasonText, sourceTypeLabel, waitReason, warningText } from '../texts'
 
@@ -127,9 +127,21 @@ describe('사전 검사', () => {
   })
 
   it('환율: 0 초과, 정수 8자리·소수 4자리', () => {
-    for (const ok of ['1345', '0.0001', '99999999.9999', ' 1345 ']) expect(rateError(ok)).toBeNull()
-    for (const bad of ['0', '0.0000', '-1', '1,345', '123456789', '1.23456', '1e3', 'abc', '1.']) expect(rateError(bad)).toBe('환율은 0보다 큰 숫자로, 정수 8자리·소수 4자리 이내로 입력해 주세요.')
+    for (const ok of ['1345', '0.0001', '99999999.9999', ' 1345 ', '1,345', '1,345.5', '99,999,999.9999']) expect(rateError(ok)).toBeNull()
+    for (const bad of ['0', '0.0000', '-1', '13,45', '1,34', ',345', '1,,345', '1345,000', '123,456,789', '0,000', '123456789', '1.23456', '1e3', 'abc', '1.']) expect(rateError(bad)).toBe('환율은 0보다 큰 숫자로, 정수 8자리·소수 4자리 이내로 입력해 주세요.')
     expect(rateError(' ')).toBe('원화 환산에 필요한 환율을 입력해 주세요.')
+  })
+
+  it('환율: 쉼표만 지우고 소수를 그대로 보내며, 환산 예시는 서버처럼 원 단위 반올림(HALF_UP)', () => {
+    expect([parseRate(' 1,345.50 '), parseRate('0.0001'), parseRate('13,45')]).toEqual(['1345.50', '0.0001', null])
+    expect(convertExample('1345')).toBe('13,450')
+    expect(convertExample('1345.05')).toBe('13,451') // 13,450.5원
+    expect(convertExample('1345.0499')).toBe('13,450') // 13,450.499원
+    expect(convertExample('99999999.9999')).toBe('1,000,000,000')
+  })
+
+  it('환율 주의 기준: 500원 미만, 3,000원 초과(경계 값은 경고하지 않음)', () => {
+    expect(['499.9999', '500', '1345', '3000', '3000.0001'].map(rateRange)).toEqual(['low', 'usual', 'usual', 'usual', 'high'])
   })
 
   it('환율은 캐글 샘플일 때만 검사하고 보낸다', () => {
@@ -201,7 +213,11 @@ describe('코드별 문구', () => {
   it('아는 코드는 권장 문구, 모르는 코드는 코드를 함께 보여 준다', () => {
     expect(batchErrorText('NO_DATA_ROWS')).toBe('파일에 거래 데이터가 없습니다.')
     expect(rowReasonText('INVALID_DATE')).toBe('날짜 형식이 올바르지 않습니다.')
-    expect(warningText({ type: 'REFUND_UNMATCHED', reason: 'ALREADY_REFUNDED' })).toBe('이미 취소 처리된 거래라 연결하지 못했습니다.')
+    expect(warningText({ type: 'REFUND_UNMATCHED', reason: 'ALREADY_REFUNDED' })).toBe('해당 원거래가 이미 다른 환불 거래와 연결되어 있습니다.')
+    expect(warningText({ type: 'REFUND_UNMATCHED', reason: 'AMOUNT_MISMATCH' })).toBe('원거래와 환불 금액이 일치하지 않아 연결하지 못했습니다. 부분 환불은 지원하지 않습니다.')
+    expect(warningText({ type: 'REFUND_UNMATCHED', reason: 'ORIGINAL_NOT_FOUND' })).toBe(
+      '환불에 해당하는 원거래를 찾지 못했습니다. 원거래가 포함된 파일을 올리면 매칭 조건에 따라 자동으로 연결될 수 있습니다.',
+    )
     expect(rowReasonText('NEW_CODE')).toContain('NEW_CODE')
     expect(rowReasonText('toString')).toContain('toString')
     expect(batchErrorText('NEW')).toContain('NEW')

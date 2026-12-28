@@ -219,6 +219,8 @@ function unlockBackground(): void {
   font-size: var(--fs-xl);
   font-weight: var(--fw-bold);
   letter-spacing: -0.4px;
+  /* 한국어는 어절 단위로 줄을 바꾸고, 긴 영문·파일 이름은 넘치지 않게 끊는다. */
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 

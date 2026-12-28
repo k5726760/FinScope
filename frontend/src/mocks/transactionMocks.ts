@@ -325,7 +325,7 @@ export function handleTransactionMock(
   const all = ledger(token)
 
   if (isSummary) {
-    if (scenario === 'summaryError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.', {}, delayMs)
+    if (scenario === 'summaryError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', {}, delayMs)
     const period = String(params.period ?? '')
     const r = periodRange(period, today)
     if (!r) return err(400, 'INVALID_REQUEST', '조회 기간이 올바르지 않습니다.', {}, delayMs)
@@ -380,7 +380,7 @@ export function handleTransactionMock(
   const cursor = typeof params.cursor === 'string' ? params.cursor : null
   if (scenario === 'listError') return { status: 0, network: true, delayMs }
   if (scenario === 'tooMany') return err(429, 'TOO_MANY_REQUESTS', '요청이 많습니다. 잠시 후 다시 시도해 주세요.', { 'retry-after': '30' }, delayMs)
-  if (scenario === 'moreError' && cursor) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.', {}, delayMs)
+  if (scenario === 'moreError' && cursor) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', {}, delayMs)
   const limit = Math.min(100, Math.max(1, Number(params.limit ?? 50)))
   const from = typeof params.from === 'string' ? params.from : null
   const to = typeof params.to === 'string' ? params.to : null
@@ -506,7 +506,7 @@ export function handleTransactionWriteMock(
 
   if (isWrite) {
     if (scenario === 'saveTooMany') return err(429, 'TOO_MANY_REQUESTS', '요청이 많습니다. 잠시 후 다시 시도해 주세요.', { 'retry-after': '30' }, delayMs)
-    if (scenario === 'saveServerError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.', {}, delayMs)
+    if (scenario === 'saveServerError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', {}, delayMs)
   }
 
   if (isCreate) {
@@ -556,7 +556,7 @@ export function handleTransactionWriteMock(
   if (scenario === 'notFound') return err(404, 'RESOURCE_NOT_FOUND', '거래 내역을 찾을 수 없습니다.', {}, delayMs)
 
   if (m === 'get' && !classify) {
-    if (scenario === 'detailError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.', {}, delayMs)
+    if (scenario === 'detailError') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', {}, delayMs)
     if (!t) return err(404, 'RESOURCE_NOT_FOUND', '거래 내역을 찾을 수 없습니다.', {}, 200)
     return withEtag(t, 200, { ...t }, 200)
   }
@@ -602,7 +602,7 @@ export function handleTransactionWriteMock(
   }
 
   if (scenario === 'notEditable' || !t.editable) {
-    return err(409, 'TRANSACTION_NOT_EDITABLE', '파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다.', {}, delayMs)
+    return err(409, 'TRANSACTION_NOT_EDITABLE', '파일로 가져온 거래는 수정하거나 삭제할 수 없습니다. 지출 유형은 변경할 수 있습니다.', {}, delayMs)
   }
 
   if (m === 'delete') {

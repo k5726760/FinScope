@@ -10,7 +10,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } fro
 import { RouterLink, onBeforeRouteLeave } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
-import TextField from '@/components/base/TextField.vue'
 import { uploadImport, type SentBytes } from '@/api/endpoints/imports'
 import { keyForSubmission, type KeyedSubmission } from '@/api/idempotency'
 import type { ImportSourceType, ImportSummary } from '@/api/types'
@@ -19,11 +18,16 @@ import { useRetryAfter } from '@/composables/useRetryAfter'
 import { useAuthStore } from '@/stores/auth'
 import { toUploadFailure } from './feedback'
 import {
+  convertExample,
   emptyImportForm,
   fileError,
   formatBytes,
   formatCount,
+  formatRate,
   importFingerprint,
+  parseRate,
+  rateError,
+  rateRange,
   rateToSend,
   sentPercent,
   validateImport,
@@ -31,10 +35,12 @@ import {
   type ImportField,
   type ImportForm,
 } from './importForm'
+import ImportConfirmDialog from './ImportConfirmDialog.vue'
 import ImportHistory from './ImportHistory.vue'
 import ImportResult from './ImportResult.vue'
 import ImportText from './ImportText.vue'
 import ImportWaitNotice from './ImportWaitNotice.vue'
+import RateField from './RateField.vue'
 import { IMPORT_TEXT as T, SOURCE_LABEL, batchErrorText } from './texts'
 import { isFinished, useImportPolling } from './useImportPolling'
 
@@ -71,6 +77,14 @@ interface FormFailure {
   inProgress?: boolean
 }
 const failure = ref<FormFailure | null>(null)
+
+/** 업로드 전 확인 대화상자에 보여 준 내용. 확인하면 이 값을 그대로 보낸다. */
+interface Upload {
+  file: File
+  sourceType: ImportSourceType
+  exchangeRate: string | null
+}
+const confirming = ref<Upload | null>(null)
 const wait = ref<{ title: string; initialSeconds: number | null } | null>(null)
 
 const history = ref<InstanceType<typeof ImportHistory> | null>(null)
@@ -88,6 +102,8 @@ let disposed = false
 const percent = computed(() => (sent.value ? sentPercent(sent.value.loaded, sent.value.total) : null))
 const allSent = computed(() => sent.value !== null && sent.value.total !== null && sent.value.loaded >= sent.value.total)
 const isKaggle = computed(() => form.value.sourceType === 'KAGGLE_SAMPLE')
+/** 입력란 아래에 보여 줄 환율. 올바른 값일 때만 있다. */
+const rateNow = computed(() => (isKaggle.value ? parseRate(form.value.exchangeRate) : null))
 
 interface TrackText {
   title: string
@@ -162,9 +178,19 @@ function setType(v: ImportSourceType): void {
 }
 
 function setRate(v: string | undefined): void {
+  // 쉼표만 넣거나 뺀 것은 바꾼 것이 아니다(업로드 결과 안내를 지우지 않는다).
+  const before = parseRate(form.value.exchangeRate)
   form.value.exchangeRate = v ?? ''
+  if (before !== null && before === parseRate(form.value.exchangeRate)) return
   delete errors.value.exchangeRate
   failure.value = null
+}
+
+/** 입력을 마치면 형식 오류를 바로 알린다(비어 있으면 제출할 때 알린다). */
+function onRateLeave(): void {
+  if (!isKaggle.value || form.value.exchangeRate.trim() === '') return
+  const e = rateError(form.value.exchangeRate)
+  if (e) errors.value.exchangeRate = e
 }
 
 function setFile(file: File): void {
@@ -235,7 +261,16 @@ async function submit(): Promise<void> {
   }
   const { file, sourceType } = form.value
   if (!file || !sourceType) return
-  const exchangeRate = rateToSend(form.value)
+  const upload = { file, sourceType, exchangeRate: rateToSend(form.value) }
+  // 결과를 알 수 없는 업로드를 [다시 시도]하면 이미 확인한 같은 내용이므로 다시 묻지 않는다.
+  if (failure.value?.retryable) return send(upload)
+  confirming.value = upload
+}
+
+/** 확인한 내용을 보낸다. 확인 대화상자의 [업로드]와, 결과를 알 수 없는 업로드의 [다시 시도]만 부른다. */
+async function send({ file, sourceType, exchangeRate }: Upload): Promise<void> {
+  if (sending.value || waiting.value) return
+  confirming.value = null
   submission = keyForSubmission(submission, importFingerprint(file, sourceType, exchangeRate))
   const my = ++seq
   const ctl = new AbortController()
@@ -376,6 +411,7 @@ function resetAll(): void {
   viewing.value = null
   dragging.value = false
   droppedMany.value = false
+  confirming.value = null
   clearFeedback()
   reset()
 }
@@ -426,7 +462,7 @@ onBeforeUnmount(() => {
             <h2 :id="`${uid}-type`" class="imp__section-title">{{ T.sectionType }}</h2>
             <div class="imp__fields">
               <fieldset class="imp__choice">
-                <legend class="imp__label">{{ T.typeLegend }}</legend>
+                <legend class="visually-hidden">{{ T.typeLegend }}</legend>
                 <div class="imp__options">
                   <label v-for="v in SOURCE_TYPES" :key="v" class="imp__option">
                     <input
@@ -452,7 +488,7 @@ onBeforeUnmount(() => {
                   </ol>
                 </div>
               </fieldset>
-              <TextField
+              <RateField
                 class="imp__rate"
                 :model-value="isKaggle ? form.exchangeRate : ''"
                 :label="T.rate"
@@ -460,10 +496,15 @@ onBeforeUnmount(() => {
                 :error="errors.exchangeRate ?? null"
                 :disabled="!isKaggle"
                 :required="isKaggle"
-                inputmode="decimal"
-                name="exchangeRate"
                 @update:model-value="setRate"
-              />
+                @leave="onRateLeave"
+              >
+                <div v-if="rateNow" class="imp__rate-now">
+                  <p class="num">{{ T.rateNow(formatRate(rateNow)) }}</p>
+                  <p class="num">{{ T.exampleNow(convertExample(rateNow)) }}</p>
+                  <p v-if="rateRange(rateNow) !== 'usual'" class="imp__rate-warn" role="status">{{ rateRange(rateNow) === 'low' ? T.rateLow : T.rateHigh }}</p>
+                </div>
+              </RateField>
             </div>
           </section>
 
@@ -600,6 +641,16 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <ImportConfirmDialog
+      v-if="confirming"
+      :file-name="confirming.file.name"
+      :source-type="confirming.sourceType"
+      :rate="confirming.exchangeRate"
+      :return-focus="() => root?.querySelector<HTMLElement>('.imp__submit')"
+      @close="confirming = null"
+      @confirm="confirming && send(confirming)"
+    />
+
     <ImportHistory ref="history" :latest="detail" :viewing-id="viewing?.id ?? null" :disabled="sending" @open="openImport" @ready="resume" />
   </div>
 </template>
@@ -657,13 +708,6 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   border: 0;
-}
-
-.imp__label {
-  padding: 0;
-  color: var(--c-ink);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
 }
 
 .imp__options {
@@ -742,6 +786,19 @@ onBeforeUnmount(() => {
 
 .imp__rate {
   max-width: 340px;
+}
+
+.imp__rate-now {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  color: var(--c-body);
+  font-size: var(--fs-sm);
+}
+
+.imp__rate-warn {
+  color: var(--c-warn);
+  font-weight: var(--fw-semibold);
 }
 
 .imp__file {

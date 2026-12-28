@@ -13,8 +13,8 @@ public record NoticeRequest(
         @Schema(description = "제목 1~100자(유니코드 코드 포인트). 공백만으로는 안 된다", example = "서비스 이용 안내") String title,
         @Schema(description = "본문 1~5,000자(유니코드 코드 포인트). 공백만으로는 안 된다", example = "공지 본문입니다.") String body,
         @Schema(description = "상단 고정. 생략·null이면 false. 게시 중 고정은 최대 5개", nullable = true, example = "false") Boolean pinned,
-        @Schema(description = "노출 시작(포함). null이면 게시 즉시", nullable = true, example = "2026-12-12T09:00:00+09:00")
+        @Schema(description = "공개 시작(포함). null이면 게시 즉시", nullable = true, example = "2026-12-12T09:00:00+09:00")
         OffsetDateTime publishStartsAt,
-        @Schema(description = "노출 종료(제외). null이면 종료 없음. 시작이 있으면 시작보다 뒤여야 한다", nullable = true,
+        @Schema(description = "공개 종료(제외). null이면 종료 없음. 시작이 있으면 시작보다 뒤여야 한다", nullable = true,
                 example = "2026-12-31T00:00:00+09:00") OffsetDateTime publishEndsAt) {
 }

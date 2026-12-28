@@ -290,7 +290,7 @@ class IncomeTypeSwitchMatrixX12IntegrationTest extends HttpApiTest {
         // 대상 NONE의 양수 월 소득, 대상 IRREGULAR의 금지 일정 필드
         JsonNode none = bad(call(dy, INCOME_SIM, "{\"requestedMonthlyIncome\":1,\"payCycle\":\"NONE\"}"), "requestedMonthlyIncome",
                 "must be 0 when payCycle is NONE");
-        assertThat(none.get("message").asString()).isEqualTo("급여 주기가 정기 소득 없음이면 변경할 월 소득을 0으로 입력해 주세요.");
+        assertThat(none.get("message").asString()).isEqualTo("지급 주기가 정기 소득 없음이면 변경할 월 소득을 0으로 입력해 주세요.");
         bad(call(bi, INCOME_SIM, "{\"requestedMonthlyIncome\":1,\"payCycle\":\"IRREGULAR\",\"payAnchorDate\":\"2019-09-27\"}"),
                 "payAnchorDate", "must be null when payCycle is IRREGULAR");
         bad(call(dy, INCOME_SIM, "{\"requestedMonthlyIncome\":1,\"payCycle\":\"IRREGULAR\",\"workDays\":[\"MON\"]}"),

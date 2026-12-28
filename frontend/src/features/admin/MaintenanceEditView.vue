@@ -13,6 +13,7 @@ import { usePageTitle } from '@/app/pageTitle'
 import { formatKstDateTime } from '@/utils/format'
 import ConfirmDialog from './ConfirmDialog.vue'
 import DateTimeField from './DateTimeField.vue'
+import EditActions from './EditActions.vue'
 import EditFrame from './EditFrame.vue'
 import TextArea from './TextArea.vue'
 import { clearFlash, setFlash } from './flash'
@@ -133,18 +134,19 @@ async function onClose(refresh: boolean): Promise<void> {
       <template #actions>
         <div class="form">
           <p v-if="!cancelled" class="note">{{ T.windowPublicNote }}</p>
-          <div class="actions">
-            <BaseButton v-if="!cancelled" type="submit" form="window-form" :loading="submitting" :disabled="blocked">{{ submitting ? T.saving : isNew ? T.windowCreateAction : T.save }}</BaseButton>
-            <RouterLink :to="LIST" class="link">{{ T.toList }}</RouterLink>
-            <div v-if="item && !cancelled" class="actions__side">
+          <!-- 취소된 일정은 [목록으로]만 남는다. 저장 버튼 자리(오른쪽)에 홀로 두지 않고 왼쪽에서 시작한다. -->
+          <EditActions :class="{ 'only-back': cancelled }">
+            <template v-if="item && !cancelled" #status>
               <BaseButton variant="danger" :disabled="blocked || dirty" :aria-describedby="dirty ? 'save-first' : undefined" @click="openCancel">{{ T.windowCancel }}</BaseButton>
-            </div>
-          </div>
+            </template>
+            <RouterLink :to="LIST" class="go go--secondary">{{ T.toList }}</RouterLink>
+            <BaseButton v-if="!cancelled" type="submit" form="window-form" :loading="submitting" :disabled="blocked">{{ submitting ? T.saving : isNew ? T.windowCreateAction : T.save }}</BaseButton>
+          </EditActions>
           <p v-if="item && !cancelled && dirty" id="save-first" class="note">{{ T.saveFirst }}</p>
         </div>
       </template>
     </EditFrame>
-    <RouterLink v-if="f.status.value === 'missing'" :to="LIST" class="link">{{ T.toList }}</RouterLink>
+    <div v-if="f.status.value === 'missing'"><RouterLink :to="LIST" class="go go--secondary">{{ T.toList }}</RouterLink></div>
 
     <ConfirmDialog v-if="confirming && item" :title="T.windowCancelTitle" :confirm-label="T.windowCancel" danger :task="send" @close="onClose" @done="onDone">
       <dl class="facts">
@@ -160,3 +162,9 @@ async function onClose(refresh: boolean): Promise<void> {
 </template>
 
 <style scoped src="./admin.css"></style>
+
+<style scoped>
+.only-back :deep(.edit-actions__group--main) {
+  margin-left: 0;
+}
+</style>

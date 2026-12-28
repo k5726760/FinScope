@@ -162,11 +162,11 @@ function answer(
     return err(503, 'SERVICE_STATUS_UNAVAILABLE', '서비스 상태를 확인할 수 없어 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.', { 'retry-after': '30' })
   }
   if (s === 'tooMany') return err(429, 'TOO_MANY_REQUESTS', '시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.', { 'retry-after': '30' })
-  if (s === 'error' || s === route.failsOn) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+  if (s === 'error' || s === route.failsOn) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
 
   // 서버 판정 순서: 재무정보 → 분석 대기 → 거래 부족 → 조회 중 변경
   const profile = mockProfileOf(token)
-  if (!profile) return err(422, 'PROFILE_REQUIRED', '재무 프로필을 먼저 등록하세요.')
+  if (!profile) return err(422, 'PROFILE_REQUIRED', '재무정보를 먼저 등록해 주세요.')
   if (mockAnalysisPending(token)) return err(503, 'ANALYSIS_IN_PROGRESS', '거래 내역을 분석하고 있습니다.')
   if (s === 'insufficient' || !mockHasTransactions(token)) {
     return err(422, 'INSUFFICIENT_TRANSACTION_DATA', '분석을 하려면 최소 30일의 거래 데이터가 필요합니다.')

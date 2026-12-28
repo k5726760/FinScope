@@ -241,7 +241,7 @@ defineExpose({ focusField })
   min-width: 0;
   min-height: 46px;
   padding: 10px 12px;
-  border: 1px solid var(--c-input);
+  border: 1px solid var(--c-field);
   border-radius: var(--radius-control);
   background: #fff;
   color: var(--c-ink);
@@ -278,6 +278,8 @@ defineExpose({ focusField })
 }
 
 .txf__seg {
+  /* 묶음 제목(legend)에는 gap이 적용되지 않아 옆 칸의 입력란과 높이가 어긋난다. */
+  margin-top: 6px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;

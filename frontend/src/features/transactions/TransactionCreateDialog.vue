@@ -16,6 +16,7 @@ import { keyForSubmission, type KeyedSubmission } from '@/api/idempotency'
 import type { CategoryItem, TransactionItem } from '@/api/types'
 import { useRetryAfter } from '@/composables/useRetryAfter'
 import TransactionFormFields from './TransactionFormFields.vue'
+import { useLeaveGuard } from './useLeaveGuard'
 import { amountTone, rowDate, signedAmount } from './display'
 import { toEditFeedback } from './editFeedback'
 import { TX_EDIT_TEXT as E } from './texts'
@@ -76,6 +77,8 @@ let disposed = false
 const busy = computed(() => checking.value || saving.value)
 const codes = computed(() => props.categories.map((c) => c.code))
 const SIMILAR_SHOWN = 3
+
+useLeaveGuard(() => formDirty(form.value, initial))
 
 function onEdited(field: TxFormField): void {
   if (errors.value[field]) errors.value = { ...errors.value, [field]: undefined }

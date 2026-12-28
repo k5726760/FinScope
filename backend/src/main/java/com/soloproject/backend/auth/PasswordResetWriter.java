@@ -81,7 +81,7 @@ public class PasswordResetWriter {
     }
 
     /**
-     * 확인 전 사전 조회 (짧은 읽기 트랜잭션, 잠금 없음). BCrypt 비용을 쓸 가치가 있는 후보인지만 본다. 이 결과로 소비·갱신하지 않는다.
+     * 확인 전 사전 조회 (짧은 읽기 트랜잭션, 잠금 없음). BCrypt 비용을 쓸 가치가 있는 후보인지, 링크 확인에서는 지금 쓸 수 있는지만 본다. 이 결과로 소비·갱신하지 않는다.
      */
     @Transactional(readOnly = true)
     public boolean hasCandidate(String rawToken) {

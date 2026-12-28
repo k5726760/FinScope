@@ -216,12 +216,13 @@ describe('없는 공지', () => {
   })
 
   it('서버 오류는 없는 공지로 보이지 않고 다시 시도할 수 있다', async () => {
-    get.mockRejectedValue(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.'))
+    get.mockRejectedValue(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'))
     await open()
     expect(pageTitle.value).toBeNull()
     expect(text()).toContain('공지를 불러오지 못했습니다.')
     expect(text()).not.toContain('공지사항을 찾을 수 없습니다.')
-    expect(button('다시 시도')).toBeTruthy()
+    // 이름 앞부분은 보이는 글자(다시 시도)와 같고, 무엇을 다시 불러오는지 덧붙인다(P7-11C2 R8).
+    expect(button('다시 시도, 공지를 불러오지 못했습니다.').textContent?.trim()).toBe('다시 시도')
   })
 })
 

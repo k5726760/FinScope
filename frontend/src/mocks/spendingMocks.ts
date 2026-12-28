@@ -40,7 +40,7 @@ export function handleSpendingMock(
   if (token === null || emailVerified === null) return err(401, 'UNAUTHORIZED', '로그인이 필요합니다.')
   if (maintenanceOn) return err(503, 'SERVICE_MAINTENANCE', '서비스 점검 중입니다. 점검이 끝난 뒤 다시 이용해 주세요.', { 'retry-after': '600' })
   if (!emailVerified) return err(403, 'EMAIL_NOT_VERIFIED', '이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요.')
-  if (scenario === 'error' || (scenario === 'moreError' && params.cursor)) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+  if (scenario === 'error' || (scenario === 'moreError' && params.cursor)) return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
   if (scenario === 'tooMany') return err(429, 'TOO_MANY_REQUESTS', '요청이 많습니다. 잠시 후 다시 시도해 주세요.', { 'retry-after': '30' })
 
   const period = String(params.period ?? '')

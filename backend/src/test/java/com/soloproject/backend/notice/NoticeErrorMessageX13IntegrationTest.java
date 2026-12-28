@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class NoticeErrorMessageX13IntegrationTest extends NoticeApiTestSupport {
 
     private static final String NOTICE_MESSAGE = "공지사항을 찾을 수 없습니다.";
-    private static final String COMMON_MESSAGE = "리소스를 찾을 수 없습니다.";
+    private static final String COMMON_MESSAGE = "요청한 정보를 찾을 수 없습니다.";
 
     private static void assertNotFound(Res r, String message, String what) {
         assertThat(r.status()).as(what + " " + r.body()).isEqualTo(404);

@@ -143,7 +143,7 @@ class EmailVerificationRequestValidationUnitTest {
         ResponseEntity<ErrorResponse> r = handler.handleApi(EmailVerificationWriter.invalidToken(), request());
         assertThat(r.getStatusCode().value()).isEqualTo(400);
         assertThat(r.getBody().code()).isEqualTo("INVALID_TOKEN");
-        assertThat(r.getBody().message()).isEqualTo("유효하지 않거나 만료된 인증 토큰입니다.");
+        assertThat(r.getBody().message()).isEqualTo("링크가 만료되었거나 사용할 수 없습니다.");
         assertThat(r.getBody().traceId()).isEqualTo(TRACE);
         assertThat(r.getBody().errors()).isNull();
         assertThat(r.getHeaders().containsHeader("Retry-After")).isFalse();

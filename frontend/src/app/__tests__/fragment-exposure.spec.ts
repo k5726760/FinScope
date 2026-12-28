@@ -7,7 +7,7 @@ const TIMEOUT = 20000
 const synthetic = () => `S${Array.from({ length: 42 }, () => 'ABCxyz019-_'[Math.floor(Math.random() * 11)]).join('')}`
 
 const server: Server = ({ url }) => {
-  if (url === '/auth/email-verification/confirm') return { status: 400, data: { code: 'INVALID_TOKEN', message: '유효하지 않거나 만료된 인증 토큰입니다.' } }
+  if (url === '/auth/email-verification/confirm') return { status: 400, data: { code: 'INVALID_TOKEN', message: '링크가 만료되었거나 사용할 수 없습니다.' } }
   if (url === '/auth/login') return { status: 200, data: { accessToken: 'v.v.v', tokenType: 'Bearer', expiresIn: 3600 } }
   return undefined
 }

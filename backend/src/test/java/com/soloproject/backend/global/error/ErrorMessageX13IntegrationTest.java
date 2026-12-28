@@ -172,14 +172,14 @@ class ErrorMessageX13IntegrationTest extends HttpApiTest {
                 "payAmount", 0, "payday", 25, "payAnchorDate", null, "targetSavings", 0, "workDays", null), "Authorization", bearer(token));
         assertThat(none.status()).isEqualTo(400);
         assertThat(none.json().get("errors").get(0).get("field").asString()).isEqualTo("payday");
-        assertThat(none.json().get("errors").get(0).get("message").asString()).isEqualTo("급여 주기가 정기 소득 없음이면 급여일을 비워 주세요.");
+        assertThat(none.json().get("errors").get(0).get("message").asString()).isEqualTo("지급 주기가 정기 소득 없음이면 지급일을 비워 주세요.");
         assertThat(irregular.json().get("message").asString()).isEqualTo(none.json().get("message").asString());
 
         Res anchor = putJson(PROFILE, json("currentBalance", 1_000_000, "balanceAsOf", "2019-10-01", "payCycle", "IRREGULAR",
                 "payAmount", 0, "payday", null, "payAnchorDate", "2019-09-27", "targetSavings", 0, "workDays", null),
                 "Authorization", bearer(token));
         assertThat(anchor.status()).isEqualTo(400);
-        assertThat(anchor.json().get("errors").get(0).get("message").asString()).isEqualTo("급여 주기가 비정기 소득이면 기준 지급일을 비워 주세요.");
+        assertThat(anchor.json().get("errors").get(0).get("message").asString()).isEqualTo("지급 주기가 비정기 소득이면 기준 지급일을 비워 주세요.");
 
         assertThat(ledgerState()).isEqualTo(before);   // 프로필이 만들어지지 않는다
     }

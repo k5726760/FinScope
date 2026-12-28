@@ -2,7 +2,8 @@
 // P04 메일 링크 확인(/email-verification#token=…). 토큰은 읽은 즉시 주소에서 지우고 이 화면의 메모리에만 둔다.
 // 204일 때만 완료로 보여 준다. 쓸 수 없는 토큰(400)은 서버 문구, 429·503은 대기 안내 뒤 같은 토큰으로 다시 시도할 수 있다.
 // 링크에 토큰이 없거나 서버가 INVALID_TOKEN이면 "유효하지 않거나 만료된 링크입니다."(토큰 없으면 요청하지 않음). 다른 400은 서버 문구.
-// 상태 아이콘(2026-12-22 확정): 확인 중·재시도 = 봉투(액션 블루), 완료 = 봉투+체크(민트, 204 뒤에만), 실패 = 봉투+X(위험 색). 장식이라 aria-hidden.
+// 로그인한 회원이 이미 인증을 마쳤으면 쓸 수 없는 링크여도 다시 요청하라고 하지 않고, 본인 이메일과 함께 이미 인증됐다고 알린다.
+// 상태 아이콘(2026-12-22 확정): 확인 중·재시도 = 봉투(액션 블루), 완료 = 봉투+체크(민트, 204 뒤 또는 이미 인증된 본인), 실패 = 봉투+X(위험 색). 장식이라 aria-hidden.
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
@@ -28,8 +29,10 @@ let token: string | null = null
 const form = useAuthSubmit(['token'])
 const { submitting, formError, maintenance, wait, limit } = form
 const signedIn = computed(() => auth.isAuthenticated)
+/** 지금 로그인한 회원이 이미 인증을 마쳤는지. 링크로 알아낸 정보가 아니므로 다른 회원의 인증 여부는 드러나지 않는다. */
+const selfVerified = computed(() => signedIn.value && auth.emailVerified === true)
 const icon = computed(() =>
-  phase.value === 'done'
+  phase.value === 'done' || (phase.value === 'invalid' && selfVerified.value)
     ? { name: 'mailcheck' as const, mod: 'auth__mail--done' }
     : phase.value === 'invalid'
       ? { name: 'mailx' as const, mod: 'auth__mail--fail' }
@@ -104,6 +107,14 @@ watch(
         </div>
       </template>
 
+      <template v-else-if="phase === 'invalid' && selfVerified">
+        <p class="auth__headline" role="status">{{ AUTH_TEXT.alreadyVerified }}</p>
+        <p class="auth__email">{{ auth.me?.email }}</p>
+        <div class="auth__actions">
+          <RouterLink to="/home" class="auth__primary-link">{{ AUTH_TEXT.goHome }}</RouterLink>
+        </div>
+      </template>
+
       <template v-else-if="phase === 'invalid'">
         <div class="auth__result auth__result--center">
           <StatusMessage :title="invalidMessage" :detail="AUTH_TEXT.verifyLinkRetry" tone="danger" live="assertive" />
@@ -124,7 +135,7 @@ watch(
             :initial-seconds="wait.initialSeconds"
             :label="AUTH_TEXT.retryLabel"
           />
-          <p v-if="formError" class="auth__form-error" role="alert">
+          <p v-if="formError" class="auth__form-error auth__result--center" role="alert">
             {{ formError }}
             <RouterLink v-if="maintenance" to="/maintenance" class="auth__link">{{ AUTH_TEXT.maintenanceLink }}</RouterLink>
           </p>

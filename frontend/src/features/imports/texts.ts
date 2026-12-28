@@ -31,6 +31,21 @@ export const IMPORT_TEXT = {
   fileHelp: 'CSV 파일 1개, 최대 10MB',
   oneFileOnly: '파일은 한 번에 1개만 올릴 수 있습니다. 1개만 다시 선택해 주세요.',
   submit: '업로드',
+  // 환율 표시와 업로드 전 확인(P7-11C2 승인)
+  rateNow: (rate: string) => `적용 환율: 1 USD = ${rate}원`,
+  exampleNow: (won: string) => `환산 예시: 10 USD = ${won}원`,
+  rateValue: (rate: string) => `1 USD = ${rate}원`,
+  exampleValue: (won: string) => `10 USD = ${won}원`,
+  rateLow: '입력한 환율이 500원보다 낮습니다. 잘못 입력하지 않았는지 확인해 주세요.',
+  rateHigh: '입력한 환율이 3,000원보다 높습니다. 잘못 입력하지 않았는지 확인해 주세요.',
+  rateAgree: '입력한 환율이 맞습니다.',
+  rateAgreeMissing: '환율을 확인한 뒤 선택해 주세요.',
+  confirmTitle: '이 내용으로 업로드할까요?',
+  confirmFile: '파일',
+  confirmRate: '적용 환율',
+  confirmExample: '환산 예시',
+  confirmLocked: '파일로 가져온 거래는 수정하거나 삭제할 수 없습니다. 단, 지출 유형은 변경할 수 있습니다.',
+  cancel: '취소',
   retry: '다시 시도',
 
   sendingTitle: '파일을 보내고 있습니다.',
@@ -92,6 +107,16 @@ export const IMPORT_TEXT = {
   warningHeader: '확인할 내용',
   rowValue: (n: string) => `${n}번째`,
   rowHelp: '행 번호는 첫 줄 머리글을 뺀 데이터 순서입니다. 파일의 줄 번호와 다를 수 있습니다.',
+  // 환불 거래의 원거래 연결 조건(P6-7d D10). 서버 규칙(SPEC §2.2, RefundMatching·ImportLedgerWriter)과 같아야 하며 연결을 보장하지 않는다.
+  refundTitle: '환불 거래 연결 조건',
+  refundIntro: '아래 조건을 모두 충족하는 원거래가 있어야 연결할 수 있습니다.',
+  refundRules: [
+    '환불 거래와 카드, 가맹점, 금액이 같은 지출',
+    '환불일 당일을 포함해 이전 90일 이내의 거래',
+    '직접 등록하지 않고 CSV 파일로 저장한 거래',
+    '다른 환불 거래와 연결되지 않은 거래',
+  ],
+  refundUnlinked: '연결되지 않은 환불 거래도 저장되지만 원거래 금액은 지출에서 제외되지 않습니다. 이후 다른 파일을 처리할 때 조건을 다시 확인합니다.',
   firstOnly: (shown: string, total: string) => `전체 ${total}건 중 앞의 ${shown}건만 볼 수 있습니다.`,
   showRest: (n: string) => `나머지 ${n}건 보기`,
   showLess: '접기',
@@ -171,9 +196,9 @@ const ROW_REASON: Record<string, string> = {
 
 const WARNING: Record<string, string> = {
   POSSIBLE_MANUAL_DUPLICATE: '직접 등록한 거래와 중복일 수 있습니다. 중복이면 직접 등록한 거래를 삭제해 주세요.',
-  'REFUND_UNMATCHED/AMOUNT_MISMATCH': '원거래와 금액이 달라 취소 거래를 연결하지 못했습니다.',
-  'REFUND_UNMATCHED/ORIGINAL_NOT_FOUND': '취소 거래의 원거래를 찾지 못했습니다. 원거래가 포함된 파일을 올리면 자동으로 연결됩니다.',
-  'REFUND_UNMATCHED/ALREADY_REFUNDED': '이미 취소 처리된 거래라 연결하지 못했습니다.',
+  'REFUND_UNMATCHED/AMOUNT_MISMATCH': '원거래와 환불 금액이 일치하지 않아 연결하지 못했습니다. 부분 환불은 지원하지 않습니다.',
+  'REFUND_UNMATCHED/ORIGINAL_NOT_FOUND': '환불에 해당하는 원거래를 찾지 못했습니다. 원거래가 포함된 파일을 올리면 매칭 조건에 따라 자동으로 연결될 수 있습니다.',
+  'REFUND_UNMATCHED/ALREADY_REFUNDED': '해당 원거래가 이미 다른 환불 거래와 연결되어 있습니다.',
 }
 
 function lookup(map: Record<string, string>, key: string): string | null {

@@ -409,7 +409,7 @@ class TransactionApiIntegrationTest extends HttpApiTest {
                 assertThat(res.status()).isEqualTo(409);
                 assertThat(res.json().get("code").asString()).isEqualTo("TRANSACTION_NOT_EDITABLE");
                 assertThat(res.json().get("message").asString())   // F13
-                        .isEqualTo("파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다.");
+                        .isEqualTo("파일로 가져온 거래는 수정하거나 삭제할 수 없습니다. 지출 유형은 변경할 수 있습니다.");
             }
             assertThat(ledgerVersion(userId)).isZero();
         }

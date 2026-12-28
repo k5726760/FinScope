@@ -118,7 +118,7 @@ defineExpose({ focus })
   width: 100%;
   min-height: var(--touch-min);
   padding: 10px 12px;
-  border: 1px solid var(--c-input);
+  border: 1px solid var(--c-field);
   border-radius: var(--radius-control);
   background: #fff;
   color: var(--c-ink);
@@ -126,6 +126,11 @@ defineExpose({ focus })
 
 .text-field__control--reveal .text-field__input {
   padding-right: 80px;
+}
+
+/* [보기] 버튼이 있으면 Edge가 자체로 그리는 비밀번호 보기 버튼을 숨긴다(같은 기능이 두 번 보이지 않게). */
+.text-field__control--reveal .text-field__input::-ms-reveal {
+  display: none;
 }
 
 .text-field__input:focus-visible {

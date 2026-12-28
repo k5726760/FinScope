@@ -47,7 +47,7 @@ class PasswordResetConfirmIntegrationTest extends HttpApiTest {
     private static final String PATH = "/api/v1/auth/password-reset/confirm";
     private static final String OLD = "Passw0rd!x4old";
     private static final String NEW = "N3w-Passw0rd!x4";
-    private static final String INVALID_TOKEN_MESSAGE = "유효하지 않거나 만료된 인증 토큰입니다.";
+    private static final String INVALID_TOKEN_MESSAGE = "링크가 만료되었거나 사용할 수 없습니다.";
     private static final Pattern LINK_TOKEN = Pattern.compile("#token=([A-Za-z0-9_-]{43})$", Pattern.MULTILINE);
     private static final PasswordEncoder BCRYPT = new BCryptPasswordEncoder(SecurityConfig.BCRYPT_STRENGTH);
     private static final AccountTokenCodec CODEC = new AccountTokenCodec();
@@ -150,7 +150,7 @@ class PasswordResetConfirmIntegrationTest extends HttpApiTest {
                 "안녕하세요. FinScope입니다.",
                 "",
                 "계정의 비밀번호가 정상적으로 재설정되었습니다.",
-                "보안을 위해 기존 로그인 세션의 인증 토큰은 무효화되었습니다.",
+                "보안을 위해 모든 기기에서 로그아웃되었습니다.",
                 "본인이 변경하지 않았다면 즉시 비밀번호를 다시 재설정해 주세요.",
                 "",
                 "본 메일은 발신 전용입니다.",

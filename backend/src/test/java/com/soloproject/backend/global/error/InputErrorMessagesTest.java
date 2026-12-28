@@ -62,7 +62,7 @@ class InputErrorMessagesTest {
         for (String range : List.of("-1", "1000000000000", "9223372036854775808", "-99999999999999999999")) {
             FieldErrorDetail e = InputErrorMessages.amountError("payAmount", MAPPER.readTree(range), 0, reason);
             assertThat(e.kind()).as(range).isEqualTo(InputErrorKind.RANGE);
-            assertThat(e.message()).isEqualTo("회당 급여 금액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
+            assertThat(e.message()).isEqualTo("회당 지급액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
         }
     }
 

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
+import com.soloproject.backend.global.ratelimit.RateLimitPolicy;
 import com.soloproject.backend.global.ratelimit.RateLimiterTestAccess;
 
 import tools.jackson.databind.JsonNode;
@@ -97,6 +98,32 @@ class AdminUserLookupApiIntegrationTest extends AdminApiTestSupport {
         assertThat(lookup(admin, member.id()).status()).isEqualTo(403);
         assertThat(changeRole(admin, member.id(), "ROLE_ADMIN").status()).isEqualTo(403);
         assertThat(role(member.id())).isEqualTo("ROLE_USER");
+    }
+
+    /** P7-11B: 정상 회수 API로 권한을 잃은 관리자가 회수 전에 받은 로그인으로 조회하면 권한 확인(403) 전에 세션이 거부된다(401) */
+    @Test
+    void aLoginIssuedBeforeTheRoleWasRevokedCannotLookUpAnyone() {
+        Account admin = admin("p711-admin@example.com");
+        Account revoked = admin("p711-revoked@example.com");
+        Account member = user("p711-member@example.com");
+        assertThat(lookup(revoked, member.id()).status()).isEqualTo(200);
+        assertThat(changeRole(admin, revoked.id(), "ROLE_USER").json().get("changed").asBoolean()).isTrue();
+        List<Map<String, Object>> before = snapshot();
+        int counted = RateLimiterTestAccess.currentCount(rateLimiter, RateLimitPolicy.ADMIN_USER_LOOKUP_USER, String.valueOf(revoked.id()));
+
+        for (Object id : new Object[] {member.id(), revoked.id(), 999_999_999L}) {
+            Res r = lookup(revoked, id);
+            assertThat(r.status()).as("id " + id).isEqualTo(401);
+            assertThat(r.json().get("code").asString()).isEqualTo("UNAUTHORIZED");
+            assertThat(r.body()).doesNotContain("@example.com", "ROLE_");
+            assertNotCached(r);
+        }
+
+        assertThat(counted).isEqualTo(1);
+        assertThat(RateLimiterTestAccess.currentCount(rateLimiter, RateLimitPolicy.ADMIN_USER_LOOKUP_USER, String.valueOf(revoked.id())))
+                .isEqualTo(counted);
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(lookup(admin, member.id()).status()).isEqualTo(200);      // 다른 관리자의 권한과 로그인은 그대로다
     }
 
     @Test

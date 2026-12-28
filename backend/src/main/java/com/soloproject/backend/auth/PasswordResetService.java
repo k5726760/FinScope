@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import com.soloproject.backend.account.AccountTokenCodec;
 import com.soloproject.backend.auth.dto.PasswordResetConfirmRequest;
 import com.soloproject.backend.auth.dto.PasswordResetRequest;
+import com.soloproject.backend.auth.dto.PasswordResetVerificationRequest;
 import com.soloproject.backend.global.db.AccountLockTimeout;
 import com.soloproject.backend.global.error.ApiException;
 import com.soloproject.backend.global.error.ErrorCode;
@@ -19,6 +20,7 @@ import com.soloproject.backend.global.error.ErrorCode;
  *   <li>요청: 쓰기 트랜잭션({@link PasswordResetWriter#issue})을 {@link AccountLockTimeout#run}으로 감싼다. <b>이 API에 한해</b> 그
  *       변환 결과인 {@code 503 RESOURCE_BUSY}(원인 SQLSTATE 55P03, 트랜잭션은 이미 전체 롤백됨)만 같은 {@code 202}로 처리하고 민감정보 없는
  *       WARN을 남긴다(2026-12-10 사용자 확정, 재시도 없음). 그 밖의 예외(500 등)는 그대로 전파한다.</li>
+ *   <li>링크 확인: 확인과 같은 발급 형식 검사와 사전 조회만 한다. 잠금·소비·갱신·BCrypt·메일이 없고, 이 결과는 확인의 검사를 대신하지 않는다.</li>
  *   <li>확인: 발급 형식(43자 Base64URL)이 아니면 DB·BCrypt 없이 INVALID_TOKEN → 잠그지 않는 사전 조회로 후보가 없으면 BCrypt 없이
  *       INVALID_TOKEN → 잠금 밖에서 새 해시 계산 → 쓰기 트랜잭션에서 다시 확인·소비({@link PasswordResetWriter#confirm}). 55P03은 기존대로
  *       503이다. 실패 원인은 응답·로그에서 구분하지 않는다.</li>
@@ -56,14 +58,24 @@ public class PasswordResetService {
         }
     }
 
+    /** 지금 쓸 수 있는 링크인지만 본다. 아무것도 바꾸지 않는다 */
+    public void verify(PasswordResetVerificationRequest request) {
+        requireCandidate(request.token());
+    }
+
     /** 성공하면 해시·token_version·이메일 인증 시각이 바뀌고 성공 안내 메일이 커밋 후 등록된다 */
     public void confirm(PasswordResetConfirmRequest request) {
         String rawToken = request.token();
+        requireCandidate(rawToken);
+        String newHash = passwordEncoder.encode(request.newPassword());   // 원문 그대로 (trim·정규화 없음)
+        accountLockTimeout.runVoid(CONFIRM_OPERATION, () -> writer.confirm(rawToken, newHash));
+    }
+
+    /** 발급 형식이 아니거나 후보가 없으면 INVALID_TOKEN. 원인은 구분하지 않는다 */
+    private void requireCandidate(String rawToken) {
         if (!isIssuableFormat(rawToken) || !writer.hasCandidate(rawToken)) {
             throw PasswordResetWriter.invalidToken();
         }
-        String newHash = passwordEncoder.encode(request.newPassword());   // 원문 그대로 (trim·정규화 없음)
-        accountLockTimeout.runVoid(CONFIRM_OPERATION, () -> writer.confirm(rawToken, newHash));
     }
 
     /** 발급할 수 있는 토큰 형식: Base64URL(패딩 없음) 정확히 43자. 아니면 어떤 토큰과도 맞지 않는다 */

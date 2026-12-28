@@ -59,7 +59,11 @@ async function submit(): Promise<void> {
     fields.value = local
     return focusFirstError()
   }
-  if (await send(() => changePassword(current.value, next.value), clear)) await focusFirstError()
+  const rejected = await send(() => changePassword(current.value, next.value), clear)
+  if (!rejected) return
+  // 현재 비밀번호가 틀렸을 때만 그 칸을 비운다. 새 비밀번호 두 칸은 다시 입력하지 않게 그대로 둔다.
+  if (rejected.code === 'CURRENT_PASSWORD_MISMATCH') current.value = ''
+  await focusFirstError()
 }
 </script>
 

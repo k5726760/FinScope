@@ -119,9 +119,9 @@ describe('회원가입 화면', () => {
     await wrapper.find('form').trigger('submit')
     await wrapper.find('form').trigger('submit')
     expect(signup).toHaveBeenCalledTimes(1)
-    d.reject(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.'))
+    d.reject(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'))
     await flushPromises()
-    expect(wrapper.find('.auth__form-error').text()).toBe('서버 오류가 발생했습니다.')
+    expect(wrapper.find('.auth__form-error').text()).toBe('서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
   })
 })
 

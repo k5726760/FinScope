@@ -41,16 +41,16 @@ public final class InputErrorMessages {
             Map.entry("token", "인증 토큰"),
             Map.entry("currentBalance", "현재 잔액"),
             Map.entry("balanceAsOf", "잔액 기준일"),
-            Map.entry("payAmount", "회당 급여 금액"),
-            Map.entry("payCycle", "급여 주기"),
-            Map.entry("payday", "급여일"),
+            Map.entry("payAmount", "회당 지급액"),
+            Map.entry("payCycle", "지급 주기"),
+            Map.entry("payday", "지급일"),
             Map.entry("payAnchorDate", "기준 지급일"),
             Map.entry("workDays", "근무 요일"),   // PX X11 (DAILY)
             Map.entry("expectedMonthlyIncome", "예상 월 소득"),   // PX X12 (IRREGULAR)
             Map.entry("targetSavings", "목표 저축액"),
             Map.entry("amount", "거래 금액"),
             Map.entry("category", "거래 카테고리"),
-            Map.entry("description", "거래 설명"),
+            Map.entry("description", "거래 내용"),
             Map.entry("txType", "거래 유형"),
             Map.entry("expenseType", "지출 유형"),
             // 소득 시뮬레이션: 아직 바뀌지 않은 값을 가정하므로 "변경할 월 소득" (2026-12-04 P6-7d 개선 F10).
@@ -234,7 +234,7 @@ public final class InputErrorMessages {
     }
 
     public static String cursor() {
-        return "페이지 조회 기준(cursor)이 올바르지 않습니다. 첫 페이지부터 다시 조회해 주세요.";
+        return "목록을 이어서 불러올 수 없습니다. 페이지를 새로고침한 뒤 다시 조회해 주세요.";
     }
 
     /**
@@ -243,7 +243,7 @@ public final class InputErrorMessages {
      * 계약이라 바꾸지 않는다(실제 허용값 목록이 아니다). 다른 enum 필드는 {@link #allowedValues}를 그대로 쓴다.
      */
     public static String payCycleValues() {
-        return "급여 주기는 " + payCycleName("MONTHLY") + ", " + payCycleName("BIWEEKLY") + ", " + payCycleName("WEEKLY")
+        return "지급 주기는 " + payCycleName("MONTHLY") + ", " + payCycleName("BIWEEKLY") + ", " + payCycleName("WEEKLY")
                 + ", " + payCycleName("DAILY") + ", " + payCycleName("NONE") + ", " + payCycleName("IRREGULAR")
                 + " 중 하나를 선택해 주세요.";
     }
@@ -268,7 +268,7 @@ public final class InputErrorMessages {
 
     /** 급여 주기 조합: 이 주기에서는 금액이 0이어야 함 (PX X11 U3 NONE의 payAmount, X12 IRREGULAR의 payAmount·NONE 대상 소득 시뮬레이션) */
     public static String mustBeZeroForCycle(String label, String cycle) {
-        return "급여 주기가 " + payCycleName(cycle) + "이면 " + object(label) + " 0으로 입력해 주세요.";
+        return "지급 주기가 " + payCycleName(cycle) + "이면 " + object(label) + " 0으로 입력해 주세요.";
     }
 
     /**
@@ -281,33 +281,33 @@ public final class InputErrorMessages {
 
     /** 급여 주기 조합: 이 주기에서 필요한 필드가 없음 (주기는 한국어 이름으로 안내, F6) */
     public static String requiredForCycle(String label, String cycle) {
-        return "급여 주기가 " + payCycleName(cycle) + "이면 " + object(label) + " 입력해 주세요.";
+        return "지급 주기가 " + payCycleName(cycle) + "이면 " + object(label) + " 입력해 주세요.";
     }
 
     /**
      * 급여 주기 조합: 이 주기에서는 넣을 수 없는 필드에 값이 있음 (주기는 한국어 이름으로 안내, F6).
-     * BIWEEKLY(호출하는 곳은 payday뿐)는 "급여를 2주마다 받는 경우"로 안내한다(2026-12-08 F14, 문구만 변경).
+     * BIWEEKLY(호출하는 곳은 payday뿐)는 "급여를 2주마다 받는 경우"로 안내했다(2026-12-08 F14). P7-11C2에서 화면 용어(지급 주기·지급일)에 맞춰 "2주마다 지급받는 경우"로 바꿨다.
      */
     public static String mustBeEmptyForCycle(String label, String cycle) {
         if ("IRREGULAR".equals(cycle) && label("payday").equals(label)) {
             return IRREGULAR_PAYDAY_MUST_BE_EMPTY;   // 2026-12-15 X13 오류 문구 개선 1-4: IRREGULAR의 payday만
         }
         if ("BIWEEKLY".equals(cycle)) {
-            return "급여를 2주마다 받는 경우 " + object(label) + " 비워 주세요.";
+            return "2주마다 지급받는 경우 " + object(label) + " 비워 주세요.";
         }
-        return "급여 주기가 " + payCycleName(cycle) + "이면 " + object(label) + " 비워 주세요.";
+        return "지급 주기가 " + payCycleName(cycle) + "이면 " + object(label) + " 비워 주세요.";
     }
 
     public static String requiredWhenCycleChanges(String label) {
-        return "급여 주기를 바꾸면 새 주기에 필요한 " + object(label) + " 함께 입력해 주세요.";
+        return "지급 주기를 바꾸면 새 주기에 필요한 " + object(label) + " 함께 입력해 주세요.";
     }
 
     public static String categoryList() {
-        return "거래 카테고리는 카테고리 목록(GET /api/v1/categories)에 있는 값으로 입력해 주세요.";
+        return "거래 카테고리는 목록에 있는 값으로 선택해 주세요.";
     }
 
     public static String descriptionLetterOrDigit() {
-        return "거래 설명에는 글자나 숫자가 하나 이상 있어야 합니다.";
+        return "거래 내용에는 글자나 숫자가 하나 이상 있어야 합니다.";
     }
 
     // ================================================================== 비밀번호 (회원가입만 상세 안내)

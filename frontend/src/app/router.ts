@@ -4,6 +4,7 @@ import { useServiceStatusStore } from '@/stores/serviceStatus'
 import { dropBrokenHash } from '@/features/auth/linkToken'
 import { decideAccess } from './guards'
 import { isLoggingOut } from './logout'
+import { trackLoadFailure } from './loadFailure'
 import { trackPendingRoute, withoutHash } from './returnPath'
 import { routes } from './routes'
 
@@ -27,6 +28,7 @@ export function createAppRouter(): Router {
   })
 
   trackPendingRoute(router)
+  trackLoadFailure(router)
   router.beforeEach(async (to) => {
     // 로그아웃은 공개 화면으로 가므로 서버 조회를 기다리지 않는다(서버가 느려도 바로 로그아웃).
     if (isLoggingOut() && to.path === '/') return true
@@ -35,12 +37,21 @@ export function createAppRouter(): Router {
     const access = to.meta.access ?? 'verified'
 
     const status = await service.ensureFresh()
-    if (auth.isAuthenticated && auth.me === null) {
+    const freshlyLoaded = auth.isAuthenticated && auth.me === null
+    if (freshlyLoaded) {
       try {
         await auth.loadMe()
       } catch {
         // 내 정보 조회 실패(429·5xx·네트워크)는 토큰을 버리지 않는다(API §2.1).
         // 이동은 허용하되 금융 화면은 App이 인증을 확인할 때까지 만들지 않는다.
+      }
+    }
+    // 다른 기기에서 인증을 마친 회원이 막히지 않게, 미인증으로 막기 직전에 한 번만 다시 확인한다. 실패하면 미인증으로 둔다.
+    if (access === 'verified' && auth.emailVerified === false && !freshlyLoaded && status?.mode !== 'ON') {
+      try {
+        await auth.loadMe()
+      } catch {
+        // 서버가 인증 완료라고 답할 때만 연다.
       }
     }
     const decision = decideAccess(access, withoutHash(to.fullPath), {

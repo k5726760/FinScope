@@ -41,6 +41,25 @@ a {
   body {
     font-size: 14px;
   }
+
+  /*
+   * 키보드로 옮겨 온 요소가 상단 막대와 하단 메뉴(둘 다 화면에 고정)에 가리지 않게 한다. 로그인한 화면의 본문에만 쓴다.
+   * :where라서 화면이 따로 정한 여백이 있으면 그 값이 우선하고, 두 여백이 더해지지 않는다.
+   */
+  :where(.layout > main) :where(a, button, input, select, textarea, summary, [tabindex]) {
+    scroll-margin-block: calc(var(--mobile-topbar-h) + 16px) calc(var(--bottom-nav-h) + 36px + env(safe-area-inset-bottom));
+  }
+
+  /* 날짜 입력란은 포커스가 안쪽의 연·월·일과 달력 버튼으로 간다. 안쪽에도 같은 여백이 있어야 뒤로 이동(Shift+Tab)할 때 가리지 않는다. */
+  .layout > main input::-webkit-datetime-edit-year-field,
+  .layout > main input::-webkit-datetime-edit-month-field,
+  .layout > main input::-webkit-datetime-edit-day-field,
+  .layout > main input::-webkit-datetime-edit-ampm-field,
+  .layout > main input::-webkit-datetime-edit-hour-field,
+  .layout > main input::-webkit-datetime-edit-minute-field,
+  .layout > main input::-webkit-calendar-picker-indicator {
+    scroll-margin-block: calc(var(--mobile-topbar-h) + 26px) calc(var(--bottom-nav-h) + 46px + env(safe-area-inset-bottom));
+  }
 }
 
 img,

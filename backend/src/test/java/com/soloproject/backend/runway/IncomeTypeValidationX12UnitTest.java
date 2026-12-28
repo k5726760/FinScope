@@ -52,20 +52,20 @@ class IncomeTypeValidationX12UnitTest {
     }
 
     private static final FieldErrorDetail IRREGULAR_PAY = FieldErrorDetail.of("payAmount", "must be 0 when payCycle is IRREGULAR",
-            InputErrorKind.UNSUPPORTED_VALUE, "급여 주기가 비정기 소득이면 회당 급여 금액을 0으로 입력해 주세요.");
+            InputErrorKind.UNSUPPORTED_VALUE, "지급 주기가 비정기 소득이면 회당 지급액을 0으로 입력해 주세요.");
     private static final FieldErrorDetail NONE_PAY = FieldErrorDetail.of("payAmount", "must be 0 when payCycle is NONE",
-            InputErrorKind.UNSUPPORTED_VALUE, "급여 주기가 정기 소득 없음이면 회당 급여 금액을 0으로 입력해 주세요.");
+            InputErrorKind.UNSUPPORTED_VALUE, "지급 주기가 정기 소득 없음이면 회당 지급액을 0으로 입력해 주세요.");
     private static final FieldErrorDetail FUTURE = FieldErrorDetail.of("balanceAsOf", "must not be in the future",
             InputErrorKind.RANGE, InputErrorMessages.notFuture(InputErrorMessages.label("balanceAsOf")));
 
     @Test
     void approvedDisplayNameAndMessages() {
         assertThat(InputErrorMessages.payCycleValues()).isEqualTo(
-                "급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
+                "지급 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.");
         assertThat(InputErrorMessages.payScheduleRequired()).isEqualTo("변경할 소득 유형을 함께 입력해 주세요.");
         assertThat(InputErrorMessages.label("expectedMonthlyIncome")).isEqualTo("예상 월 소득");
         assertThat(InputErrorMessages.mustBeZeroForCycle(InputErrorMessages.label("requestedMonthlyIncome"), "NONE"))
-                .isEqualTo("급여 주기가 정기 소득 없음이면 변경할 월 소득을 0으로 입력해 주세요.");
+                .isEqualTo("지급 주기가 정기 소득 없음이면 변경할 월 소득을 0으로 입력해 주세요.");
     }
 
     /** 오류 순서: 비워야 할 필드(payday → payAnchorDate → workDays → expectedMonthlyIncome) → NONE·IRREGULAR의 payAmount → 기준일 */
@@ -73,8 +73,8 @@ class IncomeTypeValidationX12UnitTest {
     void profileIrregularRejectsScheduleFieldsThenPayAmount() {
         assertThat(profileErrors("IRREGULAR", 5, 25, ANCHOR, List.of("MON"), 100L, TODAY.plusDays(1))).containsExactly(
                 mustBeNull("payday", "IRREGULAR", "비정기 소득이면 지급일을 입력하지 말아 주세요."),
-                mustBeNull("payAnchorDate", "IRREGULAR", "급여 주기가 비정기 소득이면 기준 지급일을 비워 주세요."),
-                mustBeNull("workDays", "IRREGULAR", "급여 주기가 비정기 소득이면 근무 요일을 비워 주세요."),
+                mustBeNull("payAnchorDate", "IRREGULAR", "지급 주기가 비정기 소득이면 기준 지급일을 비워 주세요."),
+                mustBeNull("workDays", "IRREGULAR", "지급 주기가 비정기 소득이면 근무 요일을 비워 주세요."),
                 IRREGULAR_PAY, FUTURE);
         assertThat(profileErrors("IRREGULAR", 1, null, null, null, 0L, TODAY)).containsExactly(IRREGULAR_PAY);
     }
@@ -82,17 +82,17 @@ class IncomeTypeValidationX12UnitTest {
     @Test
     void profileOtherTypesRejectExpectedIncomeAsTheLastForbiddenField() {
         assertThat(profileErrors("MONTHLY", 1, 25, null, List.of("MON"), 0L, TODAY)).containsExactly(
-                mustBeNull("workDays", "MONTHLY", "급여 주기가 매월 지급이면 근무 요일을 비워 주세요."),
-                mustBeNull("expectedMonthlyIncome", "MONTHLY", "급여 주기가 매월 지급이면 예상 월 소득을 비워 주세요."));
+                mustBeNull("workDays", "MONTHLY", "지급 주기가 매월 지급이면 근무 요일을 비워 주세요."),
+                mustBeNull("expectedMonthlyIncome", "MONTHLY", "지급 주기가 매월 지급이면 예상 월 소득을 비워 주세요."));
         assertThat(profileErrors("BIWEEKLY", 1, null, ANCHOR, null, 1L, TODAY)).containsExactly(
-                mustBeNull("expectedMonthlyIncome", "BIWEEKLY", "급여를 2주마다 받는 경우 예상 월 소득을 비워 주세요."));
+                mustBeNull("expectedMonthlyIncome", "BIWEEKLY", "2주마다 지급받는 경우 예상 월 소득을 비워 주세요."));
         assertThat(profileErrors("WEEKLY", 1, null, ANCHOR, null, 1L, TODAY)).containsExactly(
-                mustBeNull("expectedMonthlyIncome", "WEEKLY", "급여 주기가 매주 지급이면 예상 월 소득을 비워 주세요."));
+                mustBeNull("expectedMonthlyIncome", "WEEKLY", "지급 주기가 매주 지급이면 예상 월 소득을 비워 주세요."));
         assertThat(profileErrors("DAILY", 1, null, null, List.of("MON"), 1L, TODAY)).containsExactly(
-                mustBeNull("expectedMonthlyIncome", "DAILY", "급여 주기가 근무일마다 지급이면 예상 월 소득을 비워 주세요."));
+                mustBeNull("expectedMonthlyIncome", "DAILY", "지급 주기가 근무일마다 지급이면 예상 월 소득을 비워 주세요."));
         assertThat(profileErrors("NONE", 1, null, null, List.of("MON"), 1L, TODAY)).containsExactly(
-                mustBeNull("workDays", "NONE", "급여 주기가 정기 소득 없음이면 근무 요일을 비워 주세요."),
-                mustBeNull("expectedMonthlyIncome", "NONE", "급여 주기가 정기 소득 없음이면 예상 월 소득을 비워 주세요."),
+                mustBeNull("workDays", "NONE", "지급 주기가 정기 소득 없음이면 근무 요일을 비워 주세요."),
+                mustBeNull("expectedMonthlyIncome", "NONE", "지급 주기가 정기 소득 없음이면 예상 월 소득을 비워 주세요."),
                 NONE_PAY);
     }
 
@@ -143,16 +143,16 @@ class IncomeTypeValidationX12UnitTest {
     @Test
     void mergeRejectsExpectedIncomeOnOtherTypesAndNonZeroIrregularPay() {
         assertThat(mergeErrors(MONTHLY, "{\"expectedMonthlyIncome\":0}")).containsExactly(mustBeNull("expectedMonthlyIncome",
-                "MONTHLY", "급여 주기가 매월 지급이면 예상 월 소득을 비워 주세요."));
+                "MONTHLY", "지급 주기가 매월 지급이면 예상 월 소득을 비워 주세요."));
         assertThat(mergeErrors(IRR, "{\"payCycle\":\"NONE\",\"expectedMonthlyIncome\":1,\"payAmount\":1}")).containsExactly(
-                mustBeNull("expectedMonthlyIncome", "NONE", "급여 주기가 정기 소득 없음이면 예상 월 소득을 비워 주세요."), NONE_PAY);
+                mustBeNull("expectedMonthlyIncome", "NONE", "지급 주기가 정기 소득 없음이면 예상 월 소득을 비워 주세요."), NONE_PAY);
         assertThat(mergeErrors(MONTHLY, "{\"payCycle\":\"IRREGULAR\",\"payday\":25,\"payAmount\":5}")).containsExactly(
                 mustBeNull("payday", "IRREGULAR", "비정기 소득이면 지급일을 입력하지 말아 주세요."), IRREGULAR_PAY);
         assertThat(mergeErrors(IRR, "{\"payAmount\":1}")).containsExactly(IRREGULAR_PAY);
         assertThat(mergeErrors(IRR, "{\"payCycle\":\"WEEKLY\",\"expectedMonthlyIncome\":5}")).containsExactly(
                 FieldErrorDetail.of("payAnchorDate", "is required when payCycle changes", InputErrorKind.REQUIRED,
                         InputErrorMessages.requiredWhenCycleChanges("기준 지급일")),
-                mustBeNull("expectedMonthlyIncome", "WEEKLY", "급여 주기가 매주 지급이면 예상 월 소득을 비워 주세요."));
+                mustBeNull("expectedMonthlyIncome", "WEEKLY", "지급 주기가 매주 지급이면 예상 월 소득을 비워 주세요."));
     }
 
     @Test

@@ -55,7 +55,7 @@ class InputErrorResponseIntegrationTest extends HttpApiTest {
         JsonNode e = r.json().get("errors").get(0);
         assertThat(e.get("field").asString()).isEqualTo("payAmount");
         assertThat(e.get("reason").asString()).isEqualTo("must be an integer between 0 and 999999999999");
-        assertThat(e.get("message").asString()).isEqualTo("회당 급여 금액은 따옴표·소수점·지수 표기 없이 숫자만 입력해 주세요. (예: 3200000)");
+        assertThat(e.get("message").asString()).isEqualTo("회당 지급액은 따옴표·소수점·지수 표기 없이 숫자만 입력해 주세요. (예: 3200000)");
         assertThat(r.body()).doesNotContain("3200000.5");
         assertNoLeak(r);
     }
@@ -68,7 +68,7 @@ class InputErrorResponseIntegrationTest extends HttpApiTest {
         assertThat(r.json().get("message").asString()).isEqualTo("입력값이 허용 범위를 벗어났습니다.");
         JsonNode e = r.json().get("errors").get(0);
         assertThat(e.get("reason").asString()).isEqualTo("must be less than or equal to 999999999999");
-        assertThat(e.get("message").asString()).isEqualTo("회당 급여 금액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
+        assertThat(e.get("message").asString()).isEqualTo("회당 지급액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.");
         assertNoLeak(r);
     }
 

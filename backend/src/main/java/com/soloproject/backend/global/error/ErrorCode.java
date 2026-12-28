@@ -13,7 +13,7 @@ public enum ErrorCode {
      * 계정 일회용 토큰을 쓸 수 없음 (PX X4, SPEC §6·§10.2·§10.4). 없음·위조·형식 불일치·만료·사용 완료·폐기·재발급으로 무효·목적 불일치·삭제된
      * 사용자를 구분하지 않는다. 문구는 X5 이메일 인증 확인도 같이 쓴다(2026-12-10 사용자 확정).
      */
-    INVALID_TOKEN(HttpStatus.BAD_REQUEST, "유효하지 않거나 만료된 인증 토큰입니다."),
+    INVALID_TOKEN(HttpStatus.BAD_REQUEST, "링크가 만료되었거나 사용할 수 없습니다."),
     /**
      * 현재 비밀번호 불일치: 비밀번호 변경·회원 탈퇴·현재 비밀번호 확인 공통 (SPEC §6). 사용자별 15분 5회 한도를 함께 쓴다(SPEC §10.3).
      * 문구는 2026-12-24 사용자 확정.
@@ -23,7 +23,7 @@ public enum ErrorCode {
      * 관리자 승격 대상 사용자의 이메일 인증이 끝나지 않음 (PX X7, SPEC §6·§10.5, 2026-12-09 Q7 확정). 대상 상태 조건이라 입력 검증
      * 실패({@link #INVALID_REQUEST})가 아니고 {@code errors}를 주지 않는다. 요청자 권한 부족(403)과 다르다.
      */
-    TARGET_EMAIL_NOT_VERIFIED(HttpStatus.BAD_REQUEST, "이메일 인증을 완료한 사용자만 관리자로 지정할 수 있습니다."),
+    TARGET_EMAIL_NOT_VERIFIED(HttpStatus.BAD_REQUEST, "이메일 인증을 완료한 회원에게만 관리자 권한을 부여할 수 있습니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     /** 토큰 없음·만료·위조 등 모든 미인증 (원인은 드러내지 않는다). 문구는 2026-12-04 P6-7d 개선 F1 */
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
@@ -37,7 +37,7 @@ public enum ErrorCode {
      * 역할 부족({@link #FORBIDDEN})·인증 실패(401)·소유권 위반(404)과 섞지 않는다. 문구는 2026-12-11 사용자 확정(U1).
      */
     EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "이메일 인증이 필요한 기능입니다. 인증을 완료한 후 이용해 주세요."),
-    RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "리소스를 찾을 수 없습니다."),
+    RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 정보를 찾을 수 없습니다."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     /** 같은 사용자·같은 키·다른 요청 해시. 수동 등록과 CSV 업로드가 같은 문구를 쓴다 (2026-12-04 P6-7d 개선 F11) */
     IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "이전 요청과 내용이 달라 처리할 수 없습니다. 입력 내용을 확인한 후 다시 시도해 주세요."),
@@ -47,7 +47,7 @@ public enum ErrorCode {
      */
     CONCURRENT_MODIFICATION(HttpStatus.CONFLICT, "최신 데이터와 일치하지 않아 수정할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요."),
     /** CSV(파일로 가져온) 거래의 수정·삭제. 지출 분류 확정은 허용된다 (2026-12-04 P6-7d 개선 F13) */
-    TRANSACTION_NOT_EDITABLE(HttpStatus.CONFLICT, "파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다."),
+    TRANSACTION_NOT_EDITABLE(HttpStatus.CONFLICT, "파일로 가져온 거래는 수정하거나 삭제할 수 없습니다. 지출 유형은 변경할 수 있습니다."),
     IMPORT_IN_PROGRESS(HttpStatus.CONFLICT, "현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요."),
     /** 마지막 관리자의 권한 회수 (PX X7, SPEC §6·§10.5). 역할·token_version·감사 기록 모두 그대로다 */
     LAST_ADMIN_REQUIRED(HttpStatus.CONFLICT, "관리자는 최소 1명 필요합니다. 다른 사용자에게 관리자 권한을 부여한 후 다시 시도해 주세요."),
@@ -62,9 +62,9 @@ public enum ErrorCode {
      */
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     INSUFFICIENT_TRANSACTION_DATA(HttpStatus.UNPROCESSABLE_CONTENT, "분석을 하려면 최소 30일의 거래 데이터가 필요합니다."),
-    PROFILE_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "재무 프로필을 먼저 등록하세요."),
+    PROFILE_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "재무정보를 먼저 등록해 주세요."),
     AMOUNT_OUT_OF_RANGE(HttpStatus.UNPROCESSABLE_CONTENT, "계산 결과가 표시할 수 있는 금액 범위를 넘었습니다."),
-    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
+    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
     ANALYTICS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "분석 서버를 사용할 수 없습니다."),
     /**
      * 같은 사용자의 분류·이상 판정이 아직 끝나지 않음 (PENDING·PROCESSING, 장애 아님, SPEC §1.4 공개 오류 매핑, 2026-12-01 P6-0 결정 ①).

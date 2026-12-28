@@ -140,7 +140,7 @@ function handleWrite(m: string, url: string, body: Record<string, unknown>, ifMa
       return reply(201, item, item.version)
     }
     const item = notices.find((x) => x.id === Number(n[1]))
-    if (!item) return err(404, 'RESOURCE_NOT_FOUND', '리소스를 찾을 수 없습니다.')
+    if (!item) return err(404, 'RESOURCE_NOT_FOUND', '요청한 정보를 찾을 수 없습니다.')
     if (scenario === 'conflict') Object.assign(item, { title: `${item.title} (다른 관리자가 수정함)`, updatedAt: now(), version: item.version + 1 })
     if (ifMatch !== `"${item.version}"`) return conflict()
     if (scenario === 'pinLimit') return err(409, 'NOTICE_PIN_LIMIT_EXCEEDED', '고정 공지는 최대 5개까지 게시할 수 있습니다. 다른 공지의 고정을 먼저 해제해 주세요.')
@@ -170,7 +170,7 @@ function handleWrite(m: string, url: string, body: Record<string, unknown>, ifMa
       return reply(201, item, item.version)
     }
     const item = windows.find((x) => x.id === Number(w[1]))
-    if (!item) return err(404, 'RESOURCE_NOT_FOUND', '리소스를 찾을 수 없습니다.')
+    if (!item) return err(404, 'RESOURCE_NOT_FOUND', '요청한 정보를 찾을 수 없습니다.')
     if (scenario === 'conflict') Object.assign(item, { title: `${item.title} (다른 관리자가 수정함)`, updatedAt: now(), version: item.version + 1 })
     if (ifMatch !== `"${item.version}"` || (m === 'put' && item.status === 'CANCELLED')) return conflict()
     if (m === 'put') {
@@ -223,7 +223,7 @@ export function handleAdminMock(method: string, url: string, data: unknown, para
     return used === 'lost' && result ? { status: 0, network: true, delayMs: 300 } : result
   }
 
-  if (scenario === 'error') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+  if (scenario === 'error') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
   if (url === '/admin/admins') return reply(200, { items: scenario === 'oneAdmin' ? members.slice(0, 1) : [...members] })
   const user = /^\/admin\/users\/(\d+)$/.exec(url)
   if (user) {
@@ -247,5 +247,5 @@ export function handleAdminMock(method: string, url: string, data: unknown, para
   if (url === '/admin/maintenance-windows') return page(windows, params)
   const one = /^\/admin\/(notices|maintenance-windows)\/(\d+)$/.exec(url)
   const item = one ? (one[1] === 'notices' ? notices : windows).find((x) => x.id === Number(one[2])) : undefined
-  return item ? reply(200, { ...item }, item.version) : err(404, 'RESOURCE_NOT_FOUND', one?.[1] === 'notices' ? '공지사항을 찾을 수 없습니다.' : '리소스를 찾을 수 없습니다.')
+  return item ? reply(200, { ...item }, item.version) : err(404, 'RESOURCE_NOT_FOUND', one?.[1] === 'notices' ? '공지사항을 찾을 수 없습니다.' : '요청한 정보를 찾을 수 없습니다.')
 }

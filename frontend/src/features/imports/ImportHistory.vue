@@ -110,7 +110,7 @@ defineExpose({ refresh, expect, focusItem, active })
         <RouterLink v-if="failure.maintenance" to="/maintenance" class="hist__link">{{ T.maintenanceLink }}</RouterLink>
         <p v-if="failure.traceId" class="hist__trace num">{{ T.traceId(failure.traceId) }}</p>
       </template>
-      <div v-if="!loaded"><BaseButton variant="secondary" :disabled="limited" @click="reload">{{ T.retry }}</BaseButton></div>
+      <div v-if="!loaded"><BaseButton variant="secondary" :aria-label="`${T.retry}, ${T.historyFailed}`" :disabled="limited" @click="reload">{{ T.retry }}</BaseButton></div>
     </div>
     <p v-else-if="!loaded || (unseen && loading && items.length === 0)" class="hist__loading">{{ T.historyLoading }}</p>
     <StatusMessage v-else-if="unseen && items.length === 0" class="hist__state" :title="T.historyUnseen" :detail="T.historyUnseenDetail" />

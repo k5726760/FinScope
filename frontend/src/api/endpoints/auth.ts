@@ -42,6 +42,11 @@ export async function requestPasswordReset(email: string): Promise<string | null
   return typeof res.data?.message === 'string' ? res.data.message : null
 }
 
+/** 재설정 링크를 지금 쓸 수 있는지만 확인한다(204). 토큰을 소비하지 않으며, 최종 재설정이 토큰을 다시 검사한다. */
+export async function verifyPasswordResetToken(token: string): Promise<void> {
+  await request<void>('POST', '/auth/password-reset/verification', { data: { token }, anonymous: true })
+}
+
 /** 204만 성공. 새 토큰은 주지 않으며 기존 로그인 토큰은 모두 무효가 된다. */
 export async function confirmPasswordReset(token: string, newPassword: string): Promise<void> {
   await request<void>('POST', '/auth/password-reset/confirm', { data: { token, newPassword }, anonymous: true })

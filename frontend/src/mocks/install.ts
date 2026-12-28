@@ -285,7 +285,7 @@ const adapter: AxiosAdapter = async (config) => {
       res =
         mockState.me === 'limit'
           ? respond(config, 429, errorBody('TOO_MANY_REQUESTS', '요청이 많아 잠시 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.'), { 'retry-after': '8' })
-          : respond(config, 500, errorBody('INTERNAL_ERROR', '서버 오류가 발생했습니다.'))
+          : respond(config, 500, errorBody('INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'))
       throw new AxiosError(`mock ${res.status}`, undefined, config, {}, res)
     }
     const reply = mockMe(token)

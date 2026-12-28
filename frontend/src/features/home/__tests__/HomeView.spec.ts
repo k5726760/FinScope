@@ -3,19 +3,29 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { bootApp, byText, cleanUp, okMe, protectedCalls, q, until, type Reply } from '@/app/__tests__/bootApp'
 
 const TIMEOUT = 20000
-const fail: Reply = { status: 500, data: { code: 'INTERNAL_ERROR', message: '서버 오류가 발생했습니다.' } }
+const fail: Reply = { status: 500, data: { code: 'INTERNAL_ERROR', message: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' } }
 const meCalls = (calls: string[]) => calls.filter((c) => c === 'GET /me').length
 
 afterEach(cleanUp)
 
 describe('미인증 홈', () => {
-  it('인증 안내와 버튼만 보여 주고 금융 요청을 보내지 않는다', async () => {
+  it('인증 안내, 가입한 이메일, 이동 버튼 두 개만 순서대로 보여 주고 금융·알림 요청을 보내지 않는다', async () => {
     const { calls } = await bootApp('/home', ({ url }) => (url === '/me' ? okMe({ emailVerified: false }) : undefined))
     await until(() => q('#home-unverified'))
     expect(q('#home-unverified').textContent).toBe('이메일 인증이 필요합니다.')
     expect(q('.home-notice').textContent).toBe('인증을 완료하면 거래 내역과 분석 결과를 이용할 수 있습니다.')
     const actions = Array.from(q('#main').querySelectorAll('a, button')).map((e) => [e.textContent, e.getAttribute('href')])
-    expect(actions).toEqual([['이메일 인증하기', '/verify-required']])
+    expect(actions).toEqual([
+      ['이메일 인증하기', '/verify-required'],
+      ['마이페이지로 이동', '/mypage'],
+    ])
+    expect(Array.from(q('.auth__state').children).map((e) => e.textContent)).toEqual([
+      '',
+      '이메일 인증이 필요합니다.',
+      '인증을 완료하면 거래 내역과 분석 결과를 이용할 수 있습니다.',
+      'a@example.test',
+      '이메일 인증하기마이페이지로 이동',
+    ])
     expect(protectedCalls(calls)).toEqual([])
   }, TIMEOUT)
 
@@ -42,7 +52,7 @@ describe('인증 여부를 확인하지 못한 홈', () => {
     expect(document.querySelector('#home-recent')).toBeNull()
     byText('다시 시도').focus()
     byText('다시 시도').click()
-    await until(() => expect(q('.status-message__detail').textContent).toBe('서버 오류가 발생했습니다.'))
+    await until(() => expect(q('.status-message__detail').textContent).toBe('서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'))
     await until(() => expect(document.activeElement).toBe(byText('다시 시도')))
     expect(protectedCalls(calls)).toEqual([])
     ok = true

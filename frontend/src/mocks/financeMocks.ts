@@ -39,9 +39,9 @@ type Field = (typeof FIELDS)[number]
 const LABEL: Record<(typeof FIELDS)[number], string> = {
   currentBalance: '현재 잔액',
   balanceAsOf: '잔액 기준일',
-  payCycle: '급여 주기',
-  payAmount: '회당 급여 금액',
-  payday: '급여일',
+  payCycle: '지급 주기',
+  payAmount: '회당 지급액',
+  payday: '지급일',
   payAnchorDate: '기준 지급일',
   workDays: '근무 요일',
   expectedMonthlyIncome: '예상 월 소득',
@@ -151,9 +151,9 @@ function validate(body: Record<string, unknown>): MockReply | null {
     if (body[k] === null || body[k] === undefined) return fieldErr(k, 'must not be null', `${josa(LABEL[k], '을', '를')} 입력해 주세요.`)
   }
   const cycle = body.payCycle as PayCycle
-  if (!CYCLES.includes(cycle)) return fieldErr('payCycle', 'must be MONTHLY or BIWEEKLY', '급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.')
-  const need = (f: Field) => fieldErr(f, 'required for payCycle', `급여 주기가 ${CYCLE_NAME[cycle]}이면 ${josa(LABEL[f], '을', '를')} 입력해 주세요.`)
-  const empty = (f: Field) => fieldErr(f, 'must be null for payCycle', `급여 주기가 ${CYCLE_NAME[cycle]}이면 ${josa(LABEL[f], '을', '를')} 비워 주세요.`)
+  if (!CYCLES.includes(cycle)) return fieldErr('payCycle', 'must be MONTHLY or BIWEEKLY', '지급 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음, 비정기 소득 중 하나를 선택해 주세요.')
+  const need = (f: Field) => fieldErr(f, 'required for payCycle', `지급 주기가 ${CYCLE_NAME[cycle]}이면 ${josa(LABEL[f], '을', '를')} 입력해 주세요.`)
+  const empty = (f: Field) => fieldErr(f, 'must be null for payCycle', `지급 주기가 ${CYCLE_NAME[cycle]}이면 ${josa(LABEL[f], '을', '를')} 비워 주세요.`)
   if (cycle === 'MONTHLY' && (typeof body.payday !== 'number' || body.payday < 1 || body.payday > 28)) return need('payday')
   if ((cycle === 'BIWEEKLY' || cycle === 'WEEKLY') && typeof body.payAnchorDate !== 'string') return need('payAnchorDate')
   if (cycle === 'DAILY') {
@@ -167,7 +167,7 @@ function validate(body: Record<string, unknown>): MockReply | null {
   if (cycle !== 'DAILY' && body.workDays !== null && body.workDays !== undefined) return empty('workDays')
   if (cycle !== 'IRREGULAR' && body.expectedMonthlyIncome !== null && body.expectedMonthlyIncome !== undefined) return empty('expectedMonthlyIncome')
   if ((cycle === 'NONE' || cycle === 'IRREGULAR') && body.payAmount !== 0) {
-    return fieldErr('payAmount', 'must be 0 for payCycle', `급여 주기가 ${CYCLE_NAME[cycle]}이면 ${josa(LABEL.payAmount, '을', '를')} 0으로 입력해 주세요.`)
+    return fieldErr('payAmount', 'must be 0 for payCycle', `지급 주기가 ${CYCLE_NAME[cycle]}이면 ${josa(LABEL.payAmount, '을', '를')} 0으로 입력해 주세요.`)
   }
   if (typeof body.balanceAsOf !== 'string' || body.balanceAsOf > kstToday()) {
     return fieldErr('balanceAsOf', 'must not be in the future', '잔액 기준일은 오늘(한국 시간) 또는 그 이전 날짜로 입력해 주세요.')
@@ -212,7 +212,7 @@ export function handleFinanceMock(
   if (scenario === 'saveNetwork') return reply({ status: 0, network: true })
   if (scenario === 'busy') return reply(err(503, 'RESOURCE_BUSY', '다른 작업이 진행 중이라 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.', {}, { 'retry-after': '5' }))
   if (scenario === 'tooMany') return reply(err(429, 'TOO_MANY_REQUESTS', '시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.', {}, { 'retry-after': '120' }))
-  if (scenario === 'serverError') return reply(err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.'))
+  if (scenario === 'serverError') return reply(err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'))
   if (scenario === 'serverField') {
     scenario = 'normal'
     return reply(fieldErr('currentBalance', 'must be between 0 and 999999999999', '현재 잔액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.'))

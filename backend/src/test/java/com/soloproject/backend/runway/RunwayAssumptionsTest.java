@@ -118,7 +118,7 @@ class RunwayAssumptionsTest {
         assertThat(e.errors()).singleElement().satisfies(d -> {
             assertThat(d.field()).isEqualTo("payday");
             assertThat(d.reason()).isEqualTo("must be null when payCycle is BIWEEKLY");
-            assertThat(d.message()).isEqualTo("급여를 2주마다 받는 경우 급여일을 비워 주세요.");
+            assertThat(d.message()).isEqualTo("2주마다 지급받는 경우 지급일을 비워 주세요.");
         });
         // 두 조건 동시 위반: 기존처럼 두 오류, payAnchorDate 문구·reason은 그대로(주기 변경 안내)
         ApiException both = org.assertj.core.api.Assertions.catchThrowableOfType(ApiException.class,
@@ -127,8 +127,8 @@ class RunwayAssumptionsTest {
         assertThat(both.errors()).extracting(FieldErrorDetail::reason).containsExactly(
                 "is required when payCycle changes", "must be null when payCycle is BIWEEKLY");
         assertThat(both.errors()).extracting(FieldErrorDetail::message).containsExactly(
-                "급여 주기를 바꾸면 새 주기에 필요한 기준 지급일을 함께 입력해 주세요.",
-                "급여를 2주마다 받는 경우 급여일을 비워 주세요.");
+                "지급 주기를 바꾸면 새 주기에 필요한 기준 지급일을 함께 입력해 주세요.",
+                "2주마다 지급받는 경우 지급일을 비워 주세요.");
     }
 
     @Test

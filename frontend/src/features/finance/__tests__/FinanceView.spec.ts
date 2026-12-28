@@ -132,9 +132,9 @@ describe('내 재무정보: 조회', () => {
   })
 
   it('조회 500은 서버 문구와 오류 확인 번호', async () => {
-    vi.mocked(fetchProfile).mockRejectedValue(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.', { traceId: 'trace-123' }))
+    vi.mocked(fetchProfile).mockRejectedValue(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', { traceId: 'trace-123' }))
     const { wrapper } = await open()
-    expect(wrapper.text()).toContain('서버 오류가 발생했습니다.')
+    expect(wrapper.text()).toContain('서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
     expect(wrapper.text()).toContain('오류 확인 번호: trace-123')
   })
 
@@ -384,7 +384,7 @@ describe('내 재무정보: 저장', () => {
     vi.mocked(saveProfile)
       .mockRejectedValueOnce(
         httpError(400, 'INVALID_REQUEST', '입력값이 올바르지 않습니다.', {
-          fieldErrors: [{ field: 'payday', reason: 'required for payCycle', message: '급여 주기가 매월 지급이면 급여일을 입력해 주세요.' }],
+          fieldErrors: [{ field: 'payday', reason: 'required for payCycle', message: '지급 주기가 매월 지급이면 지급일을 입력해 주세요.' }],
         }),
       )
       .mockRejectedValueOnce(
@@ -393,7 +393,7 @@ describe('내 재무정보: 저장', () => {
     const { wrapper } = await open()
     await wrapper.find('input[name="currentBalance"]').setValue('4000000')
     await submit(wrapper)
-    expect(wrapper.find('[data-field="payday"]').text()).toContain('급여 주기가 매월 지급이면 급여일을 입력해 주세요.')
+    expect(wrapper.find('[data-field="payday"]').text()).toContain('지급 주기가 매월 지급이면 지급일을 입력해 주세요.')
     expect(wrapper.find('select[name="payday"]').attributes('aria-invalid')).toBe('true')
     expect(document.activeElement).toBe(wrapper.find('select[name="payday"]').element)
     await submit(wrapper)
@@ -737,7 +737,7 @@ describe('내 재무정보 F1: 저장 후 포커스', () => {
 
   it('실패(네트워크·500)면 다시 누를 수 있는 저장 버튼으로 되돌린다', async () => {
     vi.mocked(fetchProfile).mockResolvedValue(ok(profile(), '"3"'))
-    vi.mocked(saveProfile).mockRejectedValueOnce(new ApiError({ kind: 'network' })).mockRejectedValueOnce(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.', { traceId: 't-1' }))
+    vi.mocked(saveProfile).mockRejectedValueOnce(new ApiError({ kind: 'network' })).mockRejectedValueOnce(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', { traceId: 't-1' }))
     const { wrapper } = await open()
     await wrapper.find('input[name="currentBalance"]').setValue('4000000')
     await pressSave(wrapper)
@@ -891,7 +891,7 @@ describe('내 재무정보 F3: 등록·저장 결과 위치', () => {
 
   it('실패하면 성공 안내를 보이지 않는다', async () => {
     vi.mocked(fetchProfile).mockResolvedValue(ok(profile(), '"3"'))
-    vi.mocked(saveProfile).mockRejectedValue(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.'))
+    vi.mocked(saveProfile).mockRejectedValue(httpError(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.'))
     const { wrapper } = await open()
     await wrapper.find('input[name="currentBalance"]').setValue('4000000')
     await submit(wrapper)

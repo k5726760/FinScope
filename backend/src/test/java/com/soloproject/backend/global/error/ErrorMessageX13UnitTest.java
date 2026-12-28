@@ -33,7 +33,7 @@ class ErrorMessageX13UnitTest {
         assertThat(ImportQueryService.IMPORT_NOT_FOUND_MESSAGE).isEqualTo("업로드 내역을 찾을 수 없습니다.");
 
         // 공통 기본 문구는 그대로
-        assertThat(ErrorCode.RESOURCE_NOT_FOUND.defaultMessage()).isEqualTo("리소스를 찾을 수 없습니다.");
+        assertThat(ErrorCode.RESOURCE_NOT_FOUND.defaultMessage()).isEqualTo("요청한 정보를 찾을 수 없습니다.");
         assertThat(ErrorCode.RESOURCE_NOT_FOUND.status().value()).isEqualTo(404);
         assertThat(ErrorCode.FORBIDDEN.defaultMessage()).isEqualTo("이 기능을 사용할 권한이 없습니다.");
         assertThat(ErrorCode.FORBIDDEN.status().value()).isEqualTo(403);
@@ -47,16 +47,16 @@ class ErrorMessageX13UnitTest {
                 .isEqualTo("비정기 소득이면 지급일을 입력하지 말아 주세요.");
         // 같은 템플릿의 다른 필드·주기는 그대로
         assertThat(InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payAnchorDate"), "IRREGULAR"))
-                .isEqualTo("급여 주기가 비정기 소득이면 기준 지급일을 비워 주세요.");
+                .isEqualTo("지급 주기가 비정기 소득이면 기준 지급일을 비워 주세요.");
         assertThat(InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("workDays"), "IRREGULAR"))
-                .isEqualTo("급여 주기가 비정기 소득이면 근무 요일을 비워 주세요.");
+                .isEqualTo("지급 주기가 비정기 소득이면 근무 요일을 비워 주세요.");
         assertThat(InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payday"), "NONE"))
-                .isEqualTo("급여 주기가 정기 소득 없음이면 급여일을 비워 주세요.");
+                .isEqualTo("지급 주기가 정기 소득 없음이면 지급일을 비워 주세요.");
         assertThat(InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payday"), "WEEKLY"))
-                .isEqualTo("급여 주기가 매주 지급이면 급여일을 비워 주세요.");
+                .isEqualTo("지급 주기가 매주 지급이면 지급일을 비워 주세요.");
         assertThat(InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("payday"), "BIWEEKLY"))
-                .isEqualTo("급여를 2주마다 받는 경우 급여일을 비워 주세요.");
+                .isEqualTo("2주마다 지급받는 경우 지급일을 비워 주세요.");
         assertThat(InputErrorMessages.mustBeEmptyForCycle(InputErrorMessages.label("expectedMonthlyIncome"), "MONTHLY"))
-                .isEqualTo("급여 주기가 매월 지급이면 예상 월 소득을 비워 주세요.");
+                .isEqualTo("지급 주기가 매월 지급이면 예상 월 소득을 비워 주세요.");
     }
 }

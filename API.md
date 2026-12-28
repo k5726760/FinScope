@@ -79,7 +79,7 @@
 - **`errors[].message` 추가 (2026-12-03 P6-7d 개선 WU-A, 결정 D1 R2, 설계 `docs/design/P6-7D_IMPROVEMENTS.md` §3)**: 오류 항목은 `{field, reason, message}`다. `message`는 **사용자용 한국어 설명(선택 필드)**이며 분류된 입력 오류에는 항상 있고, 분류할 수 없는 오류(예: 헤더 오류 등 기존 형태)는 생략한다. `field`·`reason`의 기존 값과 `code`·HTTP 상태·`traceId`는 바뀌지 않는다. 화면 표시에만 쓰고 분기에 쓰지 않는다.
   ```json
   {"code":"INVALID_REQUEST","message":"입력값이 허용 범위를 벗어났습니다.","timestamp":"2026-12-03T15:31:00+09:00","traceId":"…",
-   "errors":[{"field":"payAmount","reason":"must be less than or equal to 999999999999","message":"회당 급여 금액은 0원 이상 999,999,999,999원 이하로 입력해 주세요."}]}
+   "errors":[{"field":"payAmount","reason":"must be less than or equal to 999999999999","message":"회당 지급액은 0원 이상 999,999,999,999원 이하로 입력해 주세요."}]}
   ```
 - **입력 검증 실패의 최상위 `message`** (오류 유형별, 유형은 실제 검증 종류로 정하며 `reason`을 해석하지 않는다)
   | 유형 | 최상위 `message` | 예 |
@@ -102,15 +102,16 @@
   | 상황 | `code` | 새 `message` |
   |---|---|---|
   | 모든 미인증(토큰 없음·만료·위조·탈퇴 사용자) | 401 `UNAUTHORIZED` | 로그인이 필요합니다. (`INVALID_CREDENTIALS`는 그대로) |
-  | 본인 재무 프로필 없음(`GET /api/v1/me/financial-profile`) | 404 `RESOURCE_NOT_FOUND` | 등록된 재무 프로필이 없습니다. (그 밖의 404는 공통 "리소스를 찾을 수 없습니다.") |
+  | 본인 재무 프로필 없음(`GET /api/v1/me/financial-profile`) | 404 `RESOURCE_NOT_FOUND` | 등록된 재무 프로필이 없습니다. (그 밖의 404는 공통 "요청한 정보를 찾을 수 없습니다.") |
   | 같은 `Idempotency-Key`·다른 요청(수동 등록·CSV 업로드 공통) | 409 `IDEMPOTENCY_KEY_REUSED` | 이전 요청과 내용이 달라 처리할 수 없습니다. 입력 내용을 확인한 후 다시 시도해 주세요. |
   | 버전(ETag) 불일치·동시 최초 생성·낙관적 락 충돌(수정) | 409 `CONCURRENT_MODIFICATION` | 최신 데이터와 일치하지 않아 수정할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요. |
   | 거래 삭제의 `If-Match` 불일치 | 409 `CONCURRENT_MODIFICATION` | 최신 데이터와 일치하지 않아 삭제할 수 없습니다. 최신 정보를 다시 조회한 후 시도해 주세요. |
-  | CSV 거래 수정·삭제 | 409 `TRANSACTION_NOT_EDITABLE` | 파일로 가져온 거래는 거래 정보를 수정하거나 삭제할 수 없습니다. 지출 분류는 변경할 수 있습니다. |
-  | `payCycle` 지원하지 않는 값(프로필·런웨이 시뮬레이션) | 400 `INVALID_REQUEST` | `errors[].message` (2026-12-14 X11) 급여 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음 중 하나를 선택해 주세요. (이전: 매월 지급 또는 2주마다 지급 중 하나. `code`·`field`·`reason`은 그대로이며 reason `must be MONTHLY or BIWEEKLY`는 실제 허용 값을 나열하지 않는 호환용 값이다. 화면 선택지·안내에 쓰지 않는다. P8 계약 정리 후보, §9.5) |
-  | 급여 주기 조합 | 400 `INVALID_REQUEST` | `errors[].message` 예: 급여 주기가 매월 지급이면 급여일을 입력해 주세요. / 급여를 2주마다 받는 경우 급여일을 비워 주세요. (2026-12-08 F14 문구 변경, 요청값·enum은 `MONTHLY`·`BIWEEKLY` 그대로) |
+  | CSV 거래 수정·삭제 | 409 `TRANSACTION_NOT_EDITABLE` | 파일로 가져온 거래는 수정하거나 삭제할 수 없습니다. 지출 유형은 변경할 수 있습니다. |
+  | `payCycle` 지원하지 않는 값(프로필·런웨이 시뮬레이션) | 400 `INVALID_REQUEST` | `errors[].message` (2026-12-14 X11, 2026-12-28 P7-11C2에서 "급여 주기" → "지급 주기") 지급 주기는 매월 지급, 2주마다 지급, 매주 지급, 근무일마다 지급, 정기 소득 없음 중 하나를 선택해 주세요. (이전: 매월 지급 또는 2주마다 지급 중 하나. `code`·`field`·`reason`은 그대로이며 reason `must be MONTHLY or BIWEEKLY`는 실제 허용 값을 나열하지 않는 호환용 값이다. 화면 선택지·안내에 쓰지 않는다. P8 계약 정리 후보, §9.5) |
+  | 급여 주기 조합 | 400 `INVALID_REQUEST` | `errors[].message` 예: 지급 주기가 매월 지급이면 지급일을 입력해 주세요. / 2주마다 지급받는 경우 지급일을 비워 주세요. (2026-12-08 F14, 2026-12-28 P7-11C2 문구 변경: 급여 주기·급여일·회당 급여 금액 → 지급 주기·지급일·회당 지급액, 거래 설명 → 거래 내용, 요청값·enum은 `MONTHLY`·`BIWEEKLY` 그대로) |
   | 금액·날짜 형식 | 400 `INVALID_REQUEST` | `errors[].message` 끝의 예시를 괄호로: "… 숫자만 입력해 주세요. (예: 3200000)", "… YYYY-MM-DD 형식의 날짜로 입력해 주세요. (예: 2026-12-03)" |
   | 소득 시뮬레이션 금액 필드 표시명 | 400 `INVALID_REQUEST` | "변경 후 월 소득" → "변경할 월 소득" |
+- **공통 오류 문구 3건 (2026-12-28 P7-11C1, 사용자 승인)**: `RESOURCE_NOT_FOUND` "요청한 정보를 찾을 수 없습니다.", `PROFILE_REQUIRED` "재무정보를 먼저 등록해 주세요.", `INTERNAL_ERROR` "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." 상태·`code`·응답 형식은 그대로이고 기능별 상세 문구는 바꾸지 않았다. 아래 X13 기록의 공통 문구는 당시 값이다.
 - **오류 문구 개선 7건 (2026-12-15 X13, 사용자 승인)**: 상태·`code`·`field`·`reason`·응답 형식·판정 순서(401 → 503 → 403 → 404)는 그대로이고 `message`만 바뀌었다. 공통 문구(`RESOURCE_NOT_FOUND` "리소스를 찾을 수 없습니다.", `FORBIDDEN` "이 기능을 사용할 권한이 없습니다.", `INVALID_REQUEST` "입력값이 올바르지 않습니다.", 경로 없음 404)는 바꾸지 않았다.
   | 상황 | `code` | 새 `message` (이전) |
   |---|---|---|
@@ -277,7 +278,7 @@
   |---|---|---|---|
   | `Idempotency-Key` 없음·공백 | 400 `INVALID_REQUEST` | `Idempotency-Key` / `required header is missing` | 요청 식별 정보가 누락되었습니다. 다시 시도해 주세요. |
   | `Idempotency-Key` 100자 초과 | 400 `INVALID_REQUEST` | `Idempotency-Key` / `must be at most 100 characters` | 요청 식별 정보가 올바르지 않습니다. 다시 시도해 주세요. |
-  | `sourceType` 없음·지원 안 함 | 400 `INVALID_REQUEST` | `sourceType` / `must be KAGGLE_SAMPLE or DOMESTIC_CARD` | 데이터 유형은 캐글 샘플 데이터 또는 국내 카드 데이터 중 하나를 선택해 주세요. (2026-12-04 F8) |
+  | `sourceType` 없음·지원 안 함 | 400 `INVALID_REQUEST` | `sourceType` / `must be KAGGLE_SAMPLE or DOMESTIC_CARD` | 데이터 유형은 국내 카드 거래 내역 또는 달러 거래 내역 중 하나를 선택해 주세요. (2026-12-04 F8, 2026-12-28 P7-11C2 문구 변경) |
   | `DOMESTIC_CARD`에 환율 | 400 `INVALID_REQUEST` | `exchangeRate` / `must be empty for KRW files` | 국내 카드 데이터는 원화이므로 환율을 입력할 수 없습니다. |
   | `KAGGLE_SAMPLE`에 환율 없음 | 400 `INVALID_REQUEST` | `exchangeRate` / `required for KAGGLE_SAMPLE` | 원화 환산에 필요한 환율을 입력해 주세요. |
   | 환율 형식·범위 오류(0 이하, 문자, 정수 9자리 이상, 소수 5자리 이상, 지수 표기) | 400 `INVALID_REQUEST` | `exchangeRate` / `must be a positive decimal with up to 8 integer and 4 fraction digits` | 환율은 0보다 큰 숫자로, 정수 8자리·소수 4자리 이내로 입력해 주세요. |
@@ -288,7 +289,7 @@
   | `.csv`지만 0바이트 | 400 `INVALID_FILE_FORMAT` | — | 빈 파일은 업로드할 수 없습니다. |
   | UTF-8(BOM 포함)·CP949 어느 쪽으로도 읽을 수 없음 | 400 `INVALID_FILE_FORMAT` | — | 지원하지 않는 파일 인코딩입니다. UTF-8 또는 CP949 형식을 확인해 주세요. |
   | 첫 줄이 선택한 유형의 헤더와 다름 | 400 `INVALID_FILE_FORMAT` | — | 선택한 데이터 유형과 CSV 파일의 형식이 일치하지 않습니다. |
-  | 빈 줄만 있어 헤더가 없음 | 400 `INVALID_FILE_FORMAT` | — | CSV 파일에 헤더(첫 줄)가 없습니다. |
+  | 빈 줄만 있어 헤더가 없음 | 400 `INVALID_FILE_FORMAT` | — | CSV 파일에 내용이 없습니다. 첫 줄에 항목 이름이 있는 파일을 선택해 주세요. (2026-12-28 P7-11C2 문구 변경) |
   | CSV 구조 오류(닫히지 않은 따옴표 등 파서 오류) | 400 `INVALID_FILE_FORMAT` | — | CSV 파일의 구조가 올바르지 않습니다. |
   | 같은 키·다른 요청 | 409 `IDEMPOTENCY_KEY_REUSED` | — | 이전 요청과 내용이 달라 처리할 수 없습니다. 입력 내용을 확인한 후 다시 시도해 주세요. (2026-12-04 F11, 수동 등록과 같은 공통 문구) |
   | 같은 사용자의 업로드가 `PENDING`/`PROCESSING` | 409 `IMPORT_IN_PROGRESS` | — | 현재 다른 CSV 파일을 처리하고 있습니다. 완료 후 다시 시도해 주세요. |
@@ -371,9 +372,11 @@
 | `type` / `reason` | 의미 | 권장 문구 |
 |---|---|---|
 | `POSSIBLE_MANUAL_DUPLICATE` (`transactionId`) | 같은 날짜·금액·가맹점의 수동 등록 거래가 있음. 둘 다 저장됨 | 직접 등록한 거래와 중복일 수 있습니다. 필요하면 수동 거래를 삭제해 주세요. |
-| `REFUND_UNMATCHED` / `AMOUNT_MISMATCH` | 같은 가맹점 원거래는 있지만 금액이 다름(부분 환불은 지원 안 함) | 원거래와 금액이 달라 취소 거래를 연결하지 못했습니다. |
-| `REFUND_UNMATCHED` / `ORIGINAL_NOT_FOUND` | 원거래를 찾지 못함(나중에 원거래가 올라오면 자동으로 연결되고 경고가 사라짐) | 취소 거래의 원거래를 찾지 못했습니다. 원거래가 포함된 파일을 올리면 자동으로 연결됩니다. |
-| `REFUND_UNMATCHED` / `ALREADY_REFUNDED` | 같은 금액 원거래가 모두 이미 다른 취소와 연결됨 | 이미 취소 처리된 거래라 연결하지 못했습니다. |
+| `REFUND_UNMATCHED` / `AMOUNT_MISMATCH` | 같은 가맹점 원거래는 있지만 금액이 다름(부분 환불은 지원 안 함) | 원거래와 환불 금액이 일치하지 않아 연결하지 못했습니다. 부분 환불은 지원하지 않습니다. |
+| `REFUND_UNMATCHED` / `ORIGINAL_NOT_FOUND` | 원거래를 찾지 못함(나중에 처리한 CSV에 매칭 조건을 모두 충족하는 원거래가 있으면 연결되고 경고가 사라짐) | 환불에 해당하는 원거래를 찾지 못했습니다. 원거래가 포함된 파일을 올리면 매칭 조건에 따라 자동으로 연결될 수 있습니다. |
+| `REFUND_UNMATCHED` / `ALREADY_REFUNDED` | 같은 금액 원거래가 모두 이미 다른 취소와 연결됨 | 해당 원거래가 이미 다른 환불 거래와 연결되어 있습니다. |
+
+- **환불 연결 안내(P7, 2026-12-28 사용자 승인, P6-7d D10):** `REFUND_UNMATCHED` 경고가 있으면 화면은 매칭 조건을 도움말로 함께 보여 준다. 조건 없이 자동 연결을 보장하는 문구는 쓰지 않는다. 매칭 규칙은 SPEC §2.2가 기준이며, 이 변경은 권장 문구만 바꾼다(응답 필드·코드·상태 코드·매칭 규칙은 그대로).
 
 - `failedRows[].row`, `warnings[].row`는 헤더를 뺀 CSV 레코드 순번(1부터)이다. 화면에는 "n번째" 데이터 행으로 보여 준다. 빈 줄은 세지 않고 따옴표 안의 줄바꿈은 한 레코드로 세므로 **파일의 줄 번호와 다를 수 있으며, 줄 번호로 바꿔 표시하지 않는다**(SPEC §2.5 ⑤).
 - **입력 사전 검증(P7):** 확장자 `.csv`, 크기 10MB 이하, `sourceType` 선택 필수, `KAGGLE_SAMPLE`이면 환율 필수(정규식 `^\d{1,8}(\.\d{1,4})?$`, 0 초과, 기본 입력값 1345), `DOMESTIC_CARD`면 환율 입력란 비활성화, 요청마다 새 UUID를 `Idempotency-Key`로. 사전 검증은 편의일 뿐이며 서버 검증을 대신하지 않는다.
@@ -1016,15 +1019,17 @@
 | `POST /api/v1/me/logout-all` (X1) | 필요 | 본문 없음 → `204` | `401`, `503 RESOURCE_BUSY` | ○ | ○ |
 | `PUT /api/v1/me/password` (X3, 2026-12-10 구현·검증 완료(unitTest·전체 integrationTest)) | 필요 | `{"currentPassword","newPassword"}` → `204`(현재 토큰도 무효) | `400 CURRENT_PASSWORD_MISMATCH`, `400 INVALID_REQUEST`(형식·같은 비밀번호), `409 CONCURRENT_MODIFICATION`, `429`, `503 RESOURCE_BUSY` | ○ | ○ |
 | `POST /api/v1/auth/password-reset/request` (X4, 2026-12-10 DONE) | 없음 | `{"email"}` → 항상 `202` + 같은 본문 `{"message":"입력한 이메일로 안내를 보냈습니다. 메일이 오지 않으면 잠시 후 다시 요청해 주세요."}` (계정 한도 초과·잠금 대기 초과도 `202`, `Retry-After` 없음) | `400`(이메일 형식·알 수 없는 필드만), `429`(전체·IP), `500`(실제 내부 오류는 숨기지 않음) | ○ | — |
+| `POST /api/v1/auth/password-reset/verification` (2026-12-28 P7-11B 구현, P7-11 DONE, 실제 API 확인 범위는 HANDOFF §9.117) | 없음 | `{"token"}` → 지금 쓸 수 있으면 `204`(본문 없음). 토큰을 소비하지 않고 아무 값도 바꾸지 않는다 | `400 INVALID_TOKEN`(없음·만료·사용·폐기·목적 불일치 구분 없음), `400 INVALID_REQUEST`(형식·알 수 없는 필드), `429`(전체 120/1분·IP 30/15분, `Retry-After`) | ○ | — |
 | `POST /api/v1/auth/password-reset/confirm` (X4, 2026-12-10 DONE) | 없음 | `{"token","newPassword"}` → `204`(본문·새 토큰 없음, 기존 토큰 모두 무효) | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`, `503 RESOURCE_BUSY` | ○ | — |
 | `POST /api/v1/auth/email-verification/request` (X5, 2026-12-11 DONE) | 필요 | 본문 없음 → 미인증이면 `202` + `{"message":"인증 메일 발송을 요청했습니다. 메일이 오지 않으면 스팸 메일함을 확인하거나 1분 후 다시 요청해 주세요. 인증 메일은 1시간 이내 최대 3회 발급할 수 있습니다."}`, 이미 인증이면 `204`(본문 없음) | `401`(인증 없음·삭제된 사용자), `429`(전체 60/1분·사용자 60초 간격·1시간 3회, `Retry-After`), `503 RESOURCE_BUSY`(`Retry-After: 5`) | ○ | ○ |
 | `POST /api/v1/auth/email-verification/confirm` (X5, 2026-12-11 DONE) | 없음 | `{"token"}` → `204`(본문·새 토큰 없음, 기존 JWT 유효) | `400 INVALID_TOKEN`, `400 INVALID_REQUEST`, `429`(전체 120/1분·토큰 확인 IP 10/15분), `503 RESOURCE_BUSY` | ○ | — |
 - 재설정 요청의 `202` 문구는 메일 발송을 보장하지 않는다(SPEC §10.2 Q1: 메일 실패에도 응답 유지, 자동 재발송 없음, 재요청은 이전 토큰 폐기 후 새 발급이며 요청 제한 그대로). 문구는 `message`라 바뀔 수 있다.
 - 재설정·인증 링크는 `{app.frontend.base-url}/password-reset#token=…`, `{…}/email-verification#token=…`이고 프론트엔드가 프래그먼트의 토큰을 본문으로 POST한다. 해당 화면은 `Referrer-Policy: no-referrer`를 둔다(P7).
+- (2026-12-28) 재설정 링크 확인의 `204`는 그 시점의 결과일 뿐이다. 확인한 뒤 만료·사용·폐기될 수 있으므로 `confirm`은 확인 여부와 관계없이 토큰을 다시 검사하고 소비한다. 회원 정보, 거부 이유, 남은 시간은 주지 않는다.
 - `newPassword` 규칙은 회원가입 비밀번호(§2.4)와 같다.
 - (X4, 2026-12-10 사용자 확정) 비밀번호 재설정:
   - 요청 `email`: `@NotBlank`·`@Email`·100자 이하(회원가입과 같음). 계정 있음·없음·계정 한도 초과·잠금 대기 초과(SPEC §10.8 예외)는 상태·본문·헤더가 같다.
-  - 확인 `token`: null·빈 값·공백만 → `400 INVALID_REQUEST`(`token`, "인증 토큰을 입력해 주세요. …"), 256자 초과 → `400 INVALID_REQUEST`(`token`, "인증 토큰은 256자 이하로 입력해 주세요."). 그 밖에 쓸 수 없는 값(형식 불일치·없음·만료·사용·폐기·목적 불일치·삭제된 사용자)은 모두 `400 INVALID_TOKEN`("유효하지 않거나 만료된 인증 토큰입니다.", `errors` 없음). trim하지 않는다.
+  - 확인 `token`: null·빈 값·공백만 → `400 INVALID_REQUEST`(`token`, "인증 토큰을 입력해 주세요. …"), 256자 초과 → `400 INVALID_REQUEST`(`token`, "인증 토큰은 256자 이하로 입력해 주세요."). 그 밖에 쓸 수 없는 값(형식 불일치·없음·만료·사용·폐기·목적 불일치·삭제된 사용자)은 모두 `400 INVALID_TOKEN`("링크가 만료되었거나 사용할 수 없습니다.", 2026-12-28 P7-11C2 문구 변경, `errors` 없음). trim하지 않는다.
   - 확인 `newPassword`: 형식 오류 문구는 "새 비밀번호는 …"이고, 기존과 같은 비밀번호도 허용한다(X3와 다름).
   - 두 DTO 모두 알 수 없는 필드를 거부한다(엄격 본문 8종). 요청 제한: 요청 전체 120/1시간·IP 5/1시간, 확인 전체 120/1분·토큰 확인 IP 10/15분(SPEC §10.3).
 - (X5, 2026-12-11 사용자 확정 결정 1~10) 이메일 인증:
@@ -1157,6 +1162,7 @@
 | ADMIN | 18 | 18 | — |
 - (2026-12-24 P7-9 보완) `POST /api/v1/me/password-verification` 추가: 운영 엔드포인트 58 → 59(55 → 58은 P7-B), "이메일 인증 예외 + 점검 차단" 4 → 5, 점검 시 인증 요청 차단 25 → 26, 이메일 인증 예외 7 → 8. 나머지 분류는 그대로다(`EndpointAccessPolicyIntegrationTest`).
 - (2026-12-26 P7-10 보완) `GET /api/v1/admin/users/{userId}` 추가: 운영 엔드포인트 59 → 60, ADMIN 18 → 19. 나머지 분류는 그대로다.
+- (2026-12-28 P7-11B) `POST /api/v1/auth/password-reset/verification` 추가: 운영 엔드포인트 60 → 61, PUBLIC 11 → 12. 나머지 분류는 그대로다.
 - 변경: `POST /api/v1/auth/signup`(요청 필드), `GET /api/v1/me`·`GET /api/v1/admin/admins`(응답 필드·헤더).
 - 이름 매핑(§8.1에 구현 때 추가): `nickname` ↔ `nickname`, `profile_version` → `ETag`, `profile_image_key` → 외부 노출 없음(`hasProfileImage`), `profile_image_updated_at` ↔ `profileImageUpdatedAt`.
 ### 10.6 현재 비밀번호 확인 — `POST /api/v1/me/password-verification` (2026-12-24 P7-9 보완, 이메일 인증 예외, 점검 중 차단)

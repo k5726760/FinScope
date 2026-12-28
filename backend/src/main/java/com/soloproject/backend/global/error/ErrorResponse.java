@@ -34,7 +34,7 @@ public record ErrorResponse(
                     example = "must be less than or equal to 999999999999") String reason,
             @JsonInclude(JsonInclude.Include.NON_NULL)
             @Schema(description = "사용자용 한국어 설명(선택). 분류된 입력 오류에는 항상 있고 분류할 수 없는 오류는 생략한다. 분기에 쓰지 않는다",
-                    nullable = true, example = "회당 급여 금액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.") String message,
+                    nullable = true, example = "회당 지급액은 0원 이상 999,999,999,999원 이하로 입력해 주세요.") String message,
             @JsonIgnore @Schema(hidden = true) InputErrorKind kind) {
 
         /** 유형·설명 없는 기존 형태 (헤더 오류 등 유지 대상) */

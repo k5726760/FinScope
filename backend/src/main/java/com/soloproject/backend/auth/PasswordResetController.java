@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.soloproject.backend.auth.dto.PasswordResetAcceptedResponse;
 import com.soloproject.backend.auth.dto.PasswordResetConfirmRequest;
 import com.soloproject.backend.auth.dto.PasswordResetRequest;
+import com.soloproject.backend.auth.dto.PasswordResetVerificationRequest;
 import com.soloproject.backend.global.config.SecurityConfig;
 import com.soloproject.backend.global.ratelimit.RateLimitPolicy;
 import com.soloproject.backend.global.ratelimit.RateLimited;
@@ -20,7 +21,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /**
- * 비밀번호 재설정 API (API §9.2, SPEC §10.4 R11·R13·S7, PX X4). 인증 없이 호출한다(SecurityConfig가 두 POST 경로만 연다).
+ * 비밀번호 재설정 API (API §9.2, SPEC §10.4 R11·R13·S7, PX X4). 인증 없이 호출한다(SecurityConfig가 세 POST 경로만 연다).
  * 검사 순서(SPEC §10.3): 전체 → IP({@code @RateLimited}, 본문을 읽기 전) → 형식({@code @Valid}) → 업무 처리({@link PasswordResetService}).
  */
 @Tag(name = "인증", description = "회원가입·로그인은 인증 불필요, 내 정보는 JWT 필요 (API §2)")
@@ -46,6 +47,20 @@ public class PasswordResetController {
     public PasswordResetAcceptedResponse request(@Valid @RequestBody PasswordResetRequest request) {
         passwordResetService.request(request);
         return PasswordResetAcceptedResponse.ACCEPTED;
+    }
+
+    @Operation(summary = "비밀번호 재설정 링크 확인 (인증 불필요)",
+            description = "메일 링크의 토큰을 지금 쓸 수 있는지만 확인한다. 토큰을 소비하지 않고 아무 값도 바꾸지 않으며 회원 정보를 주지 않는다. "
+                    + "204를 받은 뒤에도 만료되거나 사용될 수 있으므로 재설정 확인이 토큰을 다시 검사한다")
+    @ApiResponse(responseCode = "204", description = "지금 쓸 수 있는 링크")
+    @ApiResponse(responseCode = "400", description = "INVALID_TOKEN: 토큰이 없거나 만료·사용·폐기됨(원인 구분 없음) / INVALID_REQUEST: 입력 형식 오류")
+    @ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS: 링크 확인 전체 1분 120회 또는 IP 15분 30회를 넘음",
+            headers = @Header(name = "Retry-After", description = "다시 시도할 수 있을 때까지의 초"))
+    @PostMapping(SecurityConfig.PASSWORD_RESET_VERIFICATION_PATH)
+    @RateLimited(total = RateLimitPolicy.PASSWORD_RESET_VERIFICATION_TOTAL, ip = RateLimitPolicy.PASSWORD_RESET_VERIFICATION_IP)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void verify(@Valid @RequestBody PasswordResetVerificationRequest request) {
+        passwordResetService.verify(request);
     }
 
     @Operation(summary = "비밀번호 재설정 확인 (인증 불필요)",

@@ -51,6 +51,7 @@ const info = computed(() => {
 
 const failedRows = computed(() => props.detail.failedRows.map((r) => ({ row: r.row, text: rowReasonText(r.reason) })))
 const warnings = computed(() => props.detail.warnings.map((w) => ({ row: w.row, text: warningText(w) })))
+const refundUnlinked = computed(() => props.detail.warnings.some((w) => w.type === 'REFUND_UNMATCHED'))
 </script>
 
 <template>
@@ -85,6 +86,14 @@ const warnings = computed(() => props.detail.warnings.map((w) => ({ row: w.row, 
       :rows="warnings"
       :total="detail.warningCount"
     />
+    <div v-if="refundUnlinked" class="result__help result__refund">
+      <p class="result__help-title">{{ T.refundTitle }}</p>
+      <p><ImportText :text="T.refundIntro" /></p>
+      <ul>
+        <li v-for="rule in T.refundRules" :key="rule">{{ rule }}</li>
+      </ul>
+      <p><ImportText :text="T.refundUnlinked" /></p>
+    </div>
     <p v-if="failedRows.length > 0 || warnings.length > 0" class="result__help"><ImportText :text="T.rowHelp" /></p>
   </div>
 </template>
@@ -166,6 +175,21 @@ const warnings = computed(() => props.detail.warnings.map((w) => ({ row: w.row, 
   color: var(--c-muted);
   font-size: var(--fs-sm);
   word-break: keep-all;
+}
+
+.result__refund {
+  display: grid;
+  gap: 6px;
+}
+
+.result__refund ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.result__help-title {
+  color: var(--c-ink);
+  font-weight: var(--fw-semibold);
 }
 
 @media (max-width: 760px) {

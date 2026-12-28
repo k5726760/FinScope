@@ -9,7 +9,7 @@ export const MOCK_SECRET = 'Passw0rd!'
  * 화면 확인용 시나리오(이메일·토큰 값으로 고른다):
  * - 로그인: limit@example.test → 429(Retry-After 185), busy@example.test → 503 RESOURCE_BUSY(5초), error@example.test → 500, 그 밖 비밀번호 불일치 → 401
  * - 재설정 요청: limit@example.test → 429(Retry-After 3000), 그 밖은 계정 유무와 관계없이 같은 202
- * - 메일 링크: #token=mock-verify-ok(인증 완료) / mock-verify-limit(429) / 그 밖(INVALID_TOKEN), #token=mock-reset-ok(재설정 가능)
+ * - 메일 링크: #token=mock-verify-ok(인증 완료) / mock-verify-limit(429) / 그 밖(INVALID_TOKEN), #token=mock-reset-ok(재설정 가능) / mock-reset-late(제출할 때 만료) / mock-reset-limit(429) / mock-reset-error(500)
  * - 인증 메일 재요청: 가입·이전 발급 뒤 60초 안 → 429 "1분 후…", 1시간 3회 → 429 "1시간 이후…", 이미 인증 → 204
  */
 export const MOCK_AUTH_SCENARIOS = true
@@ -137,7 +137,7 @@ export function handleAuthMock(method: string, url: string, data: unknown, token
     const email = typeof b.email === 'string' ? b.email : ''
     if (email === 'limit@example.test') return { ...err(429, 'TOO_MANY_REQUESTS', TOO_MANY), headers: { 'retry-after': '185' } }
     if (email === 'busy@example.test') return { ...err(503, 'RESOURCE_BUSY', BUSY), headers: { 'retry-after': '5' } }
-    if (email === 'error@example.test') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다.')
+    if (email === 'error@example.test') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
     if (email === 'net@example.test') return { status: 0, network: true }
     if (email.trim() === '') return fieldErr('REQUIRED', 'email', 'must not be blank', '이메일을 입력해 주세요.')
     if (typeof b.password !== 'string' || b.password === '') return fieldErr('REQUIRED', 'password', 'must not be blank', '비밀번호를 입력해 주세요.')
@@ -186,7 +186,7 @@ export function handleAuthMock(method: string, url: string, data: unknown, token
     if (typeof value !== 'string' || value.trim() === '')
       return fieldErr('REQUIRED', 'token', 'must not be blank', '인증 토큰을 입력해 주세요. 비어 있거나 공백만 있는 값은 사용할 수 없습니다.')
     if (value === 'mock-verify-limit') return { ...err(429, 'TOO_MANY_REQUESTS', TOO_MANY), headers: { 'retry-after': '600' } }
-    if (value !== 'mock-verify-ok') return err(400, 'INVALID_TOKEN', '유효하지 않거나 만료된 인증 토큰입니다.')
+    if (value !== 'mock-verify-ok') return err(400, 'INVALID_TOKEN', '링크가 만료되었거나 사용할 수 없습니다.')
     const target = entries.get(lastSignupToken ?? 'mock.unverified.dev')
     if (target) target.account.emailVerified = true
     return { status: 204 }
@@ -199,13 +199,24 @@ export function handleAuthMock(method: string, url: string, data: unknown, token
     return { status: 202, data: { message: '입력한 이메일로 안내를 보냈습니다. 메일이 오지 않으면 잠시 후 다시 요청해 주세요.' } }
   }
 
+  if (url === '/auth/password-reset/verification') {
+    const value = b.token
+    if (typeof value !== 'string' || value.trim() === '')
+      return fieldErr('REQUIRED', 'token', 'must not be blank', '인증 토큰을 입력해 주세요. 비어 있거나 공백만 있는 값은 사용할 수 없습니다.')
+    if (value === 'mock-reset-limit') return { ...err(429, 'TOO_MANY_REQUESTS', TOO_MANY), headers: { 'retry-after': '600' } }
+    if (value === 'mock-reset-error') return err(500, 'INTERNAL_ERROR', '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
+    // mock-reset-late: 확인할 때는 유효했지만 제출할 때는 만료된 링크
+    if (value !== 'mock-reset-ok' && value !== 'mock-reset-late') return err(400, 'INVALID_TOKEN', '링크가 만료되었거나 사용할 수 없습니다.')
+    return { status: 204 }
+  }
+
   if (url === '/auth/password-reset/confirm') {
     const value = b.token
     if (typeof value !== 'string' || value.trim() === '')
       return fieldErr('REQUIRED', 'token', 'must not be blank', '인증 토큰을 입력해 주세요. 비어 있거나 공백만 있는 값은 사용할 수 없습니다.')
     const problem = checkNewSecret(b.newPassword, 'newPassword')
     if (problem) return problem
-    if (value !== 'mock-reset-ok') return err(400, 'INVALID_TOKEN', '유효하지 않거나 만료된 인증 토큰입니다.')
+    if (value !== 'mock-reset-ok') return err(400, 'INVALID_TOKEN', '링크가 만료되었거나 사용할 수 없습니다.')
     return { status: 204 }
   }
 
