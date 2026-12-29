@@ -109,7 +109,7 @@ jobs:
       - name: 전체 검증 (verify.ps1)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: .\scripts\verify.ps1
+        run: pwsh -NoProfile -File .\scripts\verify.ps1
 
       # verify에는 없는 검사다. 표식이 소스에서 사라져 검사가 헛도는 경우도 실패로 본다.
       - name: 운영 빌드에 개발용 Mock이 없는지 확인
