@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -24,7 +25,7 @@ import com.soloproject.backend.support.PostgresIntegrationTest;
 
 /**
  * 업로드 파일 정리 안전성 (P5 5-8 M10). 전용 임시 디렉터리와 테스트가 만든 가짜 파일만 쓴다(실제 업로드·P3 사본·D1·외부 로그는 건드리지 않는다).
- * Windows junction은 {@code mklink /J}로 실제로 만들어 확인한다. 심볼릭 링크는 이 환경에 생성 권한이 없어 검증하지 못한다(보고서 참조).
+ * 폴더 링크는 실제로 만들어 확인한다: Windows는 junction({@code mklink /J}), 그 밖의 OS는 심볼릭 링크.
  */
 class UploadCleanupSafetyIntegrationTest extends PostgresIntegrationTest {
 
@@ -32,6 +33,15 @@ class UploadCleanupSafetyIntegrationTest extends PostgresIntegrationTest {
 
     @TempDir
     Path temp;
+
+    /**
+     * 정상 저장 폴더는 실제 경로로 시작한다. Windows 임시 폴더가 짧은 이름(8.3, 예: {@code RUNNER~1})이면 저장소가 설정 경로와
+     * 실제 경로가 다르다고 보고 아무것도 정리하지 않기 때문이다. 링크를 거친 비정상 경로는 각 테스트가 직접 만든다.
+     */
+    @BeforeEach
+    void useRealTempPath() throws IOException {
+        temp = temp.toRealPath();
+    }
 
     private ImportFileStorage storage(Path root) {
         return new ImportFileStorage(new ImportProperties(root.toString(), Duration.ofMinutes(10), 3, 1000,
@@ -63,7 +73,12 @@ class UploadCleanupSafetyIntegrationTest extends PostgresIntegrationTest {
                 completedAt == null ? null : Timestamp.from(completedAt), status, status);
     }
 
-    private static int mklinkJunction(Path link, Path target) throws Exception {
+    /** 폴더 링크를 실제로 만든다. 성공이면 0 */
+    private static int createDirectoryLink(Path link, Path target) throws Exception {
+        if (!System.getProperty("os.name").startsWith("Windows")) {
+            Files.createSymbolicLink(link, target);
+            return 0;
+        }
         Process p = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
                 .redirectErrorStream(true).start();
         p.getInputStream().readAllBytes();
@@ -96,7 +111,8 @@ class UploadCleanupSafetyIntegrationTest extends PostgresIntegrationTest {
         Path outside = Files.createDirectories(temp.resolve("outside"));
         Files.writeString(outside.resolve("keep.csv"), "precious");
         String junctionName = UUID.randomUUID() + ".csv";
-        assertThat(mklinkJunction(root.resolve(junctionName), outside)).isZero();        // 실제 junction
+        assertThat(createDirectoryLink(root.resolve(junctionName), outside)).isZero();   // 실제 junction 또는 심볼릭 링크
+        assertThat(root.resolve(junctionName).toRealPath()).isEqualTo(outside);          // 저장 폴더 밖을 가리킨다
         for (Path p : List.of(root.resolve("notes.txt"))) {
             Files.setLastModifiedTime(p, FileTime.from(NOW.minus(Duration.ofDays(10))));
         }
@@ -121,7 +137,8 @@ class UploadCleanupSafetyIntegrationTest extends PostgresIntegrationTest {
     void aStorageRootReachedThroughAJunctionIsNotCleanedAtAll() throws Exception {
         Path real = Files.createDirectories(temp.resolve("real"));
         Path link = temp.resolve("link");
-        assertThat(mklinkJunction(link, real)).isZero();
+        assertThat(createDirectoryLink(link, real)).isZero();
+        assertThat(link.toRealPath()).isEqualTo(real);
         ImportFileStorage viaLink = storage(link);
         String f = viaLink.write(new byte[] {1});
         Files.setLastModifiedTime(real.resolve(f), FileTime.from(NOW.minus(Duration.ofDays(3))));

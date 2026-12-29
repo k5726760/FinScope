@@ -25,6 +25,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -40,6 +41,21 @@ class UploadReservationSafetyIntegrationTest extends ImportTestSupport {
 
     @TempDir
     Path temp;
+
+    /**
+     * 정상 저장 폴더는 실제 경로로 시작한다. Windows 임시 폴더가 짧은 이름(8.3, 예: {@code RUNNER~1})이면 저장소가 설정 경로와
+     * 실제 경로가 다르다고 보고 아무것도 정리하지 않기 때문이다. 링크를 거친 비정상 경로는 각 테스트가 직접 만든다.
+     */
+    @BeforeEach
+    void useRealTempPath() throws IOException {
+        temp = temp.toRealPath();
+    }
+
+    /** 접수가 폴더를 만들기 전에 목록을 읽는 테스트가 있어, 다른 테스트가 먼저 만들어 두었다고 가정하지 않고 직접 만든다. */
+    @BeforeEach
+    void createTestStorageDir() throws IOException {
+        Files.createDirectories(storageDir());
+    }
 
     private ImportFileStorage tempStorage(Path root) {
         return new ImportFileStorage(new ImportProperties(root.toString(), Duration.ofMinutes(10), 3, 1000,
