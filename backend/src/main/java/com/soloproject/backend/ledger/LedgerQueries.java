@@ -21,8 +21,11 @@ public class LedgerQueries {
     /**
      * 관측 일수 = |기준 기간 ∩ (완료 import 수집 기간 ∪ 삭제되지 않은 수동 거래일)| (SPEC §3.B, SCHEMA §3).
      * 수집 기간이 겹쳐도 날짜는 한 번만 센다.
+     * 기준 기간 밖의 수동 거래일은 교집합에 남지 않으므로 처음부터 읽지 않는다.
      */
     public int observedDays(long userId, LocalDate basisStart, LocalDate basisEnd) {
+        Date start = Date.valueOf(basisStart);
+        Date end = Date.valueOf(basisEnd);
         Integer days = jdbcTemplate.queryForObject("""
                 WITH coverage AS (
                   SELECT range_agg(r) AS m
@@ -30,11 +33,12 @@ public class LedgerQueries {
                             FROM import_batches WHERE user_id = ? AND status = 'COMPLETED'
                           UNION ALL
                           SELECT daterange(transacted_on, transacted_on, '[]')
-                            FROM transactions WHERE user_id = ? AND source = 'MANUAL' AND deleted_at IS NULL) x
+                            FROM transactions WHERE user_id = ? AND source = 'MANUAL' AND deleted_at IS NULL
+                             AND transacted_on BETWEEN ? AND ?) x
                 )
                 SELECT COALESCE(sum(upper(r) - lower(r)), 0)::int AS observed_days
                   FROM coverage, unnest(coverage.m * datemultirange(daterange(?, ?, '[]'))) AS r
-                """, Integer.class, userId, userId, Date.valueOf(basisStart), Date.valueOf(basisEnd));
+                """, Integer.class, userId, userId, start, end, start, end);
         return days == null ? 0 : days;
     }
 

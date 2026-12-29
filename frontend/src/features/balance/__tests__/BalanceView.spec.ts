@@ -145,6 +145,21 @@ describe('예상 지출 상세', () => {
     await settle()
     expect(facts(document.getElementById('balance-detail-body')!)['2026년 12월 예상 지출']).toBe('확인할 수 없음')
   })
+  it('낮은 신뢰도와 오래된 결과는 둘 다 요약에 한 번만 나오고 상세에서 되풀이하지 않는다', async () => {
+    const LOW = '거래 내역이 충분하지 않아 분석 결과가 실제와 다를 수 있습니다.'
+    state.override[RUNWAY] = patched((d) => ({ forecast: { ...(d.forecast as object), lowConfidence: true } }))
+    state.override[FORECAST] = patched({ lowConfidence: true })
+    await open(BalanceView, 'snapshotOld')
+    button('예상 지출 상세').click()
+    await settle()
+    expect(facts(document.getElementById('balance-detail-body')!)['월 고정비']).toBe('705,000원')
+    const summary = document.getElementById('balance-summary')!.closest('section')!
+    expect(count(FORECAST)).toBe(1)
+    for (const t of [LOW, '7일 이상 지난 분석 결과입니다.']) {
+      expect(text().split(t), t).toHaveLength(2)
+      expect(text(summary)).toContain(t)
+    }
+  })
   it('실패는 상세 안에서만 알리고 다시 시도할 수 있다', async () => {
     await open(BalanceView, 'forecastError')
     button('예상 지출 상세').click()

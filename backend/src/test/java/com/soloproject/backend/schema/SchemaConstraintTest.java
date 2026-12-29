@@ -228,6 +228,13 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertRejected("ck_fp_pay_cycle", "financial_profiles", with(monthly(), "pay_cycle", "YEARLY"));   // X12: IRREGULAR는 허용됨
         }
 
+        @Test
+        void rejectsNegativeTargetSavings() {
+            assertRejected("ck_fp_target_savings", "financial_profiles", with(monthly(), "target_savings", -1L));
+            // 음수만 막고 0원(목표 없음)은 저장된다
+            assertAccepted("financial_profiles", with(monthly(), "target_savings", 0L));
+        }
+
         // ------------------------------------------------------------- V12 소득 유형 (PX X11, SCHEMA §12.6, AGENTS §8 NULL 규칙)
 
         private Map<String, Object> weekly() {
@@ -471,6 +478,14 @@ class SchemaConstraintTest extends PostgresIntegrationTest {
             assertRejected("ck_tx_exclusion_reason_values", "transactions",
                     tx("is_excluded", true, "exclusion_reason", "OTHER"));
             assertRejected("ck_tx_anomaly_reason_values", "transactions", tx("anomaly_reason", "IQR"));
+        }
+
+        @Test
+        void rejectsUnknownClassificationReason() {
+            assertRejected("ck_tx_classification_reason", "transactions", tx("classification_reason", "MANUAL"));
+            for (String reason : new String[]{"USER_OVERRIDE", "CATEGORY_RULE", "RECURRING_PATTERN", "DEFAULT"}) {
+                assertAccepted("transactions", tx("classification_reason", reason));
+            }
         }
 
         @Test

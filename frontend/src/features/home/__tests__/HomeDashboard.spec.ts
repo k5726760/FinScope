@@ -17,6 +17,7 @@ import HomeDashboard from '../HomeDashboard.vue'
 type Reply = { status: number; data?: unknown; headers?: Record<string, string>; network?: boolean }
 const A = 'mock.user-a.dev'
 const B = 'mock.user-b.dev'
+const LOW = '거래 내역이 충분하지 않아 분석 결과가 실제와 다를 수 있습니다.'
 const PATHS = ['/me/financial-profile', '/me/runway', '/me/budget/daily', '/me/spending/summary', '/me/transactions']
 const original = http.defaults.adapter
 let calls: string[]
@@ -316,6 +317,25 @@ describe('조회 실패', () => {
     await open('unresolved')
     expect(document.querySelectorAll('.quality__warn')).toHaveLength(1)
     expect(kpiValues()[1]).toBe('1,750,000원')
+  })
+
+  it('낮은 신뢰도 안내는 잔액 전망에 한 번만 나오고, 정상 결과·분석 중·오류에는 없다', async () => {
+    await open('lowConfidence')
+    expect(document.body.textContent!.split(LOW)).toHaveLength(2)
+    expect(el('home-outlook').textContent).toContain(LOW)
+    expect(document.querySelectorAll('.quality__warn, .quality__old')).toHaveLength(0)
+    for (const s of ['normal', 'pending', 'error'] as const) {
+      wrapper!.unmount()
+      await open(s)
+      expect(document.body.textContent, s).not.toContain(LOW)
+    }
+  })
+
+  it('잔액 전망을 못 받으면 일일 예산에서 낮은 신뢰도를 알린다', async () => {
+    override['/me/runway'] = () => error(500, 'INTERNAL_ERROR', '서버 오류')
+    await open('lowConfidence')
+    expect(document.body.textContent!.split(LOW)).toHaveLength(2)
+    expect(el('home-budget').textContent).toContain(LOW)
   })
 })
 

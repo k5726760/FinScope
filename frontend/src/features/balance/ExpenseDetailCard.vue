@@ -8,7 +8,7 @@ import type { Outcome } from '@/composables/analysisOutcome'
 import type { WaitPhase } from '@/composables/useAnalysisWaitCoordinator'
 import CardFailure from '@/features/home/CardFailure.vue'
 import QualityNote from '@/features/home/QualityNote.vue'
-import { NO_NOTES, qualityNotes, type Failable } from '@/features/home/display'
+import { NO_NOTES, qualityNotes, withoutShown, type Failable, type QualityNotes } from '@/features/home/display'
 import { HOME_TEXT as H } from '@/features/home/texts'
 import { useKeepFocus } from '@/features/home/useKeepFocus'
 import { formatWon } from '@/utils/format'
@@ -22,6 +22,8 @@ const props = defineProps<{
   requesting: boolean
   serverMessage: string | null
   failure: Failable | null
+  /** 전망 요약에서 이미 보여 준 품질 안내 */
+  shownNotes: QualityNotes
 }>()
 const emit = defineEmits<{ open: []; check: []; retry: [] }>()
 
@@ -46,7 +48,7 @@ const rows = computed(() => {
     { label: f.variableDailyAverage === null ? T.totalAverage : T.variableAverage, value: average === null ? H.kpiUnknown : formatDecimalWon(average) },
   ]
 })
-const notes = computed(() => (props.forecast ? qualityNotes(props.forecast.quality) : NO_NOTES))
+const notes = computed(() => withoutShown(props.forecast ? qualityNotes(props.forecast.quality) : NO_NOTES, props.shownNotes))
 </script>
 
 <template>

@@ -54,6 +54,7 @@ export const HOME_TEXT = {
 
   // 분석 품질 [명세] §11 #5·#6
   unresolved: '일부 거래 분석을 완료하지 못했습니다.',
+  lowConfidence: '거래 내역이 충분하지 않아 분석 결과가 실제와 다를 수 있습니다.', // [승인]
   oldResult: '7일 이상 지난 분석 결과입니다.',
   oldResultDetail: (date: string) => `${date}에 만든 분석 결과를 표시하고 있습니다.`,
 

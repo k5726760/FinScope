@@ -94,10 +94,10 @@ def judge(target: AnomalyTarget, pool: Sequence[VariableExpense]) -> AnomalyJudg
             None,
             None,
         )
-    mean = Fraction(sum(samples), n)
-    variance = sum(((Fraction(a) - mean) * (Fraction(a) - mean) for a in samples), Fraction(0)) / (
-        n - 1
-    )  # 표본분산 (n − 1)
+    total = sum(samples)
+    mean = Fraction(total, n)
+    # 표본분산 (n − 1): Σ(a − 평균)² = Σa² − (Σa)²/n. 정수로 구해 오차 없이 표본별 합과 같다.
+    variance = Fraction(n * sum(a * a for a in samples) - total * total, n * (n - 1))
     mean_text = to_decimal_string(mean, 2)
     if variance == 0:
         return AnomalyJudgement(

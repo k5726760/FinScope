@@ -128,6 +128,17 @@ describe('입력', () => {
 })
 
 describe('결과', () => {
+  it('낮은 신뢰도는 비교 결과에 한 번 알리고 정상 결과에는 없다', async () => {
+    const LOW = '거래 내역이 충분하지 않아 분석 결과가 실제와 다를 수 있습니다.'
+    await open(IncomeView, 'lowConfidence')
+    expect(text()).not.toContain(LOW)
+    await compare('3000000')
+    expect(text().split(LOW)).toHaveLength(2)
+    state.wrapper!.unmount()
+    await open(IncomeView)
+    await compare('3000000')
+    expect(text()).not.toContain(LOW)
+  })
   it('증가: 순현금흐름, 저축 가능, 추가 소비 금액과 오해를 막는 안내', async () => {
     await open(IncomeView)
     await compare('3500000')

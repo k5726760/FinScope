@@ -5,7 +5,7 @@ import { isApiError } from '@/api/errors'
 import { waitMessage } from '@/components/analysis/waitText'
 import type { Outcome } from '@/composables/analysisOutcome'
 import CardFailure from '@/features/home/CardFailure.vue'
-import type { Failable } from '@/features/home/display'
+import { NO_NOTES, qualityNotes, type Failable } from '@/features/home/display'
 import { HOME_TEXT as H } from '@/features/home/texts'
 import '@/features/home/home.css'
 import BalanceForecastCard from './BalanceForecastCard.vue'
@@ -23,6 +23,9 @@ const required = computed(() => outcomes.value.profile === 'profileRequired' || 
 const phase = computed(() => wait.phase.value)
 /** 결과가 있거나 처음 불러오는 동안에는 차트 옆에 요약을 둔다. */
 const withSummary = computed(() => ['ready', 'loading', 'session'].includes(outcomes.value.runway))
+
+/** 요약 카드에 나온 품질 안내. 아래 예상 지출 상세에서 되풀이하지 않는다. */
+const summaryNotes = computed(() => (runway.data ? qualityNotes(runway.data.forecast) : NO_NOTES))
 
 const FAILED: readonly Outcome[] = ['failed', 'limited', 'maintenance']
 const allFailed = computed(() => overall.value === 'totalFailure')
@@ -94,6 +97,7 @@ onMounted(page.start)
         :requesting="forecast.requesting"
         :server-message="fixedMessage(forecast.error)"
         :failure="FAILED.includes(forecastOutcome) ? forecast : null"
+        :shown-notes="summaryNotes"
         @open="page.openForecast"
         @check="forecast.check"
         @retry="forecast.load"

@@ -22,18 +22,24 @@ export function oldResultDate(f: Pick<ForecastQuality, 'source' | 'generatedAt' 
 
 export interface QualityNotes {
   unresolved: boolean
+  /** 결과를 낮은 신뢰도로 계산했을 때. 예측을 쓰지 않는 값에는 없다. */
+  low?: boolean
   oldDate: string | null
 }
 
 export const NO_NOTES: QualityNotes = { unresolved: false, oldDate: null }
 
 export function qualityNotes(f: ForecastQuality): QualityNotes {
-  return { unresolved: f.analysisIntegrity === 'UNRESOLVED', oldDate: oldResultDate(f) }
+  return { unresolved: f.analysisIntegrity === 'UNRESOLVED', low: f.lowConfidence, oldDate: oldResultDate(f) }
 }
 
 /** 앞 카드에서 이미 알린 내용은 다음 카드에서 되풀이하지 않는다. */
 export function withoutShown(notes: QualityNotes, shown: QualityNotes): QualityNotes {
-  return { unresolved: notes.unresolved && !shown.unresolved, oldDate: notes.oldDate === shown.oldDate ? null : notes.oldDate }
+  return {
+    unresolved: notes.unresolved && !shown.unresolved,
+    low: notes.low && !shown.low,
+    oldDate: notes.oldDate === shown.oldDate ? null : notes.oldDate,
+  }
 }
 
 export type BudgetState = 'unavailable' | 'zero' | 'normal' | 'allUsed' | 'exceeded'

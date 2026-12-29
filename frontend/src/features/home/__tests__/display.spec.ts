@@ -1,7 +1,7 @@
 // 홈 카드의 표시 규칙: 예산 상태, 오래된 결과 안내, 상태 문장.
 import { describe, expect, it } from 'vitest'
 import type { DailyBudgetResponse, ForecastQuality } from '@/api/types'
-import { budgetView, fitRatio, oldResultDate, withoutShown } from '../display'
+import { budgetView, fitRatio, oldResultDate, qualityNotes, withoutShown } from '../display'
 import { outlookSentence } from '../texts'
 
 const forecast: ForecastQuality = {
@@ -86,6 +86,14 @@ describe('분석 품질 안내', () => {
     const a = { unresolved: true, oldDate: '2026.12.14' }
     expect(withoutShown(a, a)).toEqual({ unresolved: false, oldDate: null })
     expect(withoutShown(a, { unresolved: false, oldDate: null })).toEqual(a)
+  })
+
+  it('낮은 신뢰도는 서버 값 그대로 쓰고, 앞에서 알렸으면 그것만 뺀다', () => {
+    expect(qualityNotes(forecast)).toEqual({ unresolved: false, low: false, oldDate: null })
+    const both = qualityNotes({ ...forecast, lowConfidence: true, source: 'SNAPSHOT', generatedAt: '2026-12-14T10:00:00+09:00' })
+    expect(both).toEqual({ unresolved: false, low: true, oldDate: '2026.12.14' })
+    expect(withoutShown(both, { unresolved: false, low: true, oldDate: null })).toEqual({ unresolved: false, low: false, oldDate: '2026.12.14' })
+    expect(withoutShown(both, { unresolved: false, low: false, oldDate: '2026.12.14' })).toEqual({ unresolved: false, low: true, oldDate: null })
   })
 })
 

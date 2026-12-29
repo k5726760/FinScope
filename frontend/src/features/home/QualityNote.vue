@@ -8,8 +8,9 @@ defineProps<{ notes: QualityNotes }>()
 </script>
 
 <template>
-  <div v-if="notes.unresolved || notes.oldDate" class="quality">
+  <div v-if="notes.unresolved || notes.low || notes.oldDate" class="quality">
     <p v-if="notes.unresolved" class="quality__warn"><AppIcon name="alert" class="quality__icon" />{{ T.unresolved }}</p>
+    <p v-if="notes.low" class="quality__low">{{ T.lowConfidence }}</p>
     <p v-if="notes.oldDate" class="quality__old">
       <span>{{ T.oldResult }}</span> <span class="num">{{ T.oldResultDetail(notes.oldDate) }}</span>
     </p>
@@ -39,8 +40,14 @@ defineProps<{ notes: QualityNotes }>()
   margin-top: 2px;
 }
 
+.quality__low,
 .quality__old {
   color: var(--c-muted);
+}
+
+/* 좁은 화면에서 마지막 낱말만 다음 줄에 남지 않게 두 줄의 길이를 맞춘다. */
+.quality__low {
+  text-wrap: balance;
 }
 
 /* 두 문장을 문장 단위로 나눈다. */

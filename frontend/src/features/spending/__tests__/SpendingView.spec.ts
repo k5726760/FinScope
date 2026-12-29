@@ -556,6 +556,16 @@ describe('실패', () => {
     await open('/spending', { analysis: 'unresolved' })
     expect(document.body.textContent!.split('일부 거래 분석을 완료하지 못했습니다.')).toHaveLength(2)
   })
+
+  it('낮은 신뢰도는 예측을 쓰는 일일 예산에만 한 번 알리고 정상 결과에는 없다', async () => {
+    const LOW = '거래 내역이 충분하지 않아 분석 결과가 실제와 다를 수 있습니다.'
+    await open('/spending', { analysis: 'lowConfidence' })
+    expect(document.body.textContent!.split(LOW)).toHaveLength(2)
+    expect(text('total')).not.toContain(LOW)
+    wrapper!.unmount()
+    await open()
+    expect(document.body.textContent).not.toContain(LOW)
+  })
 })
 
 describe('계정 격리', () => {

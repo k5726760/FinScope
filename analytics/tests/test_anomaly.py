@@ -1,10 +1,13 @@
 """단계 4 이상 지출 판정 (SPEC §3.C, AGENTS §9.1 이상치). 가짜 fixture만 쓴다."""
 
 import itertools
+import math
 import random
 import statistics
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
+from fractions import Fraction
 
 import pytest
 from fastapi.testclient import TestClient
@@ -90,6 +93,97 @@ def test_sample_standard_deviation_uses_n_minus_one() -> None:
 def test_score_matches_documented_three_decimal_format() -> None:
     result = judge_one(25000, spread(EXACT_BASELINE))
     assert result.anomaly_score == "4.750"  # (25000 − 6000) / 4000
+
+
+# ----- 계산식 (P8-D: 분산을 정수로 한 번에 계산) -----
+
+
+def judge_by_definition(
+    target: AnomalyTarget, pool: list[VariableExpense]
+) -> tuple[bool, str | None, str | None, int, str | None, str | None]:
+    """SPEC §3.C 정의 그대로의 독립 계산: 표본마다 (금액 − 평균)²을 분수로 더한다."""
+    e = target.expense
+    start, end = baseline_window(e.transacted_on)
+    samples = [
+        p.amount_krw
+        for p in pool
+        if p.category == e.category
+        and start <= p.transacted_on <= end
+        and p.transaction_id != e.transaction_id
+    ]
+    n = len(samples)
+    if n < 10:
+        return False, "INSUFFICIENT_SAMPLES", None, n, None, None
+    mean = Fraction(sum(samples), n)
+    variance = sum(((Fraction(a) - mean) ** 2 for a in samples), Fraction(0)) / (n - 1)
+
+    def half_up(value: Fraction, places: int) -> str:
+        scaled = abs(value) * 10**places
+        units = (2 * scaled.numerator + scaled.denominator) // (2 * scaled.denominator)
+        return str(Decimal(-units if value < 0 else units).scaleb(-places))
+
+    def root_half_up(value: Fraction, places: int) -> str:
+        # 반올림한 제곱근 = 2·√value·10^places 의 정수부에 1을 더해 반으로 나눈 값
+        scaled = 4 * value * 10 ** (2 * places)
+        doubled = math.isqrt(scaled.numerator // scaled.denominator)
+        return str(Decimal((doubled + 1) // 2).scaleb(-places))
+
+    if variance == 0:
+        return False, "ZERO_VARIANCE", None, n, half_up(mean, 2), "0.00"
+    deviation = Fraction(e.amount_krw) - mean
+    anomaly = deviation >= 0 and deviation**2 >= Fraction(25, 4) * variance
+    score = root_half_up(deviation**2 / variance, 3)
+    if deviation < 0 and Decimal(score) != 0:
+        score = f"-{score}"
+    reason = "Z_SCORE" if anomaly else None
+    return anomaly, reason, score, n, half_up(mean, 2), root_half_up(variance, 2)
+
+
+@pytest.mark.parametrize(
+    "amounts",
+    [
+        lambda r: 5_000 + r.randrange(120_000),  # 일반 지출
+        lambda r: r.choice([1_000, 1_000, 1_000, 900_000]),  # 같은 금액 반복과 튀는 금액
+        lambda r: 7_777,  # 분산 0
+        lambda r: r.choice([7_777, 7_778]),  # 분산이 아주 작음
+        lambda r: r.randrange(1, 10**12),  # 허용 최대 금액까지
+        lambda r: 10**12 - 1 - r.randrange(3),  # 큰 금액, 작은 차이
+        lambda r: r.choice([1, 10**12 - 1]),  # 극단값
+    ],
+)
+def test_result_equals_definition_for_every_field(
+    amounts: Callable[[random.Random], int],
+) -> None:
+    rng = random.Random(20261229)
+    for size in (9, 10, 11, 12, 40, 150):
+        for _ in range(3):
+            pool = [
+                var(
+                    TARGET_DAY - timedelta(days=rng.randint(0, 420)),
+                    amounts(rng),
+                    rng.choice(["Groceries", "Restaurants"]),
+                )
+                for _ in range(size)
+            ]
+            pool += spread([amounts(rng) for _ in range(size)])
+            targets = [AnomalyTarget(e, 0) for e in pool]
+            for t, r in zip(targets, detect(targets, []), strict=True):
+                actual = (
+                    r.is_anomaly,
+                    r.anomaly_reason,
+                    r.anomaly_score,
+                    r.sample_size,
+                    r.sample_mean,
+                    r.sample_std,
+                )
+                assert actual == judge_by_definition(t, pool)
+
+
+def test_smallest_possible_variance_is_not_treated_as_zero() -> None:
+    top = 10**12 - 1
+    result = judge_one(top, spread([top] * 11 + [top - 1]))
+    assert result.anomaly_reason != "ZERO_VARIANCE"
+    assert (result.sample_size, result.sample_std) == (12, "0.29")  # √(1/12) = 0.2886…
 
 
 # ----- 표본 수 -----
