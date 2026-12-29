@@ -323,10 +323,10 @@ pwsh -File .\scripts\verify.ps1
 | [성능 보고서](docs/performance) | SQL, 부하, 개선 전후 측정 |
 | [최종 검증 결과](docs/testing/P8_FINAL_VERIFICATION.md) | 테스트, 실제 API 검증, 남은 위험 |
 | [가짜 CSV 안내](docs/manual-test/p3/README.md) | 샘플 파일별 올리는 방법과 예상 결과 |
-| [외부 자료 고지](THIRD_PARTY_NOTICES.md) | 글꼴, 공개 데이터, 디자인 자료의 라이선스와 출처 |
+| [외부 자료와 생성 자료 고지](THIRD_PARTY_NOTICES.md) | 글꼴, 공개 데이터, AI 생성 디자인 자료의 라이선스와 출처 |
 
 코드 주석과 커밋 메시지에는 `AGENTS.md`, `PLAN.md`, `HANDOFF.md`처럼 이 저장소에 없는 문서 이름이 나옵니다. 개발하면서 쓴 내부 작업 문서이며, 기능과 규칙은 위 문서만으로 볼 수 있습니다.
 
 ## 라이선스
 
-직접 작성한 소스 코드와 문서에는 [MIT 라이선스](LICENSE)를 적용합니다. 글꼴은 각 글꼴의 라이선스를 따릅니다. **로고와 심볼, 기본 프로필 그림, 메뉴 아이콘, 첫 화면의 장면 이미지는 제작 출처를 확인하지 못해 MIT 적용 대상에서 제외했습니다.** 이 자료가 보이는 `docs/images`의 화면 이미지도 같습니다. 자세한 내용은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
+이 프로젝트의 소스 코드와 문서에는 [MIT 라이선스](LICENSE)를 적용합니다. 글꼴은 각 글꼴의 라이선스를 따릅니다. 로고와 심볼, 기본 프로필 그림, 메뉴 아이콘, 첫 화면의 장면 이미지는 **작성자가 직접 쓴 프롬프트로 ChatGPT를 사용해 만든 AI 생성 자료**이며 MIT 라이선스 적용 대상이 아닙니다. 자세한 범위는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
