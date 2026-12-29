@@ -1,12 +1,9 @@
 # P6-7c 실제 FastAPI 연동·금액 정합성·성능 검증 (2026-12-02)
 
-승인 범위: 실제 FastAPI(loopback) 연동, P6 공개 API, G4 실제 Python 금액 정합성, 송신 트랜잭션 경계, 실제 장애·폴백, relay와 공개 API 동시 실행, 실제 Python 성능과 WireMock 대조. **테스트 코드만 추가**(운영 코드·설정·DB·의존성·기존 테스트 변경 없음). DB는 `soloproject_test`, 데이터는 합성 데이터뿐(실제 사용자 데이터·D1·P3 사본 미접근). 전체 회귀·verify는 다시 실행하지 않았다.
-
-증거(저장소 밖, 영구 보관 보장 없음): `%TEMP%\p67d\` — `real2\`(중단 직전 실행: 3 PASS·1 FAIL), `real3\`·`real4\`(겹침 테스트 수정 재실행), `real5\`(최종 4/4), `perf2\`(성능 결과·요청 본문·Python 단독 시간), `selected-xml\`, 실행 로그. 이전 증거 `%TEMP%\p67b-full`·`%TEMP%\p67c`는 그대로.
+범위: 실제 FastAPI(loopback) 연동, P6 공개 API, G4 실제 Python 금액 정합성, 송신 트랜잭션 경계, 실제 장애·폴백, relay와 공개 API 동시 실행, 실제 Python 성능과 WireMock 대조. **테스트 코드만 추가**(운영 코드·설정·DB·의존성·기존 테스트 변경 없음). DB는 `soloproject_test`, 데이터는 합성 데이터뿐(실제 사용자 데이터·D1·P3 사본 미접근). 전체 회귀·verify는 다시 실행하지 않았다.
 
 ## 1. 환경과 안전
 
-- Git: main, HEAD `ff3ce29`, 추적 수정 12, 미추적 77 → 81(신규 테스트 3·보고서 1), 스테이징 0.
 - 테스트 DB: `soloproject_test`/`soloproject_test`, 소유자, 슈퍼유저·DB 생성·역할 생성 없음, 개발 DB CONNECT 없음, `max_connections` 100·예약 3, Flyway V1~V6, outbox 인덱스 8, `p66a*` 0, 테스트 컨텍스트 캐시 `maxSize=8` 유지.
 - Python 3.12.10, FastAPI 0.165.0, uvicorn 0.54.0, pydantic 2.14.4(`analytics/.venv`, 설치·변경 없음). 진입점 `app.main:app`, 인증 헤더 `X-Internal-Token`, 엔드포인트 `/internal/v1/classifications`·`/anomaly-detections`·`/forecasts`·`/health`.
 - 실행: 테스트가 `python -m uvicorn app.main:app --host 127.0.0.1 --port <빈 포트> --log-level warning`으로 직접 띄움(실행마다 임의 토큰, 기존 `ANALYTICS_*` 환경 변수 제거, P5 `PipelineEndToEndMeasurement`와 같은 방식). 실제 포트: 55083(중단 직전), 58954·56923(겹침 재실행), 60540(최종 연동), 61270(성능). 기존 8000·8080 포트에 리스너 없음 확인. 끝나면 이 테스트가 띄운 프로세스와 자식만 종료(매번 `alive=false descendantsAlive=0`).
@@ -41,7 +38,7 @@
 ### 3.2 G4 실제 Python 금액 정합성
 
 - (a) 최대 입력 금액: 고정비 999,999,999,999원 × 3개월 + 변동비 999,999,999,999원 1건 + 일반 변동비 92일(96행). 실제 Python 응답·API = 독립 오라클: 예측 **1,336,956,904,924**, 장기 **1,330,842,767,536**, 고정비 999,999,999,999, 일평균 **10,869,577,578.22**(소수 2자리 문자열 그대로). Java→Python JSON 정수, Python 정수·Decimal 계산, Java BigDecimal/long, PostgreSQL BIGINT를 거쳐 값이 1원도 달라지지 않았다(2^31 초과·2^53 미만). 런웨이 DEPLETING, 최저 −78,695,489,571,675(독립 계산과 일치, 안전 정수 안). 요청 19,351바이트. DB 불변.
-- (b) AGENTS §9.3 9,008건: 999,999,999,999원 × 9,008행을 **테스트 DB에 SQL로 직접 삽입**(API 경유 아님), 수집 30일. PostgreSQL 정확 합계 **9,007,999,999,990,992**(> 2^53 − 1 = 9,007,199,254,740,991). 기대 31일 예측 ⌈합 × 31 ÷ 30⌉ = 9,308,266,666,657,359. `GET /forecast`가 실제 Python에 1회 도달(1,816,742바이트, 92~125ms, **Python은 200으로 계산값을 돌려줌 — Python 쪽 범위 검사 없음**), Java 응답 범위 검사가 **422 `AMOUNT_OUT_OF_RANGE`**. 런웨이·런웨이 시뮬레이션·급여 시뮬레이션도 실제 Python 호출 뒤 422(호출 4회), DB 불변. 타임아웃·다른 오류를 422로 세지 않았다(호출 결과 OK 기록).
+- (b) 1조 원에 가까운 거래 9,008건: 999,999,999,999원 × 9,008행을 **테스트 DB에 SQL로 직접 삽입**(API 경유 아님), 수집 30일. PostgreSQL 정확 합계 **9,007,999,999,990,992**(> 2^53 − 1 = 9,007,199,254,740,991). 기대 31일 예측 ⌈합 × 31 ÷ 30⌉ = 9,308,266,666,657,359. `GET /forecast`가 실제 Python에 1회 도달(1,816,742바이트, 92~125ms, **Python은 200으로 계산값을 돌려줌 — Python 쪽 범위 검사 없음**), Java 응답 범위 검사가 **422 `AMOUNT_OUT_OF_RANGE`**. 런웨이·런웨이 시뮬레이션·급여 시뮬레이션도 실제 Python 호출 뒤 422(호출 4회), DB 불변. 타임아웃·다른 오류를 422로 세지 않았다(호출 결과 OK 기록).
 
 ### 3.3 송신 트랜잭션 경계
 
@@ -133,5 +130,4 @@
 
 - **G4 완료**: 입력 형식·필드별 범위·거부 시 DB 불변(P6-7a·후속), 계산기 BigDecimal·반올림·안전 정수(P6-1), 계산 결과 422(예측·런웨이·시뮬레이션·급여), PostgreSQL 대량 합산(9,008건, SQL 직접 삽입 한계 유지), **실제 Python 연동의 금액 정밀도와 범위 초과 422**(이번), 전체 회귀 800건(P6-7b). 남은 G4 조건 없음.
 - **P6-6 DONE**: 6-6 검증 항목 중 남았던 "조회 API와 relay 동시 실행"(P6-7a WireMock·이번 실제)과 "Python CPU·HTTP 호출 비용"(이번)을 측정했고, 병목 ①은 V6(P6-6b)로 처리. 여러 화면 API의 중복 예측 비용: 예측·런웨이·런웨이 시뮬레이션·급여 시뮬레이션이 각각 Python을 1회씩 부름(3.1에서 확인) → 화면이 세 API를 부르면 1만 건 기준 약 3 × 52ms의 Python HTTP. 한계(OS·PostgreSQL 자원, 로컬 단일 실행)는 그대로.
-- **P6-7c DONE.** P6 전체는 P6-7d(Swagger·pgAdmin 수동 확인)와 G5·D1이 남아 IN_PROGRESS.
 - P8 후보(구현 안 함): 기존 목록 + **ANOMALY 호출 수·호출당 Python 비용(1만 행 CSV 41.5초)**, **uvicorn 단일 프로세스 처리량 약 16 req/s**, 화면당 중복 예측 호출.

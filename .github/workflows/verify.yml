@@ -1,0 +1,133 @@
+# 전체 검증: Ubuntu는 scripts/verify.sh, Windows는 scripts/verify.ps1을 옵션 없이 그대로 실행한다.
+# 오프라인 옵션은 패키지를 미리 받아 둔 PC용이라 쓰지 않는다. 필요한 패키지는 잠금 파일과 고정 버전으로 내려받는다.
+# 배포는 하지 않으며 저장소 Secrets도 쓰지 않는다.
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            timeout: 45
+            venv_python: .venv/bin/python
+          - os: windows-2025
+            timeout: 75
+            venv_python: .venv/Scripts/python.exe
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - name: 저장소 받기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+
+      # DB 보호 규칙(127.0.0.1, 5432, 전용 DB와 계정)을 그대로 지키도록 러너에 직접 설치된 PostgreSQL 16을 쓴다.
+      # 관리자 암호는 실행할 때마다 무작위로 만들고, 테스트 계정 암호는 setup-test-db.ps1이 만들어 .env.test에만 둔다.
+      - name: PostgreSQL 16과 테스트 DB (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          pg_admin="$(openssl rand -hex 24)"
+          echo "::add-mask::$pg_admin"
+          sudo systemctl start postgresql.service
+          for _ in $(seq 30); do pg_isready -q -h 127.0.0.1 -p 5432 && break; sleep 1; done
+          pg_isready -h 127.0.0.1 -p 5432
+          sudo -u postgres psql -q -v ON_ERROR_STOP=1 <<< "ALTER ROLE postgres PASSWORD '$pg_admin'"
+          export PGPASSWORD="$pg_admin"
+          version="$(/usr/bin/psql -h localhost -U postgres -d postgres -Atc 'SHOW server_version_num')"
+          echo "PostgreSQL $version"
+          [ "${version:0:2}" = 16 ]
+          pwsh -NoProfile -File scripts/db/setup-test-db.ps1 -Psql /usr/bin/psql
+
+      # 러너에는 다른 버전만 들어 있어 PostgreSQL 16을 설치한다.
+      - name: PostgreSQL 16과 테스트 DB (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $pgAdmin = [Security.Cryptography.RandomNumberGenerator]::GetHexString(48, $true)
+          Write-Host "::add-mask::$pgAdmin"
+          choco install postgresql16 --version=16.16.4 --yes --no-progress --limit-output --params "/Password:$pgAdmin /Port:5432"
+          $bin = 'C:\Program Files\PostgreSQL\16\bin'
+          $PSNativeCommandUseErrorActionPreference = $false
+          foreach ($i in 1..60) { & "$bin\pg_isready.exe" -q -h 127.0.0.1 -p 5432; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 1 }
+          $PSNativeCommandUseErrorActionPreference = $true
+          & "$bin\pg_isready.exe" -h 127.0.0.1 -p 5432
+          $env:PGPASSWORD = $pgAdmin
+          $version = & "$bin\psql.exe" -h localhost -U postgres -d postgres -Atc 'SHOW server_version_num'
+          Write-Host "PostgreSQL $version"
+          if ($version -notmatch '^16\d{4}$') { throw 'PostgreSQL 16이 아닙니다.' }
+          & .\scripts\db\setup-test-db.ps1
+
+      - name: Python 가상 환경과 의존성
+        working-directory: analytics
+        run: |
+          python -m venv .venv
+          ${{ matrix.venv_python }} -m pip install --disable-pip-version-check -r requirements-dev.txt
+
+      - name: 전체 검증 (verify.sh)
+        if: runner.os == 'Linux'
+        run: ./scripts/verify.sh
+
+      - name: 전체 검증 (verify.ps1)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\scripts\verify.ps1
+
+      # verify에는 없는 검사다. 표식이 소스에서 사라져 검사가 헛도는 경우도 실패로 본다.
+      - name: 운영 빌드에 개발용 Mock이 없는지 확인
+        run: |
+          test -f frontend/dist/index.html
+          grep -rqF FINSCOPE_DEV_MOCK frontend/src/mocks
+          if grep -rlF -e FINSCOPE_DEV_MOCK -e VITE_USE_MOCK frontend/dist; then
+            echo '운영 빌드에 개발용 Mock이 들어 있습니다.' >&2
+            exit 1
+          fi
+
+      - name: 백엔드 테스트 결과 보관
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-test-results-${{ matrix.os }}
+          path: |
+            backend/build/test-results/test/
+            backend/build/reports/tests/test/
+          retention-days: 30
+          if-no-files-found: warn

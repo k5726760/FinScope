@@ -80,22 +80,22 @@ P6-6a 지문은 `queryForMap`이 이름 없는 세 열을 한 키로 합쳐 **�
 
 ## 6. 남은 것
 
-- `OutboxRelayConfigTest$Enabled` 간헐 실패 원인 확정·수정(별도 승인).
+- `OutboxRelayConfigTest$Enabled` 간헐 실패 원인 확정·수정(§7에서 처리).
 - 동시 요청 p50이 P6-6a보다 느린 원인(환경 통제된 재측정 필요).
 - 마이그레이션 폴더 `README.md` 표에 V6 행 추가(이번 승인 범위 밖).
 - relay 선점 SELECT 약 35~38ms(PK 순회) — P8 성능 검토 후보 유지.
-- 개발 DB V6 적용(다음 `bootRun` 때 자동 적용되므로 별도 승인 필요), relay·조회 API 동시 실행, 실제 FastAPI 비용 — 미검증 유지.
+- 개발 DB V6 적용, relay·조회 API 동시 실행, 실제 FastAPI 비용 — 미검증 유지.
 
-## 7. 후속 보완 (2026-12-02, 사용자 승인: 간헐 실패 분석·테스트 수정, 동시 요청 재측정, README)
+## 7. 후속 보완 (2026-12-02, 간헐 실패 분석·테스트 수정, 동시 요청 재측정, README)
 
-위 §1~§6 기록은 그대로 둔다. 아래는 같은 날 후속 실행 결과다. 증거 사본: `%TEMP%\p66c\`(evidence·classruns·fixedruns·sel256-xml·conc-result·임시 테스트 사본).
+위 §1~§6 기록은 그대로 둔다. 아래는 같은 날 후속 실행 결과다.
 
 ### 7.1 `OutboxRelayConfigTest$Enabled` 간헐 실패
 
 - 실패: `schedulerExistsWithOneWorkerAndProcessesWithTheProductionHandlers`, `OutboxRelayConfigTest.java:128`의 `isEqualTo("PUBLISHED")`(실제 PENDING), `AssertionFailedError`. 당시 JUnit XML은 이후 측정 실행이 `build/test-results`를 덮어써 남아 있지 않다(Gradle 로그 `run2.log`·`relaycfg3.log`만 보존). 로그에 relay 처리 기록이 없었다.
 - 확인한 사실: `poll-interval=1h`인 `fixedDelay` `@Scheduled` tick은 컨텍스트가 시작되면 곧바로 한 번 실행된다. 임시 진단에서 8개 새 컨텍스트 모두 tick `SUCCESS`, 테스트 본문보다 111~551ms 앞섰다(`ScheduledTaskHolder`의 마지막 실행 결과).
 - 원인(테스트의 잘못된 실행 순서 가정): 원래 테스트는 이벤트 INSERT 뒤 `submitIdleWorkers()`를 한 번만 부르고 0도 허용(`<= 1`)한 다음, 활성 작업자가 0이 될 때까지만 기다렸다. 시작 tick의 작업자가 INSERT 전에 빈 선점을 마친 뒤 ① 아직 실행 중이면 제출은 0(칸 사용 중), ② 칸 표시는 지웠지만 스레드가 실행기(스레드 1·`SynchronousQueue`)로 돌아가기 전이면 제출은 거절되어 0이다. 어느 쪽이든 이벤트를 처리할 작업자가 없어 PENDING으로 단정에 도달한다. 운영 계약은 둘 다 "다음 polling에서 다시 시도"이고 이벤트는 DB에 남는다 → **운영 코드 결함 아님**(운영 코드 변경 없음).
-- P5 사례와 관계: ②는 P5 `OutboxRelaySchedulerUnitTest` 안정화(PLAN P5 기록)와 같은 메커니즘이다. ①(앞 tick이 빈 선점 뒤 아직 실행 중)은 이번에 따로 확인한 경우다. 원래 실패가 ①·② 중 어느 것이었는지는 당시 진단 정보가 없어 **확정하지 못했다**. V6와 관계된 경로(SQL·인덱스)는 없지만, V6 없이 같은 조건을 돌리지 않았으므로 V6 이전부터 있던 문제라고 확정하지 않는다.
+- P5 사례와 관계: ②는 P5 `OutboxRelaySchedulerUnitTest` 안정화와 같은 메커니즘이다. ①(앞 tick이 빈 선점 뒤 아직 실행 중)은 이번에 따로 확인한 경우다. 원래 실패가 ①·② 중 어느 것이었는지는 당시 진단 정보가 없어 **확정하지 못했다**. V6와 관계된 경로(SQL·인덱스)는 없지만, V6 없이 같은 조건을 돌리지 않았으므로 V6 이전부터 있던 문제라고 확정하지 않는다.
 - 자연 재현: 실패하지 않았다(새 컨텍스트 40회 ×2 = 80/80, 클래스 단독 12/12 PASS). 원래 실패 때는 다른 앱 부하가 있었다.
 - 결정적 재현(임시 테스트, 삭제): 실제 relay 빈(운영 처리기)과 운영 실행기 설정으로 스케줄러를 만들고 latch로 ① 구간과 ② 구간(P5와 같은 `TaskDecorator` 방식)을 붙잡았다. 원래 절차: ① 20/20 PENDING(`submitted=0`), ② 20/20 PENDING. 수정 절차: ①·② 각각 20/20 PUBLISHED(첫 제출 0, 다음 polling에서 1).
 - 수정(테스트 1개 메서드): INSERT 뒤 polling(제출)을 반복하며 10초 안에 PUBLISHED가 되는지 본다. 매 polling마다 `submitIdleWorkers() <= 1`·`activeWorkers() <= 1`을 단정하고, 원래 단정 `PUBLISHED`와 스냅샷 0건은 그대로, 추가로 끝난 뒤 활성 작업자 0·해당 행 `retry_count = 0`·`last_error`/`claim_token` NULL·`published_at` 있음을 확인한다. 시간 초과면 실패(제출 수락·거절 횟수를 메시지에 남김). 스케줄러를 끄지 않았고 `@Disabled`·예외 무시·무제한 대기 없음. 다른 테스트(비활성 구성·바인딩·풀 4·작업자 상한 단위 테스트)는 바꾸지 않았다.
@@ -133,4 +133,4 @@ P6-6b §5와 같은 명령(`./gradlew.bat test --rerun --tests` V6·Flyway·V5·
 ### 7.4 README와 남은 것
 
 - 마이그레이션 폴더 `README.md` 표에 V6 행 추가(V1~V5 행 그대로, 개발 DB 미적용 명시).
-- 남은 것: relay 선점 SELECT 약 35~38ms(P8 후보), 개발 DB V6 적용(별도 승인), relay·조회 API 동시 실행, 실제 FastAPI 비용, HTTP 송신 스레드 트랜잭션 상태, 큰 Analytics 요청 본문(약 3.1MB)·GC 부담(성능 개선은 별도 승인), P6-6a의 세 값 전체 적용 전후 직접 비교 없음(V6 뒤 9건 독립 계약 검증과 구분).
+- 남은 것: relay 선점 SELECT 약 35~38ms(P8 후보), 개발 DB V6 적용, relay·조회 API 동시 실행, 실제 FastAPI 비용, HTTP 송신 스레드 트랜잭션 상태, 큰 Analytics 요청 본문(약 3.1MB)·GC 부담(개선하지 않음), P6-6a의 세 값 전체 적용 전후 직접 비교 없음(V6 뒤 9건 독립 계약 검증과 구분).

@@ -116,7 +116,7 @@
 - 측정: JVM 프로세스 CPU(구간 평균 1~40%, 8코어 기준), 힙 사용 62~250MB(최대 512MB), Hikari 활성·대기, `pg_stat_activity` idle in transaction.
 - 측정 안 함: OS 전체 CPU·디스크 IO, PostgreSQL 서버 프로세스 CPU·메모리, 네트워크. 새 모니터링 도구는 설치하지 않았다.
 
-## 9. 병목과 개선 후보 (구현하지 않음, 별도 승인 필요)
+## 9. 병목과 개선 후보 (이때는 구현하지 않음)
 
 1. **`PendingAnalysis` EXISTS의 `outbox_events` 전체 Seq Scan** — 재현: 3개 규모 모두 Rows Removed 126,055, 18.9~42.6ms × 요청당 2회. 조건: 다른 사용자 backlog·보존 중인 PUBLISHED(30일 보존)가 많을수록 선형 증가. 원인: `user_id`로 시작하는 PENDING용 인덱스가 없다(`idx_outbox_pending`은 `next_retry_at`, `idx_outbox_user_processing`은 PROCESSING만). 후보: 부분 인덱스 `(user_id) WHERE status IN ('PENDING', 'PROCESSING')`(또는 `event_type` 포함) — V6 필요. 예상: 인덱스 조회로 1ms 미만(미검증). 비용: PENDING 등록·상태 전이마다 인덱스 갱신(상태 열은 이미 다른 부분 인덱스 조건이라 HOT 갱신 이점은 원래 없음). 정합성 계약 영향 없음(같은 술어). 추가 검증: 같은 데이터로 EXPLAIN 비교, relay 처리량·INSERT 비용 측정.
 2. **정합성 조회의 DEAD 순회** — `idx_outbox_dead`(id) 전체 DEAD를 읽고 user 필터(5,005행 × 3회, 1~6ms). DEAD가 쌓이면 증가. 후보: `(user_id) WHERE status = 'DEAD'` 또는 기존 인덱스 교체 — V6, 정리 배치 인덱스 사용(id 순서)과 함께 검토.
@@ -130,7 +130,7 @@
 
 | 실행 | 결과 | 처리 |
 |---|---|---|
-| 1차 (12:01 시작, 본문 12:07 종료) | 측정 본문 완료(348.7초)·JUnit 결과 PASS 기록. `@AfterAll`의 `SERVER.stop()`이 Jetty `ManagedSelector.doStop`의 무기한 대기에 걸려 테스트 JVM이 끝나지 않음 | 결과 파일을 저장소 밖에 보존(SHA-256 `1348701f…`·`ae3419e4…`), 사용자 승인으로 PID 21964만 강제 종료 → Gradle exit 1("Test process encountered an unexpected problem", 단정 실패 아님) |
+| 1차 (12:01 시작, 본문 12:07 종료) | 측정 본문 완료(348.7초)·JUnit 결과 PASS 기록. `@AfterAll`의 `SERVER.stop()`이 Jetty `ManagedSelector.doStop`의 무기한 대기에 걸려 테스트 JVM이 끝나지 않음 | 결과 파일을 저장소 밖에 보존(SHA-256 `1348701f…`·`ae3419e4…`), 해당 테스트 JVM만 강제 종료 → Gradle exit 1("Test process encountered an unexpected problem", 단정 실패 아님) |
 | 2차 | `containerThreads(40)` 제거·정지 감시(60초 넘으면 실패) 적용. 1만 규모 동시성 10에서 테스트 JVM `OutOfMemoryError: Java heap space`(-Xmx512m) → 측정 실패, Gradle exit 1. WireMock 정지 31ms 정상 | WireMock 요청 기록(journal)이 받은 요청 본문을 계속 보관하는 것을 원인으로 보고 `disableRequestJournal()` 적용 |
 | **3차** | 측정 완료 324.9초, WireMock 정지 8ms, Gradle exit 0, JUnit tests 1·failures 0·errors 0·skipped 0, 테스트 JVM 잔류 없음, DB 0행·세션 0 | 이 문서의 근거 |
 

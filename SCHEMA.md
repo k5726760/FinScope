@@ -1,18 +1,19 @@
 # SCHEMA.md — 데이터베이스 테이블 및 인덱스 설계 (PostgreSQL)
 
-> 현재 기준: v4.6 (2026-11-24). 과거 변경 이력은 원본 참조.
+> 본문의 `P0`~`P8`, `PX`(`X1`~`X14`), `PY`(`Y1`~`Y4`), `F1`·`D1`·`K1` 같은 기호는 개발 단계와 결정 번호이고, 날짜는 그 내용을 정하거나 확인한 날이다.
+> 현재 기준: v4.6.
 ## 0. 공통 규칙
 - PK: `BIGINT GENERATED ALWAYS AS IDENTITY`
 - 일시: `TIMESTAMPTZ` (저장은 UTC, 화면과 계산은 KST로 변환). 날짜만 필요한 값은 `DATE`.
 - 금액: 원 단위 `BIGINT`. 소수가 생기는 계산 결과만 `NUMERIC`.
 - 상태값: `VARCHAR` + `CHECK` 제약 (PostgreSQL `ENUM` 타입은 값 추가·삭제가 번거로워서 쓰지 않음).
 - 사용자 데이터 FK는 `ON DELETE CASCADE` (회원 탈퇴 시 함께 삭제).
-  - (PY Y0, 2026-12-16 사용자 승인 명세, 미구현 → 2026-12-16 Y3 구현 완료) 회원 탈퇴는 PY Y3에서 `DELETE FROM users` 물리 삭제로 구현한다. 사용자 데이터는 이 CASCADE, 운영 데이터 작성자는 아래 SET NULL 예외를 그대로 쓴다(§13.3).
-  - **예외 (PX, 2026-12-09 X0 반영, V8~V11 구현, §12):** 운영 데이터의 작성자·행위자 FK(`notices.created_by`·`updated_by`, `maintenance_windows.created_by`·`updated_by`, `service_mode.updated_by`, `admin_audit_logs.actor_user_id`)는 `ON DELETE SET NULL`이다. 관리자가 탈퇴해도 공지·점검 기록·감사 기록은 남아야 하기 때문이다. 사용자 소유 데이터(`account_tokens` 포함)는 계속 CASCADE다.
+  - 회원 탈퇴는 PY Y3에서 `DELETE FROM users` 물리 삭제로 구현한다. 사용자 데이터는 이 CASCADE, 운영 데이터 작성자는 아래 SET NULL 예외를 그대로 쓴다(§13.3).
+  - **예외 (V8~V11 구현, §12):** 운영 데이터의 작성자·행위자 FK(`notices.created_by`·`updated_by`, `maintenance_windows.created_by`·`updated_by`, `service_mode.updated_by`, `admin_audit_logs.actor_user_id`)는 `ON DELETE SET NULL`이다. 관리자가 탈퇴해도 공지·점검 기록·감사 기록은 남아야 하기 때문이다. 사용자 소유 데이터(`account_tokens` 포함)는 계속 CASCADE다.
 - 마이그레이션은 Flyway로 관리한다 (`V1__init.sql`부터).
 - `WHERE`가 붙은 UNIQUE(부분 유니크)는 테이블 제약이 아니라 `CREATE UNIQUE INDEX ... WHERE ...`로 만든다. PostgreSQL 테이블 제약 문법은 `WHERE`를 지원하지 않는다.
 - **잠금 순서**: ⓪ 작업 선점·멱등성 확인(`idempotency_keys` INSERT, 아웃박스 행·`import_batches` 행의 `claim_token` 확인) → ① `users` → ② `financial_profiles` → ③ `transactions` → ④ 그 밖의 테이블. 트랜잭션별 순서는 SPEC §3.0 표가 기준이다. 순서를 거꾸로 하면 교착 상태가 생긴다. ⓪에서 이미 처리됐거나 선점을 잃었으면 ①로 가기 전에 롤백한다.
-  - (PX, 2026-12-09 X0 반영, X7 구현 완료) 역할 변경·최초 관리자 지정은 ⓪ 앞에 역할 advisory 잠금 단계를 둔다. advisory 키 목록은 AGENTS §2가 기준이다.
+  - 역할 변경·최초 관리자 지정은 ⓪ 앞에 역할 advisory 잠금 단계를 둔다. advisory 키는 `AdvisoryLockKeys` 클래스에 모아 둔다.
 ## 1. `users` (회원 및 인증)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -21,11 +22,11 @@
 | `password_hash` | `VARCHAR(255)` | `NOT NULL` | BCrypt 해시 |
 | `role` | `VARCHAR(20)` | `NOT NULL, CHECK IN ('ROLE_USER','ROLE_ADMIN')` | 권한 |
 | `ledger_version` | `BIGINT` | `NOT NULL DEFAULT 0` | 원장 버전. 거래 등록·수정·삭제·제외, 분류 변경 시 1 증가 (SPEC §3.0 증가 규칙표) |
-| `analysis_version` | `BIGINT` | `NOT NULL DEFAULT 0` | 이상 판정 결과 버전. ANOMALY 저장에서 판정 필드(`is_anomaly`·`anomaly_reason`·`anomaly_score`)가 실제로 바뀐 행이 있으면 이벤트당 1 증가(2026-11-26 P5 K1). 원장 버전과 분리해 재분석 연쇄를 막는다 (SPEC §3.0) |
+| `analysis_version` | `BIGINT` | `NOT NULL DEFAULT 0` | 이상 판정 결과 버전. ANOMALY 저장에서 판정 필드(`is_anomaly`·`anomaly_reason`·`anomaly_score`)가 실제로 바뀐 행이 있으면 이벤트당 1 증가. 원장 버전과 분리해 재분석 연쇄를 막는다 (SPEC §3.0) |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 가입 일시 |
 
 - **인덱스:** `uq_users_email_lower`: `UNIQUE (lower(email))` — 대소문자만 다른 이메일 중복 가입 방지
-- (PX, 2026-12-09 X0 반영, X1·X5 구현 완료) V7에서 `token_version`·`email_verified_at`을 추가했다(§12.1). `role` 컬럼과 `ck_users_role`은 V1에 이미 있어 바꾸지 않는다. 회원가입은 계속 `ROLE_USER`만 넣는다.
+- V7에서 `token_version`·`email_verified_at`을 추가했다(§12.1). `role` 컬럼과 `ck_users_role`은 V1에 이미 있어 바꾸지 않는다. 회원가입은 계속 `ROLE_USER`만 넣는다.
 ## 2. `financial_profiles` (자산·급여 설정, 사용자와 1:1)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -43,7 +44,7 @@
 - **제약조건:**
   - `ck_fp_pay_cycle_fields`: `CHECK ((pay_cycle = 'MONTHLY' AND payday IS NOT NULL AND pay_anchor_date IS NULL) OR (pay_cycle = 'BIWEEKLY' AND payday IS NULL AND pay_anchor_date IS NOT NULL))` — 주기에 맞는 필드만 채운다.
 - 환산 월급(`MONTHLY`: `pay_amount`, `BIWEEKLY`: `pay_amount × 26 ÷ 12` 버림)은 계산값이라 저장하지 않는다(SPEC §3.D).
-- (PX, 2026-12-09 X0 반영. 2026-12-14 X11 DONE으로 V12, X12 DONE으로 V13 작성·TEST DB 적용(2026-12-14 로컬 커밋)) V12·V13에서 `pay_cycle` 값과 `ck_fp_pay_cycle_fields`를 다시 쓰고 `work_days`·`expected_monthly_income`을 추가했다(§12.6·§12.7). 위 정의는 V1 시점의 원래 식이고 현재 제약은 §12.7이다.
+- V12·V13에서 `pay_cycle` 값과 `ck_fp_pay_cycle_fields`를 다시 쓰고 `work_days`·`expected_monthly_income`을 추가했다(§12.6·§12.7). 위 정의는 V1 시점의 원래 식이고 현재 제약은 §12.7이다.
 - `version`: 두 탭에서 동시에 급여를 수정할 때 나중 요청이 앞 요청을 모르고 덮어쓰는 문제를 막는다.
 ## 3. `import_batches` (CSV 업로드 단위)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
@@ -67,7 +68,7 @@
 | `failed_count` | `INT` | `NOT NULL DEFAULT 0` | 파싱 실패 행 수 |
 | `failed_rows` | `JSONB` | `NULL` | 실패 행 번호와 사유 `[{row, reason}]` |
 | `error_message` | `VARCHAR(500)` | `NULL` | 배치 전체 실패 사유 |
-| `warnings` | `JSONB` | `NULL`, `CHECK (warnings IS NULL OR jsonb_typeof(warnings) = 'object')` | 적재 경고 (V2, 2026-11-25 추가). `{"totalCount": n, "items": [...]}`. 항목은 `{type, row, reason}`(`REFUND_UNMATCHED`, 내부 식별용 `refundTransactionId` 포함) 또는 `{type, row, transactionId}`(`POSSIBLE_MANUAL_DUPLICATE`). **항목은 전부 저장**하고 `totalCount`는 항목 수와 같다. 재매칭된 취소 행의 경고는 `refundTransactionId`로 찾아 지운다. API는 앞의 100건만 내보내고 `totalCount`를 `warningCount`로 함께 준다 (API §4.2). 재매칭으로 항목을 지우면 `totalCount`도 같은 UPDATE에서 다시 센다. 적재 전·실패한 import는 NULL |
+| `warnings` | `JSONB` | `NULL`, `CHECK (warnings IS NULL OR jsonb_typeof(warnings) = 'object')` | 적재 경고 (V2). `{"totalCount": n, "items": [...]}`. 항목은 `{type, row, reason}`(`REFUND_UNMATCHED`, 내부 식별용 `refundTransactionId` 포함) 또는 `{type, row, transactionId}`(`POSSIBLE_MANUAL_DUPLICATE`). **항목은 전부 저장**하고 `totalCount`는 항목 수와 같다. 재매칭된 취소 행의 경고는 `refundTransactionId`로 찾아 지운다. API는 앞의 100건만 내보내고 `totalCount`를 `warningCount`로 함께 준다 (API §4.2). 재매칭으로 항목을 지우면 `totalCount`도 같은 UPDATE에서 다시 센다. 적재 전·실패한 import는 NULL |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 요청 일시 |
 | `started_at` | `TIMESTAMPTZ` | `NULL` | 마지막 처리 시작 일시 |
 | `completed_at` | `TIMESTAMPTZ` | `NULL` | 완료·실패 일시 |
@@ -97,7 +98,7 @@
   ```
   `range_agg`와 `datemultirange`는 PostgreSQL 14 이상 기능이다.
 - **수집 기간이 넓어졌는지** (CSV 적재 시 원장 버전을 올릴지 판단, SPEC §3.0): 위 `coverage.m`을 새 import를 넣기 **전에** 계산해 두고, `NOT (coverage.m @> daterange(:period_start, :period_end, '[]'))`이면 넓어진 것이다. 기존 수집 기간에 다 들어가는 전부 중복 파일은 `false`가 된다(PostgreSQL 16에서 확인).
-- 릴레이는 이벤트를 처리 직전에 1건씩 선점하고 `id` 순서로 처리한다(§7, 2026-11-26 P5 K1).
+- 릴레이는 이벤트를 처리 직전에 1건씩 선점하고 `id` 순서로 처리한다(§7).
 - **워커 선점 쿼리** (트랜잭션 1, 바로 커밋):
   ```sql
   UPDATE import_batches
@@ -125,7 +126,7 @@
 
 - **PK:** `(user_id, idem_key)` — 키는 사용자별로 고유하면 된다.
 - **인덱스:** `idx_idem_expires`: `(expires_at)` — 만료 키 정리 배치용
-- **만료 키 재사용** (SPEC §2.4, 2026-11-24): 1단계 INSERT는 만료 행만 덮어쓰는 원자적 UPSERT다. `created_at`·`expires_at`은 앱 `Clock` 값(마이크로초)으로 넣는다.
+- **만료 키 재사용** (SPEC §2.4): 1단계 INSERT는 만료 행만 덮어쓰는 원자적 UPSERT다. `created_at`·`expires_at`은 앱 `Clock` 값(마이크로초)으로 넣는다.
   ```sql
   INSERT INTO idempotency_keys (user_id, idem_key, request_hash, created_at, expires_at)
   VALUES (:user_id, :key, :hash, :now, :now + interval '24 hours')
@@ -148,7 +149,7 @@
   2. 1건 삽입 → 비즈니스 처리 → 같은 트랜잭션 끝에서 `response_status`, `response_body`를 채우고 커밋.
   3. 0건 → 트랜잭션을 롤백하고 기존 행을 조회한다. `request_hash`가 같으면 저장된 응답을 반환하고, 다르면 `409 IDEMPOTENCY_KEY_REUSED`.
 - 키 기록과 비즈니스 데이터가 함께 커밋되거나 함께 롤백되므로, 장애가 나도 "키는 있는데 데이터가 없는" 상태나 "데이터는 있는데 키가 없는" 상태가 생기지 않는다. 그래서 `IN_PROGRESS` 상태가 필요 없다.
-- 커밋된 행은 항상 `response_status`, `response_body`가 채워져 있다. 커밋 전 같은 트랜잭션 안에서만 NULL이다(애플리케이션 규칙, AGENTS.md §4).
+- 커밋된 행은 항상 `response_status`, `response_body`가 채워져 있다. 커밋 전 같은 트랜잭션 안에서만 NULL이다(애플리케이션 규칙).
 - 오류 응답(4xx/5xx)은 저장하지 않는다. 트랜잭션이 롤백되므로 같은 키로 다시 시도할 수 있다.
 ## 5. `transactions` (수입/지출 원장)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
@@ -176,9 +177,9 @@
 | `exclusion_reason` | `VARCHAR(20)` | `NULL, CHECK IN ('CARD_PAYMENT','REFUND_MATCHED','REFUND_UNMATCHED','MANUAL_DELETED')` | 제외 사유 (SPEC §2.2, §2.7) |
 | `deleted_at` | `TIMESTAMPTZ` | `NULL` | 수동 거래 소프트 삭제 일시 (SPEC §2.7) |
 | `is_anomaly` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | 이상 지출 여부 |
-| `anomaly_score` | `NUMERIC(18, 3)` | `NULL` | Z-Score 등 점수 (V3에서 `NUMERIC(8, 3)`을 확대, 2026-11-26 승인. 이상 판정 계약의 이론 범위 \|z\| ≈ 7.21 × 10^13, 양수·음수) |
+| `anomaly_score` | `NUMERIC(18, 3)` | `NULL` | Z-Score 등 점수 (V3에서 `NUMERIC(8, 3)`을 확대. 이상 판정 계약의 이론 범위 \|z\| ≈ 7.21 × 10^13, 양수·음수) |
 | `anomaly_reason` | `VARCHAR(30)` | `NULL, CHECK IN ('Z_SCORE','INSUFFICIENT_SAMPLES','ZERO_VARIANCE','BASELINE_TOO_LARGE')` | 판정 사유 (SPEC §3.C). `Z_SCORE`만 이상 지출이고 나머지는 판정 불가 사유 |
-| `anomaly_checked_at` | `TIMESTAMPTZ` | `NULL` | 마지막으로 이상 판정 결과가 바뀌어 저장된 시각(앱 Clock). 같은 결과로 다시 판정하면 바꾸지 않는다(마지막 실행 시각이 아님, 2026-11-26 P5 K2). NULL이면 아직 판정 결과가 저장된 적 없음 |
+| `anomaly_checked_at` | `TIMESTAMPTZ` | `NULL` | 마지막으로 이상 판정 결과가 바뀌어 저장된 시각(앱 Clock). 같은 결과로 다시 판정하면 바꾸지 않는다(마지막 실행 시각이 아님). NULL이면 아직 판정 결과가 저장된 적 없음 |
 | `row_fingerprint` | `CHAR(64)` | `NOT NULL` | 행 단위 중복 판정 해시 (SPEC §2.4) |
 | `version` | `BIGINT` | `NOT NULL DEFAULT 0` | 행 버전. 분석 결과는 `WHERE version = :version`으로만 저장 (SPEC §3.0) |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 적재 일시 |
@@ -217,7 +218,7 @@
   - `idx_tx_refund_candidates`: `(user_id, account_name, normalized_description, amount_krw, transacted_on) WHERE entry_kind = 'NORMAL' AND tx_type = 'EXPENSE' AND source = 'CSV'` — 취소 행의 원거래 매칭 (수동 거래는 후보가 아님, SPEC §2.2)
   - `idx_tx_refund_unmatched`: `(user_id) WHERE exclusion_reason = 'REFUND_UNMATCHED'` — 재매칭 대상 조회
 - `row_fingerprint`의 계산식은 SPEC §2.4가 기준이다: `SHA-256(user_id, transacted_on, tx_type, entry_kind, normalized_description, amount_key, account_name, occurrence_index)`. `amount_key`는 외화면 `원통화:원금액`(예: `USD:11.11`), 원화면 `KRW:원화금액`이다. 환율이 달라도 같은 외화 거래는 같은 키가 된다.
-  - 수동 등록 거래(`source = MANUAL`)는 `SHA-256(user_id, "MANUAL", idem_key, created_at)`이다. `created_at`은 선점한 `idempotency_keys` 행의 생성 시각(UTC, 마이크로초 6자리 고정 문자열)이다(2026-11-24 변경, SPEC §2.4). 변경 전 식으로 저장된 행은 그대로 두며, `uq_tx_user_fingerprint`는 유지한다.
+  - 수동 등록 거래(`source = MANUAL`)는 `SHA-256(user_id, "MANUAL", idem_key, created_at)`이다. `created_at`은 선점한 `idempotency_keys` 행의 생성 시각(UTC, 마이크로초 6자리 고정 문자열)이다(SPEC §2.4). 변경 전 식으로 저장된 행은 그대로 두며, `uq_tx_user_fingerprint`는 유지한다.
 - `source_type`이 `KAGGLE_SAMPLE`인 데이터는 DATASET.md의 D1뿐이다. D2·D3·D4는 DB에 적재하지 않는다.
 - 기존 `idx_tx_user_spent_at (user_id, is_excluded, spent_at DESC)`는 `idx_tx_user_date`와 부분 인덱스로 대체한다.
 ## 6. `monthly_pattern_snapshots` (예측 결과 스냅샷, 폴백용)
@@ -231,7 +232,7 @@
 | `analysis_version` | `BIGINT` | `NOT NULL` | 산출에 쓴 이상 판정 결과 버전 (`users.analysis_version`) |
 | `profile_version` | `BIGINT` | `NOT NULL` | 산출에 쓴 프로필 버전 (`financial_profiles.version`) |
 | `fixed_monthly_total` | `BIGINT` | `NOT NULL` | 월 고정 지출 합계 (원) |
-| `variable_daily_average` | `NUMERIC(17, 2)` | `NOT NULL` | 변동 지출 일평균 (V3에서 `NUMERIC(15, 2)`를 확대, 2026-11-26 승인. 예측 금액이 안전 정수 안일 때 최대 약 3.22 × 10^14) |
+| `variable_daily_average` | `NUMERIC(17, 2)` | `NOT NULL` | 변동 지출 일평균 (V3에서 `NUMERIC(15, 2)`를 확대. 예측 금액이 안전 정수 안일 때 최대 약 3.22 × 10^14) |
 | `predicted_monthly_expense` | `BIGINT` | `NOT NULL` | 예상 월 지출 (원, 올림) |
 | `fixed_schedule` | `JSONB` | `NOT NULL DEFAULT '[]'` | `[{name, amount, billing_day}]` — 폴백 시에도 일자별 런웨이 계산에 필요 |
 | `anomaly_total` | `BIGINT` | `NOT NULL DEFAULT 0` | 제외한 이상 지출 합계 |
@@ -240,16 +241,16 @@
 | `low_confidence` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | 데이터 부족 경고 |
 | `analytics_version` | `VARCHAR(20)` | `NOT NULL` | 분석 로직 버전 |
 | `generated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | 산출 일시 (35일 유효성 판단 기준). 실제로 예측을 다시 실행해 정상 결과를 저장할 때마다 앱 Clock으로 갱신(결과가 같아도, SPEC §4) |
-| `long_term_monthly_expense` | `BIGINT` | `NULL, CHECK (IS NULL OR BETWEEN 0 AND 9007199254740991)` | 장기 월평균 예상 지출(고정비 + 일평균 × 30.4375, 올림). V4 추가(2026-11-27 P5 5-6 F7). V4 전 행은 NULL |
+| `long_term_monthly_expense` | `BIGINT` | `NULL, CHECK (IS NULL OR BETWEEN 0 AND 9007199254740991)` | 장기 월평균 예상 지출(고정비 + 일평균 × 30.4375, 올림). V4 추가. V4 전 행은 NULL |
 | `coverage_ratio` | `NUMERIC(5, 2)` | `NULL, CHECK (IS NULL OR BETWEEN 0 AND 1)` | 수집 비율(관측 일수 ÷ 기준 기간 달력 일수, 소수 둘째 자리). V4 추가. V4 전 행은 NULL |
 
-- **제약조건:** `uq_snapshot_user_month`: `UNIQUE (user_id, target_month)` — 대상 월마다 1건, 갱신은 `ON CONFLICT (user_id, target_month) DO UPDATE SET ... WHERE EXCLUDED.ledger_version >= s.ledger_version AND EXCLUDED.analysis_version >= s.analysis_version AND EXCLUDED.profile_version >= s.profile_version ... RETURNING id`(세 버전을 각각 비교, 사전식 튜플 비교가 아님, 2026-11-27 P5 5-6 F5). 0건이면 결과를 버리고 예산 알림을 만들지 않는다. 이 조건은 2차 안전장치이고, 1차는 저장 직전 "요청 때 버전 = 지금 버전" 확인이다(SPEC §3.0, AGENTS §2)
+- **제약조건:** `uq_snapshot_user_month`: `UNIQUE (user_id, target_month)` — 대상 월마다 1건, 갱신은 `ON CONFLICT (user_id, target_month) DO UPDATE SET ... WHERE EXCLUDED.ledger_version >= s.ledger_version AND EXCLUDED.analysis_version >= s.analysis_version AND EXCLUDED.profile_version >= s.profile_version ... RETURNING id`(세 버전을 각각 비교, 사전식 튜플 비교가 아님). 0건이면 결과를 버리고 예산 알림을 만들지 않는다. 이 조건은 2차 안전장치이고, 1차는 저장 직전 "요청 때 버전 = 지금 버전" 확인이다(SPEC §3.0)
 - **제약조건:** `ck_snapshot_as_of_month`: `CHECK (date_trunc('month', as_of_date)::date = target_month)` — 대상 월과 기준일이 어긋나지 않게 한다
 - **제약조건 (V4):** `ck_snapshot_long_term_range`, `ck_snapshot_coverage_range`(위 범위, NULL 허용), `ck_snapshot_v4_pair`: `CHECK ((long_term_monthly_expense IS NULL) = (coverage_ratio IS NULL))` — 둘 다 NULL(V4 전 스냅샷, 완전한 예측 결과가 아님)이거나 둘 다 값이 있다. 0·0.00은 실제 계산값이고 NULL과 구분한다. 새 정상 스냅샷은 두 값을 반드시 저장한다
 - **인덱스:** `idx_snapshot_user_generated`: `(user_id, generated_at DESC)` — 사용자별 최근 생성 순 조회용. 폴백 선택은 생성 순이 아니라 대상 월로 고르므로 이 인덱스를 쓰지 않는다(아래)
 - 폴백 선택 순서는 SPEC §1.4를 따른다: 대상 월이 같은 스냅샷 → 없으면 직전 대상 월 스냅샷. 둘 다 생성 후 35일 이내여야 한다.
-  - 실제 조회 (2026-11-27 P5 5-7): `WHERE user_id = ? AND target_month IN (요청 월, 정확히 1개월 전)` 한 번(최대 2행), `uq_snapshot_user_month`로 찾는다. 유효성 검사(35일·미래 시각·V4 NULL·세 버전·값 범위·일정 JSON)는 애플리케이션에서 하고 행을 고치지 않는다(SPEC §4). 신규 인덱스는 필요 없다.
-- 대상 월마다 1건씩 남으므로 별도 이력 테이블 없이 월별 이력이 쌓인다. 12개월보다 오래된 행은 정리 배치로 삭제한다: 사용자의 현재 프로필 대상 월 − 12개월보다 이전인 `target_month`만, 미래 대상 월은 남긴다(SPEC §4, 2026-11-27 P5 5-8). 실제 조회는 `idx_snapshot_user_generated`가 아니라 사용자별 `target_month` 조건이다.
+  - 실제 조회: `WHERE user_id = ? AND target_month IN (요청 월, 정확히 1개월 전)` 한 번(최대 2행), `uq_snapshot_user_month`로 찾는다. 유효성 검사(35일·미래 시각·V4 NULL·세 버전·값 범위·일정 JSON)는 애플리케이션에서 하고 행을 고치지 않는다(SPEC §4). 신규 인덱스는 필요 없다.
+- 대상 월마다 1건씩 남으므로 별도 이력 테이블 없이 월별 이력이 쌓인다. 12개월보다 오래된 행은 정리 배치로 삭제한다: 사용자의 현재 프로필 대상 월 − 12개월보다 이전인 `target_month`만, 미래 대상 월은 남긴다(SPEC §4). 실제 조회는 `idx_snapshot_user_generated`가 아니라 사용자별 `target_month` 조건이다.
 ## 7. `outbox_events` (트랜잭셔널 아웃박스)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -271,8 +272,8 @@
 
 - **제약조건:** `ck_outbox_claim`: `CHECK ((status = 'PROCESSING') = (claim_token IS NOT NULL AND locked_until IS NOT NULL))`
 - **인덱스:** `idx_outbox_pending`: `(next_retry_at) WHERE status = 'PENDING'`, `idx_outbox_lease`: `(locked_until) WHERE status = 'PROCESSING'`
-- **왜 선점 상태가 필요한가**: `FOR UPDATE SKIP LOCKED`의 행 잠금은 트랜잭션이 끝나면 풀린다. Analytics 호출을 트랜잭션 밖에서 하므로(AGENTS.md §2), 잠금만으로는 호출 중인 이벤트를 다른 릴레이가 다시 가져갈 수 있다. 그래서 선점을 DB 상태(`PROCESSING` + 만료 시각)로 남긴다.
-- **처리는 세 트랜잭션으로 나눈다** (2026-11-26 P5 5-3 승인 K1·K2·K3·K9로 갱신. 구현 `OutboxRepository`·`OutboxRelay`):
+- **왜 선점 상태가 필요한가**: `FOR UPDATE SKIP LOCKED`의 행 잠금은 트랜잭션이 끝나면 풀린다. Analytics 호출을 트랜잭션 밖에서 하므로, 잠금만으로는 호출 중인 이벤트를 다른 릴레이가 다시 가져갈 수 있다. 그래서 선점을 DB 상태(`PROCESSING` + 만료 시각)로 남긴다.
+- **처리는 세 트랜잭션으로 나눈다** (구현 `OutboxRepository`·`OutboxRelay`):
   1. **선점** (짧은 트랜잭션, 바로 커밋). **처리 직전에 1건씩** 선점하고 polling 한 번에 최대 10건을 처리한다(10건을 한꺼번에 선점하지 않는다. 기다리는 이벤트가 앞 처리 때문에 만료되어 실패 횟수를 잃지 않게 하기 위해서다).
      - 먼저 전역 트랜잭션 advisory lock `pg_advisory_xact_lock(OutboxRepository.CLAIM_LOCK_KEY)`를 잡아 선점 트랜잭션끼리 하나씩 실행한다. 앞 작업자가 커밋한 `PROCESSING`을 다음 작업자가 반드시 보므로 **같은 사용자의 유효한 `PROCESSING`은 최대 1건**이다. 잠금은 선점 커밋과 함께 풀리고 외부 호출·저장까지 쥐지 않는다.
      - 시각 `:now`는 앱 `Clock`(마이크로초)이며 잠금을 얻은 **뒤에** 읽는다. 유효 = `locked_until > :now`, 만료 = `locked_until <= :now`(모든 경로가 같은 경계).
@@ -292,7 +293,7 @@
      - 처리기가 없는 종류는 선점하지 않는다. 정상 `PENDING`의 첫 선점은 retry_count를 바꾸지 않는다.
      - 인덱스: `idx_outbox_user_processing`: `(user_id) WHERE status = 'PROCESSING'`
   2. **외부 호출** (트랜잭션 없음): 선점한 이벤트 하나를 Analytics에 보낸다. 입력 읽기는 그 전에 읽기 전용(`REPEATABLE READ`) 트랜잭션에서 끝낸다.
-     - **선점 연장**: `locked_until = max(현재 값, min(:now + 120초, 선점 시각 + 15분))`을 `WHERE id = :id AND claim_token = :token AND status = 'PROCESSING' AND locked_until > :now`로만 한다. 토큰이 다르면 멈추고 아무것도 바꾸지 않는다. 만료된 선점은 연장하지 않는다. 이미 상한(선점 시각 + 15분, 잠정값)까지 늘어났어도 **아직 유효하면 실패가 아니라 그대로 계속**하고(2026-11-26 P5 D1), 실제로 상한 시각에 닿아 만료됐을 때만 `LEASE_CAP_EXCEEDED`(상한 전 일반 만료는 `LEASE_EXPIRED`)로 기록한다. 다시 선점하면 새 수명(새 선점 시각)이 된다. 저장 트랜잭션 직전에 한 번 더 연장한다.
+     - **선점 연장**: `locked_until = max(현재 값, min(:now + 120초, 선점 시각 + 15분))`을 `WHERE id = :id AND claim_token = :token AND status = 'PROCESSING' AND locked_until > :now`로만 한다. 토큰이 다르면 멈추고 아무것도 바꾸지 않는다. 만료된 선점은 연장하지 않는다. 이미 상한(선점 시각 + 15분, 잠정값)까지 늘어났어도 **아직 유효하면 실패가 아니라 그대로 계속**하고, 실제로 상한 시각에 닿아 만료됐을 때만 `LEASE_CAP_EXCEEDED`(상한 전 일반 만료는 `LEASE_EXPIRED`)로 기록한다. 다시 선점하면 새 수명(새 선점 시각)이 된다. 저장 트랜잭션 직전에 한 번 더 연장한다.
      - **선점 만료 산정식**: 이벤트 하나 기준 `만료 시간 > 이벤트당 최악 처리 시간 + 여유`. 이벤트당 최악 ≈ (connect 1초 + read 3초) × 2회(재시도 1회) + 백오프 약 1초 ≈ 9초라 120초면 충분하다. 분할 호출처럼 긴 처리는 연장으로 늘린다(상한은 5-4·5-5 측정 후 확정).
      - v4의 "100건, 60초"는 이 식을 만족하지 못했다. 묶음 크기나 타임아웃을 바꾸면 다시 계산한다.
   3. **결과 저장** (짧은 트랜잭션)
@@ -301,18 +302,18 @@
      - **0건이면 선점을 잃었거나 저장 중 만료된 것**이므로 결과 반영·다음 이벤트·알림까지 전부 롤백한다. 같은 이벤트의 결과가 두 번 저장되지 않는다.
   4. **실패 기록** (저장이 롤백된 뒤 별도 짧은 트랜잭션): 행을 `FOR UPDATE`로 잡고 **같은 토큰일 때만**(만료됐어도 아무도 다시 선점하지 않았으면) 바꾼다. 다른 작업자가 다시 선점했으면 아무것도 바꾸지 않아 실패 횟수가 두 번 오르지 않는다. 이것마저 실패하면 `PROCESSING`으로 남고 선점 만료 → 재선점(+1) 경로로 복구된다.
      - 일반 실패: `retry_count = n`(+1), n이 5면 `DEAD`, 아니면 `PENDING`, `next_retry_at = :now + min(10초 × 2^(n−1), 600초)` (10·20·40·80초 → 5번째 DEAD).
-     - 즉시 `DEAD`(retry_count +1): `INVALID_REQUEST`(400), `CONTRACT_VIOLATION`, `USAGE_TRANSACTION_ACTIVE`·`USAGE_INVALID_REQUEST_ID`·`USAGE_REQUEST_LIMIT`, `FORECAST_OUT_OF_RANGE`, `RELAY_METADATA_INVALID`, `PAYLOAD_INVALID`(손상된 업무 페이로드: 알 수 없는 trigger·필수 필드 누락·잘못된 타입, 메타데이터는 단계 이름 + 고정 규칙 문구, 예: `PAYLOAD_INVALID:ANOMALY trigger is not supported`), `INPUT_TOO_LARGE`(필요한 입력 전체를 보존하면서 처리 한도에 맞출 수 없음, 예: `INPUT_TOO_LARGE:CLASSIFY_WINDOW`·`INPUT_TOO_LARGE:ANOMALY_TARGET`) — 마지막 둘은 2026-11-26 P5 K3, 자동 복구 대상 아님. 즉시 `DEAD`(retry_count 그대로): `VERSION_MISMATCH_LIMIT`(재예약 한도는 `_relay.reschedule_count`로만 센다, 2026-11-26 P5 D2).
+     - 즉시 `DEAD`(retry_count +1): `INVALID_REQUEST`(400), `CONTRACT_VIOLATION`, `USAGE_TRANSACTION_ACTIVE`·`USAGE_INVALID_REQUEST_ID`·`USAGE_REQUEST_LIMIT`, `FORECAST_OUT_OF_RANGE`, `RELAY_METADATA_INVALID`, `PAYLOAD_INVALID`(손상된 업무 페이로드: 알 수 없는 trigger·필수 필드 누락·잘못된 타입, 메타데이터는 단계 이름 + 고정 규칙 문구, 예: `PAYLOAD_INVALID:ANOMALY trigger is not supported`), `INPUT_TOO_LARGE`(필요한 입력 전체를 보존하면서 처리 한도에 맞출 수 없음, 예: `INPUT_TOO_LARGE:CLASSIFY_WINDOW`·`INPUT_TOO_LARGE:ANOMALY_TARGET`) — 마지막 둘은 2026-11-26 P5 K3, 자동 복구 대상 아님. 즉시 `DEAD`(retry_count 그대로): `VERSION_MISMATCH_LIMIT`(재예약 한도는 `_relay.reschedule_count`로만 센다).
      - 서킷 OPEN으로 HTTP를 한 번도 보내지 않았으면 실패가 아니다: retry_count 그대로 `PENDING`, `next_retry_at = :now + 30초 + 지터 0~5초`, `last_error = 'CIRCUIT_OPEN'`, 그 polling은 멈춘다. 실제 HTTP 실패 뒤 재시도가 차단된 경우는 그 실패로 1회 세고(`예: SERVER_ERROR:503:CIRCUIT_OPEN`), 대기는 백오프와 서킷 대기 중 긴 쪽이다.
 - **`last_error`** (`VARCHAR(500)`): 고정 코드(`OutboxErrorCode`) + 선택적 메타데이터(HTTP 상태, SQLSTATE, 사전에 정한 계약 규칙). 원본 예외 메시지·Python message·요청/응답 본문·거래 설명·토큰은 넣지 않는다. 일반 실패: `CONNECTION_FAILURE`, `TIMEOUT`, `SERVER_ERROR`, `UNAUTHORIZED`, `USAGE_NOT_CONFIGURED`, `DB_ERROR`(40P01 포함), `LEASE_EXPIRED`, `LEASE_CAP_EXCEEDED`, `UNEXPECTED_ERROR`.
 - **`payload`의 relay 메타데이터**: 업무 페이로드와 섞이지 않게 예약 키 `_relay` 아래에만 둔다(없으면 기본값, P2·P3 이벤트 호환). 잘못된 형식·범위면 `RELAY_METADATA_INVALID`로 DEAD.
   - `reschedule_count`(0~5, 없으면 0), `rescheduled_from`(이전 event_id): 버전 불일치 재예약. 새 이벤트 INSERT와 현재 이벤트 `PUBLISHED`를 한 저장 트랜잭션에서 하며, 새 이벤트의 retry_count는 0이다. `reschedule_count = 5`인 이벤트가 또 재예약을 요구하면 `DEAD`(`VERSION_MISMATCH_LIMIT`).
   - `parent_event_id`: 다음 단계 이벤트를 기록한 앞 단계 이벤트.
-  - `recovery`(`root_dead_event_id`, `recovery_of`, `attempt` 1~3): DEAD 복구 계보. 재예약·다음 단계로 그대로 승계한다. 생성·완료 판단·시도 한도는 복구 스윕과 §7.1 `outbox_recoveries`가 맡는다(2026-11-27 P5 5-8). 복구 이벤트가 있다는 것만으로 복구 완료로 보지 않는다.
+  - `recovery`(`root_dead_event_id`, `recovery_of`, `attempt` 1~3): DEAD 복구 계보. 재예약·다음 단계로 그대로 승계한다. 생성·완료 판단·시도 한도는 복구 스윕과 §7.1 `outbox_recoveries`가 맡는다. 복구 이벤트가 있다는 것만으로 복구 완료로 보지 않는다.
 - **`dead_at`** (`TIMESTAMPTZ NULL`, V5): DEAD로 바뀌는 모든 SQL(실패 기록·선점 중 DEAD)이 그 트랜잭션의 앱 Clock 시각을 넣는다. V5 전 DEAD는 NULL로 남기고 소급하지 않는다. `ck_outbox_dead_at`: `dead_at IS NULL OR status = 'DEAD'`. `uq_outbox_event_user (event_id, user_id)`: 복구 행 복합 FK 대상. `idx_outbox_dead`: `(id) WHERE status = 'DEAD'`.
-- **`idx_outbox_user_pending`** (V6, 2026-12-02 P6-6b 사용자 승인): `(user_id) WHERE status IN ('PENDING', 'PROCESSING')`. 사용자별 분석 대기 확인(`PendingAnalysis`: 같은 사용자의 분류·이상 판정 이벤트가 PENDING·PROCESSING인지, `next_retry_at` 무관)용. 기존 `idx_outbox_user_processing`은 PROCESSING만 담아 이 조건에 쓰이지 않는다. 근거 `docs/performance/P6-6A_INDEX_COMPARISON.md`(후보 A).
-- **보관** (2026-11-27 P5 5-8 M11): `PUBLISHED`만 `published_at` 기준 30일 뒤 지운다(매일 04:45 KST, 문장당 1,000건·실행당 50배치, MATERIALIZED CTE + `FOR UPDATE SKIP LOCKED`, DELETE에서 상태·시각 재확인). `PENDING`·`PROCESSING`·`DEAD`는 지우지 않는다. 남기는 것: 복구 행의 활성 이벤트(FK NO ACTION도 막는다), `_relay.recovery`가 있으면서 그 root가 COMPLETED 행으로 확인되지 않는 이벤트(진행 중·MANUAL·EXHAUSTED·계보 손상, root 문자열은 텍스트로만 비교해 잘못된 UUID에도 문장이 실패하지 않는다), DEAD가 `parent_event_id`·`rescheduled_from`으로 가리키는 이벤트. 복구는 DEAD 자신의 payload만 쓰므로 그 위 조상은 지워도 된다. 안전 배치 반복 방지 근거(28일)는 보관 기간보다 짧다.
+- **`idx_outbox_user_pending`** (V6): `(user_id) WHERE status IN ('PENDING', 'PROCESSING')`. 사용자별 분석 대기 확인(`PendingAnalysis`: 같은 사용자의 분류·이상 판정 이벤트가 PENDING·PROCESSING인지, `next_retry_at` 무관)용. 기존 `idx_outbox_user_processing`은 PROCESSING만 담아 이 조건에 쓰이지 않는다. 근거 `docs/performance/P6-6A_INDEX_COMPARISON.md`(후보 A).
+- **보관**: `PUBLISHED`만 `published_at` 기준 30일 뒤 지운다(매일 04:45 KST, 문장당 1,000건·실행당 50배치, MATERIALIZED CTE + `FOR UPDATE SKIP LOCKED`, DELETE에서 상태·시각 재확인). `PENDING`·`PROCESSING`·`DEAD`는 지우지 않는다. 남기는 것: 복구 행의 활성 이벤트(FK NO ACTION도 막는다), `_relay.recovery`가 있으면서 그 root가 COMPLETED 행으로 확인되지 않는 이벤트(진행 중·MANUAL·EXHAUSTED·계보 손상, root 문자열은 텍스트로만 비교해 잘못된 UUID에도 문장이 실패하지 않는다), DEAD가 `parent_event_id`·`rescheduled_from`으로 가리키는 이벤트. 복구는 DEAD 자신의 payload만 쓰므로 그 위 조상은 지워도 된다. 안전 배치 반복 방지 근거(28일)는 보관 기간보다 짧다.
 
-## 7.1 `outbox_recoveries` (DEAD 자동 복구 상태, V5, 2026-11-27 P5 5-8 M1)
+## 7.1 `outbox_recoveries` (DEAD 자동 복구 상태, V5)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
 | `root_event_id` | `UUID` | `PK`, `(root_event_id, user_id)` → `outbox_events(event_id, user_id)` `ON DELETE CASCADE` | 최초 DEAD 이벤트 (root당 1행) |
@@ -325,14 +326,14 @@
 | `forecast_requests` | `SMALLINT` | `0~2` | AWAITING 확인용 후속 FORECAST 수 (root 전체 기준, attempt·재예약에서 초기화하지 않음) |
 | `status` | `VARCHAR(20)` | `WAITING`·`IN_PROGRESS`·`AWAITING_FORECAST`·`COMPLETED`·`EXHAUSTED`·`MANUAL` | 복구 상태 |
 | `failed_at`, `failed_at_source` | `TIMESTAMPTZ`, `VARCHAR(10)` | `NOT NULL`, `RECORDED`·`DISCOVERED` | 최초 DEAD 시각 또는 최초 발견 시각 |
-| `next_attempt_at` | `TIMESTAMPTZ` | 상태별 | WAITING: 다음 시도, AWAITING: 다음 확인. 스윕 항목이 국소 오류로 롤백되면 이 값만 조건부로 10분 미룬다(attempt·확인 요청 수 불변, SPEC §3.C DEAD 자동 복구, 2026-12-01) |
+| `next_attempt_at` | `TIMESTAMPTZ` | 상태별 | WAITING: 다음 시도, AWAITING: 다음 확인. 스윕 항목이 국소 오류로 롤백되면 이 값만 조건부로 10분 미룬다(attempt·확인 요청 수 불변, SPEC §3.C DEAD 자동 복구) |
 | `hold_reason` | `VARCHAR(50)` | MANUAL·EXHAUSTED 필수 | 고정 사유 코드 |
 | `root_recovered_at` | `TIMESTAMPTZ` | `NULL` | 최초 실패 단계의 결과가 실제로 반영된 시각 (NOT_APPLICABLE 종료는 아님) |
 | `forecast_result` | `VARCHAR(20)` | COMPLETED만, `SAVED`·`NOT_APPLICABLE`·`SUPERSEDED` | 후속 FORECAST의 끝 |
 | `awaiting_since`, `await_*_version` | `TIMESTAMPTZ`, `BIGINT ×3` | AWAITING만, 셋 함께, 0 이상 | AWAITING 근거 기준 |
 | `completed_at`, `created_at`, `updated_at` | `TIMESTAMPTZ` | | |
 
-- **`ck_recovery_state`**: 상태별 필수·금지 NULL(WAITING은 `next_attempt_at` 필수·활성 없음, IN_PROGRESS는 활성 필수·attempt ≥ 1, AWAITING은 근거 기준·FORECAST 단계 필수, COMPLETED는 `completed_at`·결과 필수이고 SAVED·SUPERSEDED면 `root_recovered_at` 필수, EXHAUSTED는 attempt = 3, MANUAL·EXHAUSTED는 사유 필수). NULL 컬럼은 `=`로 비교하지 않는다(AGENTS §8).
+- **`ck_recovery_state`**: 상태별 필수·금지 NULL(WAITING은 `next_attempt_at` 필수·활성 없음, IN_PROGRESS는 활성 필수·attempt ≥ 1, AWAITING은 근거 기준·FORECAST 단계 필수, COMPLETED는 `completed_at`·결과 필수이고 SAVED·SUPERSEDED면 `root_recovered_at` 필수, EXHAUSTED는 attempt = 3, MANUAL·EXHAUSTED는 사유 필수). NULL 컬럼은 `=`로 비교하지 않는다.
 - DB가 보장하는 것: 같은 사용자의 이벤트만 연결(복합 FK), root·현재 실패·활성 이벤트의 중복 없음, 상태별 NULL 조합. 서비스가 보장하는 것: 이벤트가 실제로 DEAD인지, 계보(root·attempt·`recovery_of`·활성 이벤트·단계) 일치, attempt 진행(조건부 UPDATE).
 - 잠금 순서: ⓪ outbox 행(처리 중 이벤트 또는 DEAD 행) → ① users → ② 프로필 → ④ 이 행. 이 행을 users보다 먼저 잠그는 경로는 없다(relay 저장의 결과 기록과 복구 스윕이 같은 상대 순서).
 - 인덱스: `idx_recovery_due (next_attempt_at) WHERE status IN ('WAITING', 'AWAITING_FORECAST')`, `idx_recovery_open (user_id) WHERE status <> 'COMPLETED'`.
@@ -341,9 +342,9 @@
   - `ClassificationRequested`(수동 등록·수정·삭제): `trigger`(`MANUAL_CREATED`·`MANUAL_UPDATED`·`MANUAL_DELETED`), `transaction_ids`, `affected[{category, date}]`(이상 판정 영향), `classification_affected[{normalized_description, date}]`(분류 영향, 변경 전·후 중 분류 적격이었던 쪽, 중복 제거, 5-4부터). 키가 없는 P2 형식은 레거시로 읽는다(SPEC §3.A). `MANUAL_DELETED`에는 항상 있다.
   - `ClassificationRequested`(CSV): `trigger = CSV_IMPORTED`, `import_id`, `inserted_count`, `coverage_expanded`, `period_start`, `period_end`, `transaction_ids`(환불로 제외된 원거래), `affected`. 새 행은 `import_id`로 찾는다.
   - `AnomalyCheckRequested`(CLASSIFY가 기록): `trigger = CLASSIFIED`, `source_trigger`, `source_event_id`, `transaction_ids`(원래 값 ∪ 분류가 바뀐 거래, 그 import의 새 행 제외), `affected`(원래 값 ∪ VARIABLE 여부가 바뀌었거나 이상 판정이 해제된 거래의 (category, date)), CSV면 `import_id`·`inserted_count`·`coverage_expanded`·`period_start`·`period_end`, `classified_ledger_version`(진단용, 다음 단계는 현재 버전을 다시 읽는다). 사용자 분류 확정의 `AnomalyCheckRequested`(`trigger = USER_OVERRIDE`)는 그대로다.
-  - ANOMALY가 받는 trigger(2026-11-26 P5 5-5): `CLASSIFIED`, `USER_OVERRIDE`, `MANUAL_DELETED`(5-4 전에 기록된 레거시 삭제 이벤트, `transaction_ids`·`affected`만). 그 밖의 trigger나 형식 오류는 `PAYLOAD_INVALID`로 즉시 DEAD. CSV 새 행은 `transaction_ids`에 없으므로 `user_id + import_id`로 찾는다. `classified_ledger_version`은 진단용이며 요청·저장 비교에는 prepare 때 읽은 현재 `ledger_version`을 쓴다.
-  - `ForecastRequested`(안전 배치·복구 확인, 2026-11-27 P5 5-8 M8): `trigger = SAFETY_BATCH`, 필수 `reason`(`SNAPSHOT_MISSING`·`SNAPSHOT_INVALID`·`VERSION_MISMATCH`·`AS_OF_CHANGED`·`SNAPSHOT_AGED`·`RECOVERY_CONFIRMATION`), `target_month`(YYYY-MM), `as_of_date`(대상 월 안), 진단용 `ledger_version`·`analysis_version`·`profile_version`(0 이상). 처리는 다른 trigger처럼 prepare 때의 현재 값으로 한다. 형식 오류는 `PAYLOAD_INVALID:FORECAST …`. 기존 trigger의 검증은 그대로다.
-  - `ForecastRequested`(프로필): `trigger`(`PROFILE_CREATED`·`PROFILE_UPDATED`), `profile_version`(진단용). FORECAST가 받는 trigger는 이 둘과 `ANOMALY_CHECKED`·`SAFETY_BATCH`뿐이고, 그 밖·형식 오류는 `PAYLOAD_INVALID:FORECAST …` 즉시 DEAD. 처리 조건(세 데이터 버전)은 prepare 때 읽은 현재 값이며 payload 버전을 쓰지 않는다. 입력 한도를 넘으면 `INPUT_TOO_LARGE:FORECAST_REQUEST`, 금액이 안전 정수 밖이면 `FORECAST_OUT_OF_RANGE:AMOUNT`(예산 합계는 `:BUDGET_SPENT`), `analytics_version`이 20자를 넘으면 `CONTRACT_VIOLATION:ANALYTICS_VERSION_TOO_LONG`(모두 즉시 DEAD, 기존 스냅샷 보존). 프로필 없음·분석 대기·관측 30일 미만·Analytics 422는 HTTP 없이(422는 응답 뒤) Skipped, 버전 불일치·새 분석 대기·upsert 방어는 Discarded (2026-11-27 P5 5-6).
+  - ANOMALY가 받는 trigger: `CLASSIFIED`, `USER_OVERRIDE`, `MANUAL_DELETED`(5-4 전에 기록된 레거시 삭제 이벤트, `transaction_ids`·`affected`만). 그 밖의 trigger나 형식 오류는 `PAYLOAD_INVALID`로 즉시 DEAD. CSV 새 행은 `transaction_ids`에 없으므로 `user_id + import_id`로 찾는다. `classified_ledger_version`은 진단용이며 요청·저장 비교에는 prepare 때 읽은 현재 `ledger_version`을 쓴다.
+  - `ForecastRequested`(안전 배치·복구 확인): `trigger = SAFETY_BATCH`, 필수 `reason`(`SNAPSHOT_MISSING`·`SNAPSHOT_INVALID`·`VERSION_MISMATCH`·`AS_OF_CHANGED`·`SNAPSHOT_AGED`·`RECOVERY_CONFIRMATION`), `target_month`(YYYY-MM), `as_of_date`(대상 월 안), 진단용 `ledger_version`·`analysis_version`·`profile_version`(0 이상). 처리는 다른 trigger처럼 prepare 때의 현재 값으로 한다. 형식 오류는 `PAYLOAD_INVALID:FORECAST …`. 기존 trigger의 검증은 그대로다.
+  - `ForecastRequested`(프로필): `trigger`(`PROFILE_CREATED`·`PROFILE_UPDATED`), `profile_version`(진단용). FORECAST가 받는 trigger는 이 둘과 `ANOMALY_CHECKED`·`SAFETY_BATCH`뿐이고, 그 밖·형식 오류는 `PAYLOAD_INVALID:FORECAST …` 즉시 DEAD. 처리 조건(세 데이터 버전)은 prepare 때 읽은 현재 값이며 payload 버전을 쓰지 않는다. 입력 한도를 넘으면 `INPUT_TOO_LARGE:FORECAST_REQUEST`, 금액이 안전 정수 밖이면 `FORECAST_OUT_OF_RANGE:AMOUNT`(예산 합계는 `:BUDGET_SPENT`), `analytics_version`이 20자를 넘으면 `CONTRACT_VIOLATION:ANALYTICS_VERSION_TOO_LONG`(모두 즉시 DEAD, 기존 스냅샷 보존). 프로필 없음·분석 대기·관측 30일 미만·Analytics 422는 HTTP 없이(422는 응답 뒤) Skipped, 버전 불일치·새 분석 대기·upsert 방어는 Discarded.
   - `ForecastRequested`(ANOMALY가 기록, 결과가 같거나 대상이 없어도): `trigger = ANOMALY_CHECKED`, `source_trigger`(파이프라인을 시작한 변경), `source_event_id`(CLASSIFIED면 원래 값, 아니면 이 ANOMALY 이벤트), CSV면 `import_id`·`coverage_expanded`·`period_start`·`period_end`, 진단용 `analyzed_ledger_version`·`analysis_version_after`·`changed_count`. 다음 처리기(5-6)는 진단용 버전이 아니라 자기 스냅샷의 현재 버전을 쓴다. 재예약·실패 때는 기록하지 않는다.
 ## 8. `processed_events` (컨슈머 중복 처리 방지)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
@@ -383,19 +384,19 @@ users 1 ─ N idempotency_keys
 users 1 ─ N monthly_pattern_snapshots
 outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 ```
-- (PX, V8~V11 구현) `users 1 ─ N account_tokens`(CASCADE), `users 0..1 ─ N admin_audit_logs·notices·maintenance_windows`(작성자·행위자, SET NULL), `service_mode`(단일 행).
+- (V8~V11 구현) `users 1 ─ N account_tokens`(CASCADE), `users 0..1 ─ N admin_audit_logs·notices·maintenance_windows`(작성자·행위자, SET NULL), `service_mode`(단일 행).
 ## 11. 문서 간 합의 사항
 - 급여 정보는 `users`가 아니라 `financial_profiles`에 저장한다. 저장 컬럼은 `pay_cycle`, `pay_amount`, `payday`, `pay_anchor_date`이며, **환산 월급(`monthly_income`)은 저장하지 않는 계산값**이다. (SPEC §3.D)
 - 알림 테이블 이름은 `alerts`다. (SPEC §3.C, §3.F, §5)
 - 거래 일자 컬럼은 `transacted_on`이다. 수입 거래에도 쓰이기 때문이다. (SPEC §2.4)
 - 스냅샷은 대상 월마다 1건 upsert, 12개월 보관한다. (SPEC §4)
 - `balance_as_of`는 런웨이 시뮬레이션 시작일이자 분석 기준일이다. **`balance_as_of` 이전(당일 포함)의 거래는 `current_balance`에 이미 반영된 것으로 보고**, 시뮬레이션은 그다음 날부터 차감·가산한다. (SPEC §3.0, §3.D)
-- 이 문서는 **DB 테이블, 컬럼, 제약조건, 인덱스, 쿼리 패턴**의 기준이다. 다른 문서의 요약과 다르면 이 문서를 따르고, 정책 자체가 충돌하면 AGENTS.md §0의 절차를 따른다.
-## 12. PX 예정 스키마 V7~V13 (2026-12-09 X0 명세 반영, **V7~V9 작성·TEST DB 적용(DONE), V10 작성·TEST DB 적용(X8 DONE), V11 작성·TEST DB 적용(X9 DONE), V12 작성·TEST DB 적용(X11 DONE), V13 작성·TEST DB 적용(X12 DONE)**) (2026-12-14 X12: 이전 머리말 "V12~V13 SQL 미작성"을 고쳤다)
-> 이 절은 PX 구현 때 만들 마이그레이션의 **명세**다. 실제 SQL 파일은 아직 없고 어떤 DB에도 적용하지 않았다. V1~V6은 수정하지 않는다. 모두 추가형 변경이며, 실패하면 다음 버전에서 고친다(forward fix, Flyway 커뮤니티판 undo 없음). → (2026-12-29 P8-F 정리: V7~V13은 모두 작성돼 TEST DB와 수동 검증 DB에 적용됐다. "SQL 파일은 아직 없다"는 2026-12-09 명세 작성 때의 기록이다. 개발 DB의 적용 여부는 이번에 확인하지 않았다.)
-> **적용 순서:** 각 버전마다 테스트 DB(`FlywayMigrationTest`) → 수동 DB(`pg_dump -Fc` 백업 후 `-PmanualMigrationApproval=soloproject_manual:<버전>`) → 개발 DB(백업 후 별도 승인). **세 DB 적용은 각각 따로 승인한다**(일괄 승인으로 보지 않는다). DB 대상 보호(`DatabaseGuardMode`)·미승인 마이그레이션 차단·`TestDatabaseGuard`·파괴적 작업 보호는 그대로 둔다(AGENTS §9.4).
+- 이 문서는 **DB 테이블, 컬럼, 제약조건, 인덱스, 쿼리 패턴**의 기준이다. 다른 문서의 요약과 다르면 이 문서를 따른다.
+## 12. PX 스키마 V7~V13 (계정·관리자·공지·점검·소득 유형)
+> V7~V13은 모두 작성돼 테스트 DB와 수동 검증 DB에 적용됐다. 개발 DB의 적용 여부는 따로 확인하지 않았다. V1~V6은 수정하지 않았고 모두 추가형 변경이다. 실패하면 되돌리지 않고 다음 버전에서 고친다(forward fix).
+> **적용 순서:** 각 버전마다 테스트 DB(`FlywayMigrationTest`) → 수동 DB(`pg_dump -Fc` 백업 후 `-PmanualMigrationApproval=soloproject_manual:<버전>`) → 개발 DB(백업 후). 세 DB에는 각각 따로 적용한다. DB 대상 보호(`DatabaseGuardMode`)·미승인 마이그레이션 차단·`TestDatabaseGuard`·파괴적 작업 보호는 그대로 둔다.
 > **코드와 같은 빌드:** 각 마이그레이션은 그 컬럼·값을 처리하는 코드와 같은 커밋에 넣는다. 마이그레이션이 적용된 DB에서는 그 빌드 이상만 기동한다. 특히 V12는 X11 코드, V13은 X12 코드와 함께 나간다(SPEC §10.10).
-> CHECK는 AGENTS §8 규칙대로 NULL에 안전하게 쓰고, 새 CHECK마다 NULL로 잘못된 행을 넣는 통합 테스트를 둔다.
+> CHECK는 NULL에 안전하게 쓰고, 새 CHECK마다 NULL로 잘못된 행을 넣는 통합 테스트를 둔다.
 ### 12.1 V7 — `users` 인증 상태 (X1)
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -417,8 +418,8 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `ck_account_tokens_single_end`: `CHECK (num_nonnulls(used_at, revoked_at) <= 1)` (NULL에 안전).
 - `uq_account_tokens_active`: `UNIQUE (user_id, purpose) WHERE used_at IS NULL AND revoked_at IS NULL` — 사용자·목적당 미소비 토큰 1개. 만료는 시각이라 인덱스로 처리하지 않고 소비 시 조건부 UPDATE로 판정한다.
 - `idx_account_tokens_user_purpose_created`: `(user_id, purpose, created_at DESC)` — 요청 제한의 DB 기준 건수(SPEC §10.3).
-- 발급·소비 쿼리 패턴은 SPEC §10.2. 만료·소비·폐기 후 7일 지난 행은 기존 유지보수 정리 작업에 추가해 지운다(기본 꺼짐 정책 유지, AGENTS §9.4).
-- 발송 결과 컬럼은 두지 않는다(SPEC §10.2, 2026-12-09 Q1 확정. 검토했던 대안 `mail_sent_at`·`mail_failed_at`).
+- 발급·소비 쿼리 패턴은 SPEC §10.2. 만료·소비·폐기 후 7일 지난 행은 기존 유지보수 정리 작업에 추가해 지운다(기본 꺼짐 정책 유지).
+- 발송 결과 컬럼은 두지 않는다(SPEC §10.2. 검토했던 대안 `mail_sent_at`·`mail_failed_at`).
 ### 12.3 V9 — `admin_audit_logs` (X7)
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -432,7 +433,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `action` 값(V9에서 PX 전체 목록을 한 번에 정의해 V10·V11에서 CHECK를 다시 쓰지 않는다): `BOOTSTRAP_PROMOTE`, `ROLE_GRANT`, `ROLE_REVOKE`, `NOTICE_CREATE`, `NOTICE_UPDATE`, `NOTICE_DELETE`, `NOTICE_PUBLISH`, `NOTICE_UNPUBLISH`, `MAINTENANCE_WINDOW_CREATE`, `MAINTENANCE_WINDOW_UPDATE`, `MAINTENANCE_WINDOW_CANCEL`, `SERVICE_MODE_ON`, `SERVICE_MODE_OFF`, `SERVICE_MODE_EMERGENCY_OFF`.
 - `idx_admin_audit_logs_created`: `(created_at DESC, id DESC)` — 관리자 감사 조회 커서.
 - `users.role`은 V1 그대로다. 역할 변경은 이 테이블 INSERT와 같은 트랜잭션이다.
-- (X7 2026-12-11 DONE) `V9__admin_audit_logs.sql`: 위 표 그대로이며 CHECK 이름은 `ck_admin_audit_logs_action`·`ck_admin_audit_logs_target_type`, FK는 `admin_audit_logs_actor_user_id_fkey`(ON DELETE SET NULL)다. `soloproject_test`에만 적용(Flyway 체크섬 -2098650743), V1~V8 체크섬 불변(V8 -1580981439). 개발·수동 DB 적용은 별도 승인이다.
+- `V9__admin_audit_logs.sql`: 위 표 그대로이며 CHECK 이름은 `ck_admin_audit_logs_action`·`ck_admin_audit_logs_target_type`, FK는 `admin_audit_logs_actor_user_id_fkey`(ON DELETE SET NULL)다. 먼저 테스트 DB `soloproject_test`에 적용(Flyway 체크섬 -2098650743), V1~V8 체크섬 불변(V8 -1580981439).
 ### 12.4 V10 — `notices` (X8)
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |---|---|---|---|
@@ -453,7 +454,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `ck_notices_published`: `CHECK (status <> 'PUBLISHED' OR (published_at IS NOT NULL AND sort_at IS NOT NULL))` (`status`는 NOT NULL).
 - `idx_notices_visible`: `(pinned, sort_at DESC, id DESC) WHERE status = 'PUBLISHED' AND deleted_at IS NULL` — 공개 목록·고정 배열, 고정 개수 셈(`pinned = TRUE`)에도 쓴다.
 - 고정 최대 5개(SPEC §10.6 Q5)는 여러 행에 걸친 조건이라 CHECK 제약으로 보장할 수 없다. `AdvisoryLockKeys.NOTICE_PIN` 잠금 안의 애플리케이션 검사로 보장한다.
-- (X8 2026-12-11 DONE·로컬 커밋) `V10__notices.sql`: 위 표 그대로이며 길이·상태 CHECK 이름은 `ck_notices_title_length`·`ck_notices_body_length`·`ck_notices_status`, FK는 `notices_created_by_fkey`·`notices_updated_by_fkey`(ON DELETE SET NULL)다. 파일은 `CREATE TABLE`·`CREATE INDEX` 두 문장뿐이고 기존 테이블·데이터를 바꾸지 않는다. `soloproject_test`에만 적용(Flyway 체크섬 1807263998), V1~V9 체크섬 불변(V8 -1580981439, V9 -2098650743). 개발·수동 DB 적용은 별도 승인. 제목은 `VARCHAR(100)`이 101자를 먼저 거부(SQLSTATE 22001)하고 빈 문자열은 CHECK가 거부한다. 공백만인 값은 DB가 허용하고 API가 거부한다.
+- `V10__notices.sql`: 위 표 그대로이며 길이·상태 CHECK 이름은 `ck_notices_title_length`·`ck_notices_body_length`·`ck_notices_status`, FK는 `notices_created_by_fkey`·`notices_updated_by_fkey`(ON DELETE SET NULL)다. 파일은 `CREATE TABLE`·`CREATE INDEX` 두 문장뿐이고 기존 테이블·데이터를 바꾸지 않는다. 먼저 테스트 DB `soloproject_test`에 적용(Flyway 체크섬 1807263998), V1~V9 체크섬 불변(V8 -1580981439, V9 -2098650743). 제목은 `VARCHAR(100)`이 101자를 먼저 거부(SQLSTATE 22001)하고 빈 문자열은 CHECK가 거부한다. 공백만인 값은 DB가 허용하고 API가 거부한다.
 ### 12.5 V11 — `maintenance_windows`, `service_mode` (X9)
 `maintenance_windows` (점검 안내, 차단과 무관)
 | 컬럼 | 타입 | 제약조건 | 설명 |
@@ -481,9 +482,9 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 | `version` | `BIGINT` | `NOT NULL DEFAULT 0` | `If-Match` |
 - V11은 행 하나(`id = 1, enabled = false`)를 INSERT한다. 따라서 적용 직후 점검 모드는 꺼져 있다. 행을 지우는 경로는 만들지 않는다.
 - `UNKNOWN`은 저장 값이 아니라 조회 실패 시의 판정 상태다(SPEC §10.7).
-- (X9 2026-12-13) `V11__maintenance.sql` 작성, `soloproject_test`에만 적용(체크섬 871991750, 개발·수동 DB 미적용). 문장은 새 테이블 2개·인덱스 1개·기본 행 INSERT 1개이고 기존 테이블·데이터를 바꾸지 않는다(V1~V10 불변). 제약 이름: `ck_maintenance_windows_title_length`·`ck_maintenance_windows_body_length`·`ck_maintenance_windows_period`·`ck_maintenance_windows_status`·`ck_service_mode_single_row`. `maintenance_windows.id`는 `GENERATED ALWAYS AS IDENTITY`. `service_mode.message`의 1~500 코드 포인트·공백만 거부는 API 검증이고 DB는 `VARCHAR(500)` 길이만 막는다. NULL·잘못된 값 거부는 `SchemaConstraintTest`의 `MaintenanceWindows`·`ServiceModeTable`이 확인한다.
+- `V11__maintenance.sql` 작성, 먼저 테스트 DB `soloproject_test`에 적용(체크섬 871991750, 개발·수동 DB 미적용). 문장은 새 테이블 2개·인덱스 1개·기본 행 INSERT 1개이고 기존 테이블·데이터를 바꾸지 않는다(V1~V10 불변). 제약 이름: `ck_maintenance_windows_title_length`·`ck_maintenance_windows_body_length`·`ck_maintenance_windows_period`·`ck_maintenance_windows_status`·`ck_service_mode_single_row`. `maintenance_windows.id`는 `GENERATED ALWAYS AS IDENTITY`. `service_mode.message`의 1~500 코드 포인트·공백만 거부는 API 검증이고 DB는 `VARCHAR(500)` 길이만 막는다. NULL·잘못된 값 거부는 `SchemaConstraintTest`의 `MaintenanceWindows`·`ServiceModeTable`이 확인한다.
 ### 12.6 V12 — `financial_profiles` 소득 유형 1차 (X11: `WEEKLY`·`DAILY`·`NONE`)
-- (2026-12-14 X11 DONE·로컬 커밋: `V12__income_types.sql`) 컬럼 추가 1문장 + 제약 추가 1문장 + 제약 교체 4문장(DROP·ADD 두 쌍)만 있다. 데이터 UPDATE·백필·인덱스 변경 없음. `soloproject_test`에만 적용(체크섬 1732097778), V1~V11 불변.
+- `V12__income_types.sql`: 컬럼 추가 1문장 + 제약 추가 1문장 + 제약 교체 4문장(DROP·ADD 두 쌍)만 있다. 데이터 UPDATE·백필·인덱스 변경 없음. 먼저 테스트 DB `soloproject_test`에 적용(체크섬 1732097778), V1~V11 불변.
 - `work_days SMALLINT NULL`, `ck_fp_work_days`: `CHECK (work_days BETWEEN 1 AND 127)` (월 = 1, 화 = 2, 수 = 4, 목 = 8, 금 = 16, 토 = 32, 일 = 64).
 - `ck_fp_pay_cycle`을 지우고 다시 만든다: `CHECK (pay_cycle IN ('MONTHLY','BIWEEKLY','WEEKLY','DAILY','NONE'))`. `VARCHAR(10)`은 그대로(`IRREGULAR` 9자).
 - `ck_fp_pay_cycle_fields`를 지우고 다시 만든다(NULL에 안전하게, `pay_cycle`은 NOT NULL):
@@ -502,23 +503,23 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `ck_fp_pay_cycle_fields`: V12 식에 `OR (pay_cycle = 'IRREGULAR' AND payday IS NULL AND pay_anchor_date IS NULL AND work_days IS NULL AND pay_amount = 0)`을 더한다.
 - `ck_fp_expected_only_irregular`: `CHECK (pay_cycle = 'IRREGULAR' OR expected_monthly_income IS NULL)`.
 - 기존 행: `expected_monthly_income = NULL`이라 모두 만족한다.
-- (2026-12-14 X12 DONE·로컬 커밋: `V13__irregular_income.sql`) 컬럼 추가 1문장(NULL 허용, DEFAULT 없음) + 제약 추가 2문장(`ck_fp_expected_monthly_income`·`ck_fp_expected_only_irregular`) + 제약 교체 4문장(`ck_fp_pay_cycle`·`ck_fp_pay_cycle_fields` DROP·ADD 두 쌍), 모두 7문장이다. 데이터 UPDATE·백필·인덱스 변경 없음. `soloproject_test`에만 적용(체크섬 -1070917741), 개발·수동 DB 미적용, V1~V12 불변(V8 -1580981439, V9 -2098650743, V10 1807263998, V11 871991750, V12 1732097778). `ck_fp_expected_monthly_income`은 NULL을 통과시키는데 NULL = 미입력이 의도한 값이라 COALESCE를 쓰지 않는다(AGENTS §8, NULL 행 거부·허용은 `SchemaConstraintTest$FinancialProfiles` V13 3건). 알림 payload의 `budget_basis`는 JSONB 키라 마이그레이션이 필요 없다.
-## 13. PY 예정 스키마 V14~V16 (2026-12-16 Y0 최종 명세, **미작성·미적용**) → **2026-12-16 V14~V16 작성·적용 완료**
-> V1~V13은 바꾸지 않는다. 각 V는 해당 기능 코드와 같은 커밋으로 나간다(SPEC §10.10). 적용은 `soloproject_test`만이고 개발·수동 DB 적용은 별도 승인이다(AGENTS §9.4). 새 Flyway clean·TRUNCATE·DROP 경로는 없다(8 그대로). 설계 `docs/design/PY_ACCOUNT_PROFILE_WITHDRAWAL_DESIGN.md`(v3) §9. → (2026-12-29 P8-F 정리: V14(닉네임)·V15(프로필 사진)·V16(탈퇴 감사)은 2026-12-16 TEST DB, 2026-12-17 수동 검증 DB에 적용됐다. 현재 마이그레이션은 V1~V16이다.)
+- `V13__irregular_income.sql`: 컬럼 추가 1문장(NULL 허용, DEFAULT 없음) + 제약 추가 2문장(`ck_fp_expected_monthly_income`·`ck_fp_expected_only_irregular`) + 제약 교체 4문장(`ck_fp_pay_cycle`·`ck_fp_pay_cycle_fields` DROP·ADD 두 쌍), 모두 7문장이다. 데이터 UPDATE·백필·인덱스 변경 없음. 먼저 테스트 DB `soloproject_test`에 적용(체크섬 -1070917741), V1~V12 불변(V8 -1580981439, V9 -2098650743, V10 1807263998, V11 871991750, V12 1732097778). `ck_fp_expected_monthly_income`은 NULL을 통과시키는데 NULL = 미입력이 의도한 값이라 COALESCE를 쓰지 않는다(NULL 행 거부·허용은 `SchemaConstraintTest$FinancialProfiles` V13 3건). 알림 payload의 `budget_basis`는 JSONB 키라 마이그레이션이 필요 없다.
+## 13. PY 스키마 V14~V16 (닉네임·프로필 사진·회원 탈퇴)
+> V1~V13은 바꾸지 않는다. 각 V는 해당 기능 코드와 같은 커밋으로 나간다(SPEC §10.10). V14(닉네임)·V15(프로필 사진)·V16(탈퇴 감사)은 2026-12-16 TEST DB, 2026-12-17 수동 검증 DB에 적용됐다. 현재 마이그레이션은 V1~V16이다.
 ### 13.1 V14 — `users` 닉네임·프로필 버전 (Y1)
-> **Y1 상태 (2026-12-16):** `V14__users_nickname.sql` 작성(ALTER TABLE 4문장, 아래 정의 그대로), `soloproject_test`에만 적용(Flyway 체크섬 1933445726). V1~V13 파일 SHA-256·체크섬 불변, 개발·수동 DB 미적용, V15·V16 미작성. 13자 이상은 CHECK보다 먼저 컬럼 타입 `VARCHAR(12)`가 거부한다(SQLSTATE 22001). 닉네임 인덱스 없음(중복 허용). Y1 DONE(2026-12-16 로컬 커밋 `feat: PY Y1 닉네임 및 내 정보 수정 API 구현 (DONE)`, 해시는 `git log`).
+> `V14__users_nickname.sql` 작성(ALTER TABLE 4문장, 아래 정의 그대로), 먼저 테스트 DB `soloproject_test`에 적용(Flyway 체크섬 1933445726). V1~V13 파일 SHA-256·체크섬 불변. 13자 이상은 CHECK보다 먼저 컬럼 타입 `VARCHAR(12)`가 거부한다(SQLSTATE 22001). 닉네임 인덱스 없음(중복 허용).
 - `nickname VARCHAR(12) NULL`, `profile_version BIGINT NOT NULL DEFAULT 0`.
 - `ck_users_nickname_format`: `CHECK (nickname IS NULL OR (char_length(nickname) BETWEEN 2 AND 12 AND nickname !~ '[[:space:]]'))`. 허용 문자·예약어·NFC·앞뒤 공백 제거는 애플리케이션 검증이다. 빈 문자열은 길이 조건으로 거부되며 앱은 빈 값을 `NULL`로 저장한다.
 - `ck_users_profile_version`: `CHECK (profile_version >= 0)`.
 - 기존 행: `nickname = NULL`, `profile_version = 0`(상수 DEFAULT라 테이블을 다시 쓰지 않는다). 유일 인덱스 없음(중복 허용).
 ### 13.2 V15 — `users` 프로필 사진 (Y2)
-> **Y2 상태 (Y2 DONE(2026-12-16 로컬 커밋 `feat: PY Y2 프로필 사진 등록·변경·삭제 및 고아 파일 정리 (DONE)`, 해시는 `git log`)):** `V15__users_profile_image.sql` 작성(ALTER TABLE 4문장, 아래 정의 그대로), `soloproject_test`에만 적용(Flyway 체크섬 -760844741). V1~V14 파일 SHA-256·체크섬 불변, 개발·수동 DB 미적용, V16 미작성. 41자 이상 키는 CHECK보다 먼저 컬럼 타입 `VARCHAR(40)`이 거부한다(SQLSTATE 22001). 사진 인덱스 없음(고아 정리의 재확인은 키 1건 `EXISTS`).
+> `V15__users_profile_image.sql` 작성(ALTER TABLE 4문장, 아래 정의 그대로), 먼저 테스트 DB `soloproject_test`에 적용(Flyway 체크섬 -760844741). V1~V14 파일 SHA-256·체크섬 불변. 41자 이상 키는 CHECK보다 먼저 컬럼 타입 `VARCHAR(40)`이 거부한다(SQLSTATE 22001). 사진 인덱스 없음(고아 정리의 재확인은 키 1건 `EXISTS`).
 - `profile_image_key VARCHAR(40) NULL`(서버 생성 `소문자 UUID.jpg`), `profile_image_updated_at TIMESTAMPTZ NULL`.
 - `ck_users_profile_image_key`: `CHECK (profile_image_key IS NULL OR profile_image_key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$')`.
-- `ck_users_profile_image_pair`: `CHECK (num_nonnulls(profile_image_key, profile_image_updated_at) IN (0, 2))`(NULL 안전, AGENTS §8).
+- `ck_users_profile_image_pair`: `CHECK (num_nonnulls(profile_image_key, profile_image_updated_at) IN (0, 2))`(NULL 안전).
 - 파일 자체는 DB 밖(로컬 폴더). DB가 참조하지 않는 서버 형식 파일은 고아다.
 ### 13.3 V16 — 회원 탈퇴 감사 action (Y3)
-> **Y3 상태 (2026-12-16, Y3 DONE(2026-12-16 로컬 커밋 `feat: PY Y3 회원 탈퇴 및 탈퇴 경쟁 검증 (DONE)`, 해시는 `git log`)):** `V16__admin_audit_logs_account_withdrawal.sql` 작성(DROP → ADD 2문장, 기존 14개 + `ACCOUNT_WITHDRAWAL`), `soloproject_test`에만 적용(Flyway 체크섬 -1580764056). V1~V15 파일 SHA-256·체크섬 불변, 개발·수동 DB 미적용. 구현 전 TEST DB `pg_constraint` 재확인: `users(id)` 참조 FK 15개, 삭제 정책이 아래 표와 같음(테스트 `WithdrawalForeignKeyY3IntegrationTest#theAllowlist…`가 허용 목록 = 실제 FK를 매번 대조).
+> **Y3 상태:** `V16__admin_audit_logs_account_withdrawal.sql` 작성(DROP → ADD 2문장, 기존 14개 + `ACCOUNT_WITHDRAWAL`), 먼저 테스트 DB `soloproject_test`에 적용(Flyway 체크섬 -1580764056). V1~V15 파일 SHA-256·체크섬 불변. 구현 전 TEST DB `pg_constraint` 재확인: `users(id)` 참조 FK 15개, 삭제 정책이 아래 표와 같음(테스트 `WithdrawalForeignKeyY3IntegrationTest#theAllowlist…`가 허용 목록 = 실제 FK를 매번 대조).
 - `admin_audit_logs`의 `ck_admin_audit_logs_action`을 같은 이름으로 DROP → ADD하며 기존 목록에 `ACCOUNT_WITHDRAWAL`을 더한다. 기존 행 불변, `target_type`은 기존 `USER`를 쓴다. §12.3의 "V9에서 PX 전체 목록을 한 번에 정의" 서술은 PX 범위의 설명이며 이 교체는 PY의 의도된 변경이다.
 - 탈퇴 감사 행: `actor_user_id = NULL`, `target_type = 'USER'`, `target_id` = 삭제된 사용자 id(FK 없음, IDENTITY라 재사용 안 됨), `detail` = `source`·`role`·`userCreatedAt`·서버 생성 `requestId`만.
 - 탈퇴 시 테이블 처리(스키마 변경 없음):
@@ -531,4 +532,4 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 | `processed_events` | 사용자 참조 없음 | 변경 없음 |
 - Y3 구현 전 `pg_constraint`로 실제 FK 정의를 TEST DB에서 다시 확인하고, `users(id)`를 참조하는 FK 목록을 23503 처리 허용 목록과 맞춘다(SPEC §11.4).
 ### 13.4 P7-B
-- P7-B 초안의 거래 부분 인덱스 후보는 V16 뒤 번호로 미룬다(측정 근거가 있을 때만, 별도 승인).
+- P7-B 초안의 거래 부분 인덱스 후보는 V16 뒤 번호로 미룬다(측정 근거가 있을 때만).

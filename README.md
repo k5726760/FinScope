@@ -77,8 +77,9 @@ flowchart LR
 backend/     Spring Boot 서버. 기능별 패키지(transaction, importbatch, outbox, analysis, runway …)
 analytics/   FastAPI 분석 서버. app/domain에 분류, 이상 판정, 예측 규칙
 frontend/    Vue 화면. features에 기능별 화면, api에 요청과 응답 검사
-scripts/     검증 스크립트, 로컬 DB 준비(db), 성능 측정 도구(perf)
-docs/        설계, 성능 보고서, 검증 결과, 학습 문서
+scripts/     검증 스크립트, 로컬 DB 준비(db), 성능 측정 도구(perf, 측정한 PC의 경로로 고정)
+docs/        성능 보고서, 검증 결과, CSV 안내, 화면 이미지
+.github/     Ubuntu와 Windows에서 전체 검증을 돌리는 GitHub Actions 설정
 ```
 
 ## 데이터 처리 흐름
@@ -213,7 +214,7 @@ API 전체 목록과 상태 코드는 [API.md 11장](API.md)에 있습니다.
 
 - `verify.ps1`은 **실패**했습니다. Windows 스마트 앱 컨트롤이 서명 없는 `oxlint` 실행 파일을 막아 종료 코드 1로 끝났습니다. 보안 기능을 끄거나 검사를 빼지 않았습니다.
 - `verify.sh`는 같은 검사를 거치므로 최신 코드에서 **실행하지 않았습니다**.
-- ESLint, 타입 검사, 빌드는 따로 실행해 통과했지만 `oxlint`를 완전히 대신하지는 못합니다. GitHub Actions에서의 검증은 앞으로 검토할 항목입니다.
+- ESLint, 타입 검사, 빌드는 따로 실행해 통과했지만 `oxlint`를 완전히 대신하지는 못합니다. 막히지 않는 환경에서 전체 검증을 돌리려고 [GitHub Actions 설정](.github/workflows/verify.yml)을 작성했지만 **아직 실행하지 않았습니다**.
 - 건너뛴 17건은 성능 측정 12건, 실제 Python 연동 4건, 링크 권한이 필요한 1건입니다. Python 연동 4건은 따로 실행해 통과했습니다.
 - 잔액 계산은 계산기와 별개로 만든 식의 값과 비교했고, 동시성 테스트는 실제 PostgreSQL 연결 여러 개로 했습니다.
 
@@ -228,7 +229,7 @@ API 전체 목록과 상태 코드는 [API.md 11장](API.md)에 있습니다.
 | 수동 검증 데이터가 자동 테스트로 삭제됨 | 같은 테스트 DB를 수동 검증에도 사용 | DB를 나누고 삭제 직전에 대상과 보존 표식을 확인 |
 | 개발 DB에 승인하지 않은 마이그레이션이 적용됨 | 실행 작업이 의도와 다른 DB 설정을 사용 | Flyway 실행 전에 접속 대상과 승인 값을 확인 |
 
-사례별 원인과 검증 과정은 [트러블슈팅 문서](docs/learning/md)에 단계별로 있습니다.
+교착의 잠금 순서는 [SPEC.md](SPEC.md) 3.0절, CSV 분석 속도의 원인과 비교 방법은 [P8_IMPROVE.md](docs/performance/P8_IMPROVE.md)에 있습니다.
 
 ## 로컬 실행
 
@@ -307,9 +308,9 @@ pwsh -File .\scripts\verify.ps1
 
 **의존성 관리**
 - 화면 개발 도구의 의존성에서 `npm audit` 경고 5건(독립 권고 4개, moderate 3·low 1)이 확인됐습니다. 실행에 쓰는 의존성의 경고는 0건이었습니다.
-- 확인한 범위에서는 취약한 기능이 실행되는 경로를 찾지 못해 현재 버전을 유지했습니다. **해결된 것이 아니라 남은 위험을 받아들인 결정**입니다. 의존성을 바꾸거나, 새 권고가 나오거나, 외부 입력을 이 도구로 처리하게 되면 다시 판단합니다. 내용은 [검증 결과 5장](docs/testing/P8_FINAL_VERIFICATION.md)에 있습니다.
+- 확인한 범위에서는 취약한 기능이 실행되는 경로를 찾지 못해 현재 버전을 유지했습니다. **해결된 것이 아니라 남은 위험을 받아들인 결정**입니다. 의존성을 바꾸거나, 새 권고가 나오거나, 외부 입력을 이 도구로 처리하게 되면 다시 판단합니다. 내용은 [검증 보고서 7장](docs/testing/P8_FINAL_VERIFICATION.md)에 있습니다.
 
-**향후 과제**: GitHub Actions 검증, 깊은 페이지의 커서 조건, 대기가 많을 때의 Outbox 선점 인덱스, 업로드 완료 시각의 정확도 개선.
+**향후 과제**: GitHub Actions 첫 실행과 결과 확인, 깊은 페이지의 커서 조건, 대기가 많을 때의 Outbox 선점 인덱스, 업로드 완료 시각의 정확도 개선.
 
 ## 상세 문서
 
@@ -319,7 +320,13 @@ pwsh -File .\scripts\verify.ps1
 | [API.md](API.md) | API 요청, 응답, 상태 코드 |
 | [SCHEMA.md](SCHEMA.md) | 표, 제약, 인덱스 |
 | [DATASET.md](DATASET.md) | 분석 규칙을 확인한 데이터와 평가 |
-| [포트폴리오 요약](docs/portfolio/PORTFOLIO_SUMMARY.md) | 핵심 기능, 문제 해결, 성능 수치와 근거 |
 | [성능 보고서](docs/performance) | SQL, 부하, 개선 전후 측정 |
 | [최종 검증 결과](docs/testing/P8_FINAL_VERIFICATION.md) | 테스트, 실제 API 검증, 남은 위험 |
-| [학습 문서](docs/learning/md) | 단계별 기술 설명, 테스트, 면접, 트러블슈팅 |
+| [가짜 CSV 안내](docs/manual-test/p3/README.md) | 샘플 파일별 올리는 방법과 예상 결과 |
+| [외부 자료 고지](THIRD_PARTY_NOTICES.md) | 글꼴, 공개 데이터, 디자인 자료의 라이선스와 출처 |
+
+코드 주석과 커밋 메시지에는 `AGENTS.md`, `PLAN.md`, `HANDOFF.md`처럼 이 저장소에 없는 문서 이름이 나옵니다. 개발하면서 쓴 내부 작업 문서이며, 기능과 규칙은 위 문서만으로 볼 수 있습니다.
+
+## 라이선스
+
+직접 작성한 소스 코드와 문서에는 [MIT 라이선스](LICENSE)를 적용합니다. 글꼴은 각 글꼴의 라이선스를 따릅니다. **로고와 심볼, 기본 프로필 그림, 메뉴 아이콘, 첫 화면의 장면 이미지는 제작 출처를 확인하지 못해 MIT 적용 대상에서 제외했습니다.** 이 자료가 보이는 `docs/images`의 화면 이미지도 같습니다. 자세한 내용은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.

@@ -108,7 +108,7 @@ SELECT EXISTS (SELECT 1 FROM outbox_events
 
 정합성 SQL: baseline JDBC p50 2.59ms → D 0.13ms(EXPLAIN 1.39 → 0.12ms, Buffers 441 → 27). 그러나 예측 API p50은 baseline2 110.0 → D 109.6ms로 변동 범위 안이다. 현재 데이터(DEAD 5,005행)에서는 **필요성 낮음**. DEAD가 크게 쌓이는 운영 상황(정리 정책·복구 실패 누적)을 측정한 뒤 다시 판단한다.
 
-## 9. 추천 (적용은 별도 승인)
+## 9. 추천
 
 **추천: 2번 — 사용자별 PENDING·PROCESSING 부분 인덱스 1개 (후보 A)**
 
@@ -120,4 +120,4 @@ CREATE INDEX idx_outbox_user_pending ON outbox_events (user_id) WHERE status IN 
 - A를 C보다 권하는 이유: 성능 차이가 없고(0.04 vs 0.07ms), C는 SQL의 `event_type` 목록과 술어가 정확히 같아야만 쓰여 분석 이벤트 종류가 바뀌면 조용히 Seq Scan으로 돌아갈 위험이 있다. B는 키가 하나 더 길어 크기만 크고 이점이 없었다.
 - 중복 검토: A는 `idx_outbox_user_processing`(PROCESSING만)을 포함하는 범위다. 기존 인덱스를 지우거나 바꾸는 것은 relay 쿼리 계획 확인이 필요하므로 이번 추천에 넣지 않았다(relay 선점의 NOT EXISTS는 이번 측정에서 `idx_outbox_lease`를 썼다).
 - 한계: 대기 이벤트가 많은 사용자(같은 사용자 PENDING 수천 건)에서는 EXISTS가 첫 행에서 멈추므로 문제가 없다고 보지만 측정하지 않았다. 운영 분포·실제 Python·relay 동시 실행은 미검증.
-- V6 적용 순서 제안: 별도 승인 → V6 마이그레이션(위 DDL 하나) → `FlywayMigrationTest`·관련 통합 테스트·이 비교 측정 재실행 → 전체 회귀(P6-7).
+- V6 적용 순서 제안: V6 마이그레이션(위 DDL 하나) → `FlywayMigrationTest`·관련 통합 테스트·이 비교 측정 재실행 → 전체 회귀(P6-7).
