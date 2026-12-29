@@ -7,7 +7,7 @@
 - 금액: 원 단위 `BIGINT`. 소수가 생기는 계산 결과만 `NUMERIC`.
 - 상태값: `VARCHAR` + `CHECK` 제약 (PostgreSQL `ENUM` 타입은 값 추가·삭제가 번거로워서 쓰지 않음).
 - 사용자 데이터 FK는 `ON DELETE CASCADE` (회원 탈퇴 시 함께 삭제).
-  - (PY Y0, 2026-12-16 사용자 승인 명세, 미구현) 회원 탈퇴는 PY Y3에서 `DELETE FROM users` 물리 삭제로 구현한다. 사용자 데이터는 이 CASCADE, 운영 데이터 작성자는 아래 SET NULL 예외를 그대로 쓴다(§13.3).
+  - (PY Y0, 2026-12-16 사용자 승인 명세, 미구현 → 2026-12-16 Y3 구현 완료) 회원 탈퇴는 PY Y3에서 `DELETE FROM users` 물리 삭제로 구현한다. 사용자 데이터는 이 CASCADE, 운영 데이터 작성자는 아래 SET NULL 예외를 그대로 쓴다(§13.3).
   - **예외 (PX, 2026-12-09 X0 반영, V8~V11 구현, §12):** 운영 데이터의 작성자·행위자 FK(`notices.created_by`·`updated_by`, `maintenance_windows.created_by`·`updated_by`, `service_mode.updated_by`, `admin_audit_logs.actor_user_id`)는 `ON DELETE SET NULL`이다. 관리자가 탈퇴해도 공지·점검 기록·감사 기록은 남아야 하기 때문이다. 사용자 소유 데이터(`account_tokens` 포함)는 계속 CASCADE다.
 - 마이그레이션은 Flyway로 관리한다 (`V1__init.sql`부터).
 - `WHERE`가 붙은 UNIQUE(부분 유니크)는 테이블 제약이 아니라 `CREATE UNIQUE INDEX ... WHERE ...`로 만든다. PostgreSQL 테이블 제약 문법은 `WHERE`를 지원하지 않는다.
@@ -89,7 +89,8 @@
               FROM import_batches WHERE user_id = :user_id AND status = 'COMPLETED'
             UNION ALL
             SELECT daterange(transacted_on, transacted_on, '[]')
-              FROM transactions WHERE user_id = :user_id AND source = 'MANUAL' AND deleted_at IS NULL) x
+              FROM transactions WHERE user_id = :user_id AND source = 'MANUAL' AND deleted_at IS NULL
+               AND transacted_on BETWEEN :basis_start AND :basis_end) x
   )
   SELECT COALESCE(sum(upper(r) - lower(r)), 0) AS observed_days
     FROM coverage, unnest(coverage.m * datemultirange(daterange(:basis_start, :basis_end, '[]'))) AS r;
@@ -391,7 +392,7 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `balance_as_of`는 런웨이 시뮬레이션 시작일이자 분석 기준일이다. **`balance_as_of` 이전(당일 포함)의 거래는 `current_balance`에 이미 반영된 것으로 보고**, 시뮬레이션은 그다음 날부터 차감·가산한다. (SPEC §3.0, §3.D)
 - 이 문서는 **DB 테이블, 컬럼, 제약조건, 인덱스, 쿼리 패턴**의 기준이다. 다른 문서의 요약과 다르면 이 문서를 따르고, 정책 자체가 충돌하면 AGENTS.md §0의 절차를 따른다.
 ## 12. PX 예정 스키마 V7~V13 (2026-12-09 X0 명세 반영, **V7~V9 작성·TEST DB 적용(DONE), V10 작성·TEST DB 적용(X8 DONE), V11 작성·TEST DB 적용(X9 DONE), V12 작성·TEST DB 적용(X11 DONE), V13 작성·TEST DB 적용(X12 DONE)**) (2026-12-14 X12: 이전 머리말 "V12~V13 SQL 미작성"을 고쳤다)
-> 이 절은 PX 구현 때 만들 마이그레이션의 **명세**다. 실제 SQL 파일은 아직 없고 어떤 DB에도 적용하지 않았다. V1~V6은 수정하지 않는다. 모두 추가형 변경이며, 실패하면 다음 버전에서 고친다(forward fix, Flyway 커뮤니티판 undo 없음).
+> 이 절은 PX 구현 때 만들 마이그레이션의 **명세**다. 실제 SQL 파일은 아직 없고 어떤 DB에도 적용하지 않았다. V1~V6은 수정하지 않는다. 모두 추가형 변경이며, 실패하면 다음 버전에서 고친다(forward fix, Flyway 커뮤니티판 undo 없음). → (2026-12-29 P8-F 정리: V7~V13은 모두 작성돼 TEST DB와 수동 검증 DB에 적용됐다. "SQL 파일은 아직 없다"는 2026-12-09 명세 작성 때의 기록이다. 개발 DB의 적용 여부는 이번에 확인하지 않았다.)
 > **적용 순서:** 각 버전마다 테스트 DB(`FlywayMigrationTest`) → 수동 DB(`pg_dump -Fc` 백업 후 `-PmanualMigrationApproval=soloproject_manual:<버전>`) → 개발 DB(백업 후 별도 승인). **세 DB 적용은 각각 따로 승인한다**(일괄 승인으로 보지 않는다). DB 대상 보호(`DatabaseGuardMode`)·미승인 마이그레이션 차단·`TestDatabaseGuard`·파괴적 작업 보호는 그대로 둔다(AGENTS §9.4).
 > **코드와 같은 빌드:** 각 마이그레이션은 그 컬럼·값을 처리하는 코드와 같은 커밋에 넣는다. 마이그레이션이 적용된 DB에서는 그 빌드 이상만 기동한다. 특히 V12는 X11 코드, V13은 X12 코드와 함께 나간다(SPEC §10.10).
 > CHECK는 AGENTS §8 규칙대로 NULL에 안전하게 쓰고, 새 CHECK마다 NULL로 잘못된 행을 넣는 통합 테스트를 둔다.
@@ -502,8 +503,8 @@ outbox_events ─(event_id)→ processed_events   (FK 없음, 논리적 관계)
 - `ck_fp_expected_only_irregular`: `CHECK (pay_cycle = 'IRREGULAR' OR expected_monthly_income IS NULL)`.
 - 기존 행: `expected_monthly_income = NULL`이라 모두 만족한다.
 - (2026-12-14 X12 DONE·로컬 커밋: `V13__irregular_income.sql`) 컬럼 추가 1문장(NULL 허용, DEFAULT 없음) + 제약 추가 2문장(`ck_fp_expected_monthly_income`·`ck_fp_expected_only_irregular`) + 제약 교체 4문장(`ck_fp_pay_cycle`·`ck_fp_pay_cycle_fields` DROP·ADD 두 쌍), 모두 7문장이다. 데이터 UPDATE·백필·인덱스 변경 없음. `soloproject_test`에만 적용(체크섬 -1070917741), 개발·수동 DB 미적용, V1~V12 불변(V8 -1580981439, V9 -2098650743, V10 1807263998, V11 871991750, V12 1732097778). `ck_fp_expected_monthly_income`은 NULL을 통과시키는데 NULL = 미입력이 의도한 값이라 COALESCE를 쓰지 않는다(AGENTS §8, NULL 행 거부·허용은 `SchemaConstraintTest$FinancialProfiles` V13 3건). 알림 payload의 `budget_basis`는 JSONB 키라 마이그레이션이 필요 없다.
-## 13. PY 예정 스키마 V14~V16 (2026-12-16 Y0 최종 명세, **미작성·미적용**)
-> V1~V13은 바꾸지 않는다. 각 V는 해당 기능 코드와 같은 커밋으로 나간다(SPEC §10.10). 적용은 `soloproject_test`만이고 개발·수동 DB 적용은 별도 승인이다(AGENTS §9.4). 새 Flyway clean·TRUNCATE·DROP 경로는 없다(8 그대로). 설계 `docs/design/PY_ACCOUNT_PROFILE_WITHDRAWAL_DESIGN.md`(v3) §9.
+## 13. PY 예정 스키마 V14~V16 (2026-12-16 Y0 최종 명세, **미작성·미적용**) → **2026-12-16 V14~V16 작성·적용 완료**
+> V1~V13은 바꾸지 않는다. 각 V는 해당 기능 코드와 같은 커밋으로 나간다(SPEC §10.10). 적용은 `soloproject_test`만이고 개발·수동 DB 적용은 별도 승인이다(AGENTS §9.4). 새 Flyway clean·TRUNCATE·DROP 경로는 없다(8 그대로). 설계 `docs/design/PY_ACCOUNT_PROFILE_WITHDRAWAL_DESIGN.md`(v3) §9. → (2026-12-29 P8-F 정리: V14(닉네임)·V15(프로필 사진)·V16(탈퇴 감사)은 2026-12-16 TEST DB, 2026-12-17 수동 검증 DB에 적용됐다. 현재 마이그레이션은 V1~V16이다.)
 ### 13.1 V14 — `users` 닉네임·프로필 버전 (Y1)
 > **Y1 상태 (2026-12-16):** `V14__users_nickname.sql` 작성(ALTER TABLE 4문장, 아래 정의 그대로), `soloproject_test`에만 적용(Flyway 체크섬 1933445726). V1~V13 파일 SHA-256·체크섬 불변, 개발·수동 DB 미적용, V15·V16 미작성. 13자 이상은 CHECK보다 먼저 컬럼 타입 `VARCHAR(12)`가 거부한다(SQLSTATE 22001). 닉네임 인덱스 없음(중복 허용). Y1 DONE(2026-12-16 로컬 커밋 `feat: PY Y1 닉네임 및 내 정보 수정 API 구현 (DONE)`, 해시는 `git log`).
 - `nickname VARCHAR(12) NULL`, `profile_version BIGINT NOT NULL DEFAULT 0`.

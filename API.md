@@ -149,9 +149,10 @@
    LIMIT :limit + 1;
   ```
   `limit + 1`건을 읽어 한 건이 더 있으면 `hasNext = true`. 인덱스는 SCHEMA §5 `idx_tx_user_date (user_id, transacted_on DESC, id DESC)`.
+  - **(2026-12-29 P8-F 정정, 코드 대조)** 거래 목록의 실제 조건은 위 행 비교가 아니라 `transacted_on < :d OR (transacted_on = :d AND id < :id)`다(`TransactionQueryService`, JPQL). 결과는 같지만 PostgreSQL이 커서 위치를 인덱스 시작점으로 쓰지 못해 앞 행을 읽고 버린다. 거래 10만 건 회원의 95% 지점에서 SQL만 11.0ms였고, 행 비교로 바꾸면 0.03ms였다(P8-B 실험, 제품 미적용). 첫 페이지와 앞쪽 페이지에는 차이가 거의 없다(`docs/performance/P8_SQL.md`).
 - 커서에는 필터가 들어가지 않는다. 다음 페이지를 요청할 때도 **같은 필터를 다시 보낸다**. 필터를 바꾸면 커서 없이 첫 페이지부터 조회한다.
 - 커서를 해석할 수 없으면 `400 INVALID_REQUEST`(`errors[].field = "cursor"`). 커서를 조작해도 쿼리에 `user_id` 조건이 있어 다른 사용자의 데이터는 보이지 않으므로 서명하지 않는다.
-- offset을 쓰지 않는 이유: 조회 중에 새 거래가 적재되면 offset 방식은 같은 행을 두 번 보여주거나 건너뛴다. 뒤 페이지로 갈수록 느려지기도 한다.
+- offset을 쓰지 않는 이유: 조회 중에 새 거래가 적재되면 offset 방식은 같은 행을 두 번 보여주거나 건너뛴다. 뒤 페이지로 갈수록 느려지기도 한다. (2026-12-29 P8-F: 위와 같은 지점에서 offset 방식은 91.4ms였다. 현재 커서도 깊은 페이지에서 느려지지만 offset보다는 빠르다.)
 - **커서 방식이 보장하는 것과 못 하는 것**
   - 보장: 조회 중에 다른 행이 추가돼도 **이미 본 행이 다시 나오지 않는다**. 각 페이지는 정렬 키로 이어지기 때문이다.
   - 못 함: 조회 도중 수동 거래의 **거래일이 바뀌면**(§4.4 수정) 그 행은 한 번 더 보이거나 빠질 수 있고, 아직 보지 않은 위치에 새 행이 끼어들면 그 행은 뒤 페이지에 나온다. 삭제된 행은 다음 페이지부터 빠진다.
@@ -195,7 +196,7 @@
 {"userId":1,"email":"demo@example.com","createdAt":"2026-11-24T15:31:00+09:00"}
 ```
 - 이미 있는 이메일(대소문자 무시): `409 EMAIL_ALREADY_EXISTS`
-- **(PY Y0, 2026-12-16 사용자 승인 명세, 미구현)** Y1부터 선택 필드 `nickname`을 받는다. 누락·`null`·앞뒤 공백 제거 후 빈 문자열이면 미등록(`NULL`), 값이 있으면 §10.2 규칙(위반 시 `400 INVALID_REQUEST`·`field = nickname`, 사용자 생성 안 함). 다른 미지원 필드는 계속 `400`이고 응답(3필드)·`409`·점검 차단은 그대로다.
+- **(PY Y0, 2026-12-16 사용자 승인 명세, 미구현 → 2026-12-16 Y1 구현 완료)** Y1부터 선택 필드 `nickname`을 받는다. 누락·`null`·앞뒤 공백 제거 후 빈 문자열이면 미등록(`NULL`), 값이 있으면 §10.2 규칙(위반 시 `400 INVALID_REQUEST`·`field = nickname`, 사용자 생성 안 함). 다른 미지원 필드는 계속 `400`이고 응답(3필드)·`409`·점검 차단은 그대로다.
 #### `POST /api/v1/auth/login` — 로그인 (인증 불필요)
 ```json
 {"email":"demo@example.com","password":"Passw0rd!demo"}
@@ -210,7 +211,7 @@
 {"userId":1,"email":"demo@example.com","createdAt":"2026-11-24T15:31:00+09:00"}
 ```
 - **(PX X1, 2026-12-10 구현)** 응답에 `role`(`"ROLE_USER"`·`"ROLE_ADMIN"`)과 `emailVerified`(boolean)를 추가한다(추가형). 계정 관련 PX API는 §9.2.
-- **(PY Y0, 2026-12-16 사용자 승인 명세, 미구현)** 응답 본문에 `nickname`(문자열\|`null`)·`hasProfileImage`(boolean)·`profileImageUpdatedAt`(KST 초 단위\|`null`)을, 헤더에 `ETag: "<profileVersion>"`을 추가한다(추가형, 기존 필드 불변, §10).
+- **(PY Y0, 2026-12-16 사용자 승인 명세, 미구현 → 2026-12-16 Y1·Y2 구현 완료)** 응답 본문에 `nickname`(문자열\|`null`)·`hasProfileImage`(boolean)·`profileImageUpdatedAt`(KST 초 단위\|`null`)을, 헤더에 `ETag: "<profileVersion>"`을 추가한다(추가형, 기존 필드 불변, §10).
 ## 3. 재무 프로필
 #### `GET /api/v1/me/financial-profile`
 - `200 OK`, `ETag: "3"`
@@ -512,7 +513,7 @@
 | `lowConfidence`·`source`·`fallbackReason`·`degraded`·`analysisIntegrity`·`forecastRefreshFailed`·`generatedAt`·`computedAt` | 결과 | §5.0 | §5.0 |
 | `staleBalance` | 프로필 | `balanceAsOf`가 오늘보다 35일 넘게 지났는지 | 없음 |
 
-**예시 1 — `ANALYTICS`** (D1 데모 프로필의 기존 예시 값, DATASET.md §7. `fixedSchedule`은 9개 중 첫 항목만. D1 실제 실행 재현은 G5 전이라 미검증)
+**예시 1 — `ANALYTICS`** (D1 데모 프로필의 기존 예시 값, DATASET.md §7. `fixedSchedule`은 9개 중 첫 항목만. 당시 "D1 실제 실행 재현은 G5 전이라 미검증". → 2026-12-08 평가 도구로 고정비 합계·일평균·예상 지출을 다시 확인함, DATASET §2.11~§2.13)
 ```json
 {
   "asOfDate": "2019-10-01",
@@ -691,8 +692,8 @@
 - 하루 판정 순서는 SPEC §3.D(변동비 → 고정비 → 급여 전 부족·최저 잔액 판정 → 급여 → 하루 종료 회복·종료 잔액)를 따른다. 같은 날 부족과 회복이 함께 생길 수 있다.
 - `minBalance`·`endBalance`는 정확한 내부 잔액을 0 방향으로 버린 표시값이다(SPEC §2.3). 부족·회복 판정은 표시값이 아니라 내부 값으로 한다. 내부 잔액 −0.40원은 표시 `0`이 될 수 있다.
 - `forecast`는 §5.0 품질 객체다. 런웨이 계산에 쓴 예측의 출처·품질만 담고, 고정비 일정·일평균 같은 예측 상세는 담지 않는다(상세는 §5.1).
-- 예시 값은 §3 프로필(잔액 5,000,000원, 2주 급여)의 DATASET.md §7 값이다. `monthlyBalances`는 60개 중 첫 달만 적었다. 이 값은 P6 정확 누적 규칙의 실제 실행 결과가 아니며 D1 재현은 G5 전이라 미검증이다.
-- 같은 프로필에서 잔액만 300,000원이면 `status = "CASH_SHORTAGE"`, `shortageDate = "2019-10-02"`, `recoveryDate = "2019-10-11"`, `minBalance = -1592747`이 된다(DATASET.md §7, 같은 이유로 미검증).
+- 예시 값은 §3 프로필(잔액 5,000,000원, 2주 급여)의 DATASET.md §7 값이다. `monthlyBalances`는 60개 중 첫 달만 적었다. 이 값은 P6 정확 누적 규칙의 실제 실행 결과가 아니며 D1 재현은 G5 전이라 미검증이다. → (2026-12-29 P8-F 정리: 2026-12-08 D1 옵트인 검증(DATASET §2.13)에서 상태·날짜·순현금흐름은 이 예시와 같았고, `minBalance`는 현재 계약(급여 직전 잔액 기준)으로 `3079208`이다. 예시의 `3107252`는 급여일 전날 하루 끝을 기준으로 한 과거 값이다.)
+- 같은 프로필에서 잔액만 300,000원이면 `status = "CASH_SHORTAGE"`, `shortageDate = "2019-10-02"`, `recoveryDate = "2019-10-11"`, `minBalance = -1592747`이 된다(DATASET.md §7, 같은 이유로 미검증). → (2026-12-29 P8-F 정리: 같은 검증에서 상태·부족일·회복일은 같고 현재 계약의 `minBalance`는 `-1620792`다.)
 - 오류는 §5.0 표와 같다. 예측 이후 프로필이 바뀌었으면 `409 DATA_CHANGED`.
 - **(PX X12, 2026-12-14 구현, X12 DONE 2026-12-14 로컬 커밋)** 응답에 `incomeBasis`(항상 `"CONFIRMED"`), `expectedMonthlyIncome`, `expectedNetCashflow`(= `expectedMonthlyIncome` − `longTermMonthlyExpense`, 예상값이 null이거나 `IRREGULAR`이 아니면 null)를 추가했다(추가형, §9.5). 상태·날짜·잔액은 확정 소득만으로 계산하고 이 값으로 상태를 바꾸지 않는다. §5.3 응답에도 같고, §5.4 `newRunway`에는 넣지 않는다.
 ### 5.3 `POST /api/v1/me/runway/simulations` — 가정값으로 런웨이 계산 (저장 안 함)
@@ -705,7 +706,7 @@
   "payAnchorDate": null
 }
 ```
-- `200 OK`, 본문은 §5.2와 같다(`forecast` 품질 객체 포함). 위 예시(잔액 5,000,000원 유지 시 `currentBalance`를 빼고 보냄)는 `DEPLETING`, `depletionDate = "2020-01-24"`, `runwayDays = 115`, `runwayMonths = "3.7"`이다(DATASET.md §7 "급여 감소", 미검증).
+- `200 OK`, 본문은 §5.2와 같다(`forecast` 품질 객체 포함). 위 예시(잔액 5,000,000원 유지 시 `currentBalance`를 빼고 보냄)는 `DEPLETING`, `depletionDate = "2020-01-24"`, `runwayDays = 115`, `runwayMonths = "3.7"`이다(DATASET.md §7 "급여 감소", 미검증). → (2026-12-29 P8-F 정리: DATASET §2.13에서 소진일·일수·개월 수가 같음을 확인했다.)
 
 **요청 규칙** (2026-12-01 P6-0 결정 ⑥·N9 사용자 승인, SPEC §3.D "가정값 시뮬레이션 입력")
 
@@ -1001,8 +1002,8 @@
   - Python: Pydantic 모델(`extra="forbid"`)로 §7 예시 JSON을 그대로 파싱하는 pytest를 둔다.
   - Java: `AnalyticsClient` 테스트에서 WireMock이 §7 예시 응답을 돌려주게 하고, 내부 DTO로 파싱되는지 확인한다. 요청 본문이 snake_case인지 검사한다.
 - 이 문서의 JSON 예시를 바꾸면 위 테스트의 fixture도 함께 바꾼다.
-## 9. PX 추가 API (2026-12-09 X0 명세 반영, **X1~X12 DONE, X13~ 미구현**)
-> X1~X8 엔드포인트는 구현됐고(DONE), X9 엔드포인트도 2026-12-13 구현됐다(DONE·로컬 커밋). X10(리팩터링)·X11(소득 유형 3종)은 2026-12-14 로컬 커밋으로 DONE이고, X12(비정기 소득·유형 전환)도 2026-12-14 로컬 커밋으로 DONE이다(커밋 전 소득 유형 전환 6×6 검증 보완). X13 이후 항목은 아직 구현되지 않았다. (2026-12-14 X12: 이전 머리말 "X10~ 미구현"이 X10·X11 DONE을 반영하지 못해 고쳤다) 정책은 SPEC §10, DB는 SCHEMA §12가 기준이다. 모든 새 요청 DTO는 알 수 없는 필드를 거부하는 엄격 DTO(§1.5 F7 방식)로 등록한다. 오류는 SPEC §6 코드만 쓴다. 이메일·토큰·비밀번호는 로그와 오류 메시지에 남기지 않는다. 표의 "점검"은 실제 점검 모드(`ON`·`UNKNOWN`)에서 허용(○)·차단(×)이다(SPEC §10.7). "인증 메일"은 X6 이후 이메일 미인증 사용자 허용 여부다.
+## 9. PX 추가 API (2026-12-09 X0 명세 반영, **X1~X12 DONE, X13~ 미구현**) → **2026-12-15 X13·X14까지 DONE**
+> X1~X8 엔드포인트는 구현됐고(DONE), X9 엔드포인트도 2026-12-13 구현됐다(DONE·로컬 커밋). X10(리팩터링)·X11(소득 유형 3종)은 2026-12-14 로컬 커밋으로 DONE이고, X12(비정기 소득·유형 전환)도 2026-12-14 로컬 커밋으로 DONE이다(커밋 전 소득 유형 전환 6×6 검증 보완). X13 이후 항목은 아직 구현되지 않았다. (2026-12-14 X12: 이전 머리말 "X10~ 미구현"이 X10·X11 DONE을 반영하지 못해 고쳤다) 정책은 SPEC §10, DB는 SCHEMA §12가 기준이다. 모든 새 요청 DTO는 알 수 없는 필드를 거부하는 엄격 DTO(§1.5 F7 방식)로 등록한다. 오류는 SPEC §6 코드만 쓴다. 이메일·토큰·비밀번호는 로그와 오류 메시지에 남기지 않는다. 표의 "점검"은 실제 점검 모드(`ON`·`UNKNOWN`)에서 허용(○)·차단(×)이다(SPEC §10.7). "인증 메일"은 X6 이후 이메일 미인증 사용자 허용 여부다. (2026-12-29 P8-F 정리: X13·X14는 2026-12-15 DONE이며 이 절의 API는 모두 구현돼 있다. 지금 상태의 전체 목록은 §11이다.)
 ### 9.1 공통
 - 인증: 기존 JWT + `ver` 클레임(§2.1). 응답 구분 401 → 점검 503 → 403 → 404는 SPEC §10.1.
 - 새 오류 응답: `403 FORBIDDEN`, `403 EMAIL_NOT_VERIFIED`, `429 TOO_MANY_REQUESTS`(`Retry-After`), `503 SERVICE_MAINTENANCE`(조건부 `Retry-After`), `503 SERVICE_STATUS_UNAVAILABLE`(`Retry-After: 30`), `503 RESOURCE_BUSY`(`Retry-After: 5`), `400 INVALID_TOKEN`, `400 CURRENT_PASSWORD_MISMATCH`, `400 TARGET_EMAIL_NOT_VERIFIED`, `409 LAST_ADMIN_REQUIRED`, `409 NOTICE_PIN_LIMIT_EXCEEDED` (2026-12-09 Q1~Q8·U1 확정, SPEC §6). 본문은 기존 공통 형식이고 `errors`는 입력 검증 실패에만 있다.
@@ -1053,7 +1054,7 @@
 - `grantedAt`은 마지막 `ROLE_GRANT`·`BOOTSTRAP_PROMOTE` 감사 기록 시각이다(감사 기록이 없으면 `null`).
 - 관리자용 사용자 검색·목록 API, 다른 사용자의 금융 데이터 API는 없다(D15, SPEC §10.5).
   - (2026-12-26) 회원 번호 하나를 확인하는 위 `GET /api/v1/admin/users/{userId}`만 예외로 추가했다. 권한 부여 대상을 확인하는 용도이고, 부여 때 `PUT …/role`이 다시 검증한다.
-- (PY Y0, 2026-12-16 사용자 승인 명세, 미구현) Y1부터 `GET /api/v1/admin/admins` 항목에 `nickname`(문자열\|`null`)을 보조 정보로 추가한다(`{"userId","email","nickname","grantedAt"}`). 권한 판정·대상 지정에 쓰지 않으며 사용자 검색·전체 목록 API는 계속 없다. Y3부터 `GET /api/v1/admin/audit-logs`에 `ACCOUNT_WITHDRAWAL` action이 나타난다(§10.4).
+- (PY Y0, 2026-12-16 사용자 승인 명세, 미구현 → 2026-12-16 Y1(닉네임)·Y3(탈퇴 감사) 구현 완료) Y1부터 `GET /api/v1/admin/admins` 항목에 `nickname`(문자열\|`null`)을 보조 정보로 추가한다(`{"userId","email","nickname","grantedAt"}`). 권한 판정·대상 지정에 쓰지 않으며 사용자 검색·전체 목록 API는 계속 없다. Y3부터 `GET /api/v1/admin/audit-logs`에 `ACCOUNT_WITHDRAWAL` action이 나타난다(§10.4).
 - (X7 2026-12-11 DONE) 세부:
   - 역할 변경 요청의 `role`이 없거나 두 값 밖이면 `400 INVALID_REQUEST`(`errors[].field = role`). 경로 `userId` 형식 오류도 `400`. 바뀐 경우에만 대상의 `token_version`이 오르고(기존 토큰 401) 감사 1건이 남는다. `503 RESOURCE_BUSY`는 `Retry-After: 5`, 자동 재시도 없음.
   - `GET /api/v1/admin/admins`: `userId` 오름차순. `grantedAt`은 KST 초 단위이고 감사 기록이 없으면 `null`.
@@ -1171,3 +1172,120 @@
 - `429`는 둘 중 하나다. ① 확인 시도 사용자별 15분 10회(결과와 관계없이 셈) ② 현재 비밀번호 불일치 사용자별 15분 5회(비밀번호 변경·탈퇴와 합산). 넘으면 비밀번호를 비교하지 않는다.
 - DB·토큰·세션·감사 기록·파일을 바꾸지 않는다. `204`는 탈퇴 권한이 아니며 탈퇴 요청(§10.4)은 비밀번호를 포함한 모든 조건을 다시 확인한다.
 - Vue: 탈퇴 창의 [다음]에서만 부른다. 연결 오류·`5xx`는 "확인하지 못함"이고 탈퇴 결과 불명이 아니다. 자동으로 다시 보내지 않는다.
+
+## 11. 현재 API 전체 목록 (2026-12-29 P8-F, 코드 대조)
+> 운영 엔드포인트 61개를 실제 코드와 맞춘 목록이다. 경로·메서드는 실행 중인 서버의 OpenAPI, 권한은 `EndpointAccessPolicyIntegrationTest`의 61개 분류, 오류 코드는 컨트롤러와 서비스가 던지는 `ErrorCode`를 근거로 했다. 요청·응답 필드는 "설명" 열의 절에 있다. 앞 절의 단계별 개수(50, 55, 58, 60개 등)는 당시 기록이고 지금 개수는 이 절이 기준이다.
+### 11.1 여러 API에 공통인 상태 코드
+표에는 아래 공통 코드를 다시 적지 않는다.
+
+| 상태 | 코드 | 언제 |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | 본문·쿼리·헤더 형식이 틀리거나 경로의 번호가 숫자가 아님. 받는 값이 없는 API에는 해당하지 않는다 |
+| 401 | `UNAUTHORIZED` | 공개 API를 제외하고 토큰이 없거나 만료·위조·무효화됨. 로그인 실패는 `INVALID_CREDENTIALS`로 표에 적었다 |
+| 403 | `EMAIL_NOT_VERIFIED` | "이메일 인증" 권한 API를 미인증 회원이 호출 |
+| 403 | `FORBIDDEN` | 관리자 API를 일반 회원이 호출 |
+| 404 | `RESOURCE_NOT_FOUND` | 없는 경로. 자료가 없거나 남의 자료인 경우는 표에 적었다 |
+| 405, 415 | `INVALID_REQUEST` | 지원하지 않는 메서드, `Content-Type` |
+| 503 | `SERVICE_MAINTENANCE`, `SERVICE_STATUS_UNAVAILABLE` | "점검 중 차단" API와 회원가입. 점검 중이거나 점검 상태를 확인하지 못함 |
+| 500 | `INTERNAL_ERROR` | 예상하지 못한 오류. 내부 메시지는 응답에 넣지 않는다 |
+
+### 11.2 권한별 목록
+
+**공개 — 12개** 로그인 없이 호출한다. 토큰을 보내도 권한이 늘지 않는다.
+
+| API | 성공 | API별 오류 | 설명 |
+|---|---|---|---|
+| `POST /api/v1/auth/login` | 200 | 400 `INVALID_REQUEST`, 401 `INVALID_CREDENTIALS`, 429 `TOO_MANY_REQUESTS` | §2.4 |
+| `POST /api/v1/auth/signup` | 201 | 400 `INVALID_REQUEST`, 409 `EMAIL_ALREADY_EXISTS` | §2.4 |
+| `GET /api/v1/categories` | 200 | — | §4.5 |
+| `POST /api/v1/auth/email-verification/confirm` | 204 | 400 `INVALID_TOKEN`·`INVALID_REQUEST`, 429 `TOO_MANY_REQUESTS`, 503 `RESOURCE_BUSY` | §9.2 |
+| `POST /api/v1/auth/password-reset/confirm` | 204 | 400 `INVALID_TOKEN`·`INVALID_REQUEST`, 429 `TOO_MANY_REQUESTS`, 503 `RESOURCE_BUSY` | §9.2 |
+| `POST /api/v1/auth/password-reset/request` | 202 | 400 `INVALID_REQUEST`, 429 `TOO_MANY_REQUESTS` | §9.2 |
+| `POST /api/v1/auth/password-reset/verification` | 204 | 400 `INVALID_TOKEN`·`INVALID_REQUEST`, 429 `TOO_MANY_REQUESTS` | §9.2 |
+| `GET /api/v1/maintenance` | 200 | — | §9.4 |
+| `GET /api/v1/notices` | 200 | 400 `INVALID_REQUEST` | §9.4 |
+| `GET /api/v1/notices/{id}` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND` | §9.4 |
+| `GET /api/v1/service-status` | 200 | — | §9.4 |
+| `GET /api/health` | 200 | — | §11.3 |
+
+**로그인, 이메일 인증 전에도 가능, 점검 중에도 가능 — 3개**
+
+| API | 성공 | API별 오류 | 설명 |
+|---|---|---|---|
+| `GET /api/v1/me` | 200 | — | §2.4, 10.1 |
+| `POST /api/v1/me/logout-all` | 204 | 503 `RESOURCE_BUSY` | §9.2 |
+| `PUT /api/v1/me/password` | 204 | 400 `CURRENT_PASSWORD_MISMATCH`·`INVALID_REQUEST`, 409 `CONCURRENT_MODIFICATION`, 429 `TOO_MANY_REQUESTS`, 503 `RESOURCE_BUSY` | §9.2 |
+
+**로그인, 이메일 인증 전에도 가능, 점검 중에도 가능(인증 메일 재요청) — 1개**
+
+| API | 성공 | API별 오류 | 설명 |
+|---|---|---|---|
+| `POST /api/v1/auth/email-verification/request` | 202·204 | 429 `TOO_MANY_REQUESTS`, 503 `RESOURCE_BUSY` | §9.2 |
+
+**로그인, 이메일 인증 전에도 가능, 점검 중 차단 — 5개**
+
+| API | 성공 | API별 오류 | 설명 |
+|---|---|---|---|
+| `PATCH /api/v1/me` | 200 | 400 `INVALID_REQUEST`, 409 `CONCURRENT_MODIFICATION`, 503 `RESOURCE_BUSY` | §10.2 |
+| `GET /api/v1/me/profile-image` | 200·204 | — | §10.3 |
+| `DELETE /api/v1/me/profile-image` | 200 | 400 `INVALID_REQUEST`, 409 `CONCURRENT_MODIFICATION`, 503 `RESOURCE_BUSY` | §10.3 |
+| `POST /api/v1/me/withdrawal` | 204 | 400 `CURRENT_PASSWORD_MISMATCH`·`INVALID_REQUEST`, 409 `LAST_ADMIN_REQUIRED`·`CONCURRENT_MODIFICATION`, 429 `TOO_MANY_REQUESTS`, 503 `RESOURCE_BUSY` | §10.4 |
+| `POST /api/v1/me/password-verification` | 204 | 400 `CURRENT_PASSWORD_MISMATCH`·`INVALID_REQUEST`, 429 `TOO_MANY_REQUESTS` | §10.6 |
+
+**로그인 + 이메일 인증, 점검 중 차단 — 21개** 자기 데이터만 다룬다.
+
+| API | 성공 | API별 오류 | 설명 |
+|---|---|---|---|
+| `GET /api/v1/me/financial-profile` | 200 | 404 `RESOURCE_NOT_FOUND` | §3 |
+| `PUT /api/v1/me/financial-profile` | 200·201 | 400 `INVALID_REQUEST`, 409 `CONCURRENT_MODIFICATION` | §3 |
+| `POST /api/v1/me/imports` | 200·202 | 400 `INVALID_REQUEST`·`INVALID_FILE_FORMAT`, 409 `IMPORT_IN_PROGRESS`·`IDEMPOTENCY_KEY_REUSED`, 413 `FILE_TOO_LARGE` | §4.1 |
+| `GET /api/v1/me/imports/{importId}` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND` | §4.2 |
+| `GET /api/v1/me/imports` | 200 | 400 `INVALID_REQUEST` | §4.3 |
+| `GET /api/v1/me/transactions` | 200 | 400 `INVALID_REQUEST` | §4.4 |
+| `POST /api/v1/me/transactions` | 201 | 400 `INVALID_REQUEST`, 409 `IDEMPOTENCY_KEY_REUSED` | §4.4 |
+| `GET /api/v1/me/transactions/{transactionId}` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND` | §4.4 |
+| `PATCH /api/v1/me/transactions/{transactionId}` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 409 `CONCURRENT_MODIFICATION`·`TRANSACTION_NOT_EDITABLE` | §4.4 |
+| `DELETE /api/v1/me/transactions/{transactionId}` | 204 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 409 `CONCURRENT_MODIFICATION`·`TRANSACTION_NOT_EDITABLE` | §4.4 |
+| `PATCH /api/v1/me/transactions/{transactionId}/expense-type` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 409 `CONCURRENT_MODIFICATION` | §4.4 |
+| `GET /api/v1/me/forecast` | 200 | 409 `DATA_CHANGED`, 422 `PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, 503 `ANALYSIS_IN_PROGRESS` | §5.1 |
+| `GET /api/v1/me/runway` | 200 | 409 `DATA_CHANGED`, 422 `PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, 503 `ANALYSIS_IN_PROGRESS` | §5.2 |
+| `POST /api/v1/me/runway/simulations` | 200 | 400 `INVALID_REQUEST`, 409 `DATA_CHANGED`, 422 `PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, 503 `ANALYSIS_IN_PROGRESS` | §5.3 |
+| `POST /api/v1/me/income-simulations` | 200 | 400 `INVALID_REQUEST`, 409 `DATA_CHANGED`, 422 `PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, 503 `ANALYSIS_IN_PROGRESS` | §5.4 |
+| `GET /api/v1/me/spending/summary` | 200 | 400 `INVALID_REQUEST`, 422 `AMOUNT_OUT_OF_RANGE` | §5.6 |
+| `GET /api/v1/me/spending/anomalies` | 200 | 400 `INVALID_REQUEST` | §5.7 |
+| `GET /api/v1/me/budget/daily` | 200 | 409 `DATA_CHANGED`, 422 `PROFILE_REQUIRED`·`INSUFFICIENT_TRANSACTION_DATA`·`AMOUNT_OUT_OF_RANGE`, 503 `ANALYSIS_IN_PROGRESS` | §5.8 |
+| `GET /api/v1/me/alerts` | 200 | 400 `INVALID_REQUEST` | §6 |
+| `PATCH /api/v1/me/alerts/{alertId}/read` | 204 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND` | §6 |
+| `PUT /api/v1/me/profile-image` | 200 | 400 `INVALID_REQUEST`, 409 `CONCURRENT_MODIFICATION`, 413 `FILE_TOO_LARGE`, 429 `TOO_MANY_REQUESTS`, 503 `RESOURCE_BUSY` | §10.3 |
+
+**관리자(`ROLE_ADMIN`) — 19개** 점검 중에도 쓸 수 있다.
+
+| API | 성공 | API별 오류 | 설명 |
+|---|---|---|---|
+| `GET /api/v1/admin/admins` | 200 | — | §9.3 |
+| `GET /api/v1/admin/audit-logs` | 200 | 400 `INVALID_REQUEST` | §9.3 |
+| `GET /api/v1/admin/ops/summary` | 200 | — | §9.3 |
+| `GET /api/v1/admin/users/{userId}` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 429 `TOO_MANY_REQUESTS` | §9.3 |
+| `PUT /api/v1/admin/users/{userId}/role` | 200 | 400 `INVALID_REQUEST`·`TARGET_EMAIL_NOT_VERIFIED`, 404 `RESOURCE_NOT_FOUND`, 409 `LAST_ADMIN_REQUIRED`, 503 `RESOURCE_BUSY` | §9.3 |
+| `GET /api/v1/admin/maintenance-windows` | 200 | 400 `INVALID_REQUEST` | §9.4 |
+| `POST /api/v1/admin/maintenance-windows` | 201 | 400 `INVALID_REQUEST` | §9.4 |
+| `GET /api/v1/admin/maintenance-windows/{id}` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND` | §9.4 |
+| `PUT /api/v1/admin/maintenance-windows/{id}` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 409 `CONCURRENT_MODIFICATION` | §9.4 |
+| `POST /api/v1/admin/maintenance-windows/{id}/cancel` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 409 `CONCURRENT_MODIFICATION` | §9.4 |
+| `GET /api/v1/admin/notices` | 200 | 400 `INVALID_REQUEST` | §9.4 |
+| `POST /api/v1/admin/notices` | 201 | 400 `INVALID_REQUEST` | §9.4 |
+| `GET /api/v1/admin/notices/{id}` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND` | §9.4 |
+| `PUT /api/v1/admin/notices/{id}` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 409 `CONCURRENT_MODIFICATION`·`NOTICE_PIN_LIMIT_EXCEEDED` | §9.4 |
+| `DELETE /api/v1/admin/notices/{id}` | 204 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 409 `CONCURRENT_MODIFICATION` | §9.4 |
+| `POST /api/v1/admin/notices/{id}/publish` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 409 `CONCURRENT_MODIFICATION`·`NOTICE_PIN_LIMIT_EXCEEDED` | §9.4 |
+| `POST /api/v1/admin/notices/{id}/unpublish` | 200 | 400 `INVALID_REQUEST`, 404 `RESOURCE_NOT_FOUND`, 409 `CONCURRENT_MODIFICATION` | §9.4 |
+| `GET /api/v1/admin/service-mode` | 200 | — | §9.4 |
+| `PUT /api/v1/admin/service-mode` | 200 | 400 `INVALID_REQUEST`, 409 `CONCURRENT_MODIFICATION` | §9.4 |
+
+- 번호가 숫자가 아닌 경로와 형식이 틀린 거래 삭제 `If-Match`는 `400`이다. 회원가입과, `/api/v1/me` 아래에서 내 정보 조회·모든 기기 로그아웃·비밀번호 변경을 뺀 26개는 점검 중 `503`이다. 2026-12-29에 Swagger에도 빠진 설명을 채웠고 `MaintenanceOpenApiContractIntegrationTest`가 실제 차단 규칙과 비교한다.
+- `503 ANALYTICS_UNAVAILABLE`은 코드에 정의돼 있지만 지금 구조에서는 나오지 않는다. 분석 서버가 멈추면 저장된 스냅샷이나 단순 평균으로 `200`을 주고, 앞 단계 분석이 끝나지 않았으면 `503 ANALYSIS_IN_PROGRESS`를 준다.
+- `GET /api/v1/me/profile-image`의 `204`는 등록한 사진이 없다는 뜻이다.
+- 비밀번호 재설정 요청은 가입 여부를 알리지 않도록 계정이 없거나 잠금 대기를 넘겨도 `202`다(§9.2).
+### 11.3 `GET /api/health` — 서버 기동 확인 (인증 불필요)
+- 요청 값은 없다. `200`과 `{"status":"ok"}`를 준다. DB나 분석 서버의 상태는 확인하지 않는다.
+- `/api/v1` 아래가 아니며 화면에서는 쓰지 않는다. 분석 서버의 확인 주소는 내부 전용 `GET /internal/v1/health`(§7.5)다.
