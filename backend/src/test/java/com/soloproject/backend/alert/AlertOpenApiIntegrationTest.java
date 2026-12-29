@@ -25,9 +25,9 @@ class AlertOpenApiIntegrationTest extends HttpApiTest {
             assertThat(op.get("responses").get("500").toString()).contains("#/components/schemas/ErrorResponse");
             assertThat(op.get("responses").get("400").toString()).contains("#/components/schemas/ErrorResponse");
         }
-        assertThat(listOp.get("responses").propertyNames()).containsExactlyInAnyOrder("200", "400", "401", "403", "500");   // X6: 403 EMAIL_NOT_VERIFIED 추가
+        assertThat(listOp.get("responses").propertyNames()).containsExactlyInAnyOrder("200", "400", "401", "403", "500", "503");   // X6: 403 EMAIL_NOT_VERIFIED 추가, 2026-12-29: 점검 503 설명 추가
         assertThat(listOp.get("responses").get("200").toString()).contains("AlertPage");
-        assertThat(readOp.get("responses").propertyNames()).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "500");   // X6: 403 추가
+        assertThat(readOp.get("responses").propertyNames()).containsExactlyInAnyOrder("204", "400", "401", "403", "404", "500", "503");   // X6: 403 추가, 2026-12-29: 점검 503 설명 추가
         assertThat(readOp.get("responses").get("404").toString()).contains("#/components/schemas/ErrorResponse");
         assertThat(readOp.has("requestBody")).isFalse();
 

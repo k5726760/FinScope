@@ -141,6 +141,7 @@ public class TransactionController {
 
     @Operation(summary = "거래 한 건 조회", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     @ApiResponse(responseCode = "200", description = "거래", headers = @Header(name = "ETag", description = "리소스 버전. 수정 시 If-Match에 그대로 보낸다", schema = @Schema(type = "string", example = "\"1\"")))
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 숫자가 아닌 거래 번호")
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·삭제됨·다른 사용자의 거래 (구분하지 않음)")
     @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/transactions/{transactionId}")
@@ -176,6 +177,7 @@ public class TransactionController {
     @Operation(summary = "수동 거래 삭제 (소프트 삭제)",
             description = "수동 등록 거래만. 이미 삭제된 거래도 204(멱등). 삭제 후 목록·집계·관측 일수에서 빠진다", security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     @ApiResponse(responseCode = "204", description = "삭제됨 또는 이미 삭제됨")
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 숫자가 아닌 거래 번호, 잘못된 If-Match 형식")
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없음·다른 사용자의 거래")
     @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION: 보낸 If-Match와 버전 불일치 / TRANSACTION_NOT_EDITABLE: CSV 거래")
     @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")

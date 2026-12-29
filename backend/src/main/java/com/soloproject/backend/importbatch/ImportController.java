@@ -86,6 +86,7 @@ public class ImportController {
             description = "PENDING/PROCESSING 동안 2초 간격 폴링 권장. failedRows·warnings는 최대 100건",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER))
     @ApiResponse(responseCode = "200", description = "처리 상태")
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST: 숫자가 아닌 업로드 번호")
     @ApiResponse(responseCode = "404", description = "RESOURCE_NOT_FOUND: 없거나 다른 사용자의 업로드")
     @ApiResponse(responseCode = "403", description = "EMAIL_NOT_VERIFIED: 이메일 인증을 마치지 않은 사용자 (PX X6). 인증 후에는 같은 JWT로 바로 이용할 수 있다")
     @GetMapping("/api/v1/me/imports/{importId}")
