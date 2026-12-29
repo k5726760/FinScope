@@ -327,7 +327,7 @@ describe('조회 실패', () => {
     for (const s of ['normal', 'pending', 'error'] as const) {
       wrapper!.unmount()
       await open(s)
-      expect(document.body.textContent, s).not.toContain(LOW)
+      expect(document.body.textContent).not.toContain(LOW)
     }
   })
 

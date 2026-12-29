@@ -156,7 +156,7 @@ describe('예상 지출 상세', () => {
     const summary = document.getElementById('balance-summary')!.closest('section')!
     expect(count(FORECAST)).toBe(1)
     for (const t of [LOW, '7일 이상 지난 분석 결과입니다.']) {
-      expect(text().split(t), t).toHaveLength(2)
+      expect(text().split(t)).toHaveLength(2)
       expect(text(summary)).toContain(t)
     }
   })
