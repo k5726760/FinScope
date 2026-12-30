@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| 개발 기간 | 2026-11-24 ~ 진행 중(2026-12-29 기준 최종 검증과 문서 정리 단계) |
+| 개발 기간 | 2026-11-24 ~ 진행 중(2026-12-30 기준 최종 검증과 문서 정리 단계) |
 | 범위 | 개인 프로젝트. 기획, DB와 API 설계, 서버, 분석 서버, 화면, 테스트 |
 | 구성 | Spring Boot 서버, FastAPI 분석 서버, Vue 화면, PostgreSQL |
-| 규모 | API 61개, 나눠 실행한 테스트 4,008건(통과 3,991, 건너뜀 17, 실패 0) |
-| 현재 상태 | 기능 구현 완료. **전체 검증 스크립트는 아직 통과하지 못했습니다**([테스트와 검증 결과](#테스트와-검증-결과)). 외부 서버에는 배포하지 않았습니다 |
+| 규모 | API 61개, 테스트 4,012건(통과 3,996, 건너뜀 16, 실패 0) |
+| 현재 상태 | 기능 구현 완료. GitHub Actions의 Ubuntu와 Windows에서 전체 검증 통과([테스트와 검증 결과](#테스트와-검증-결과)). 외부 서버에는 배포하지 않았습니다 |
 
 ## 핵심 결과
 
@@ -203,19 +203,20 @@ API 전체 목록과 상태 코드는 [API.md 11장](API.md)에 있습니다.
 
 ## 테스트와 검증 결과
 
+GitHub Actions에서 Ubuntu(`verify.sh`)와 Windows(`verify.ps1`) **전체 검증이 모두 통과**했습니다([실행 기록](https://github.com/k5726760/FinScope/actions/runs/52518852882), 커밋 `fcab0b3`, 2026-12-29). 두 환경의 건수가 같아 **한 환경의 값만** 적습니다.
+
 | 구분 | 실행 | 통과 | 건너뜀 | 실패 |
 |---|---:|---:|---:|---:|
-| 백엔드 단위, 통합 | 2,157 | 2,140 | 17 | 0 |
+| 백엔드 단위, 통합 | 2,161 | 2,145 | 16 | 0 |
 | 화면 단위 | 1,486 | 1,486 | 0 | 0 |
 | Python | 365 | 365 | 0 | 0 |
-| 합계 | 4,008 | 3,991 | 17 | 0 |
+| 합계 | 4,012 | 3,996 | 16 | 0 |
 
-> **이 표는 검사를 나눠 실행한 결과이며, 전체 검증 스크립트가 통과했다는 뜻이 아닙니다.**
-
-- `verify.ps1`은 **실패**했습니다. Windows 스마트 앱 컨트롤이 서명 없는 `oxlint` 실행 파일을 막아 종료 코드 1로 끝났습니다. 보안 기능을 끄거나 검사를 빼지 않았습니다.
-- `verify.sh`는 같은 검사를 거치므로 최신 코드에서 **실행하지 않았습니다**.
-- ESLint, 타입 검사, 빌드는 따로 실행해 통과했지만 `oxlint`를 완전히 대신하지는 못합니다. 막히지 않는 환경에서 전체 검증을 돌리려고 [GitHub Actions 설정](.github/workflows/verify.yml)을 작성했지만 **아직 실행하지 않았습니다**.
-- 건너뛴 17건은 성능 측정 12건, 실제 Python 연동 4건, 링크 권한이 필요한 1건입니다. Python 연동 4건은 따로 실행해 통과했습니다.
+- `oxlint`, ESLint, 타입 검사, ruff, mypy, 빌드, 비밀 정보 검사와 운영 빌드의 Mock 제외 검사도 두 환경에서 통과했습니다.
+- 표는 실행 건수입니다. 값을 바꿔 반복한 테스트를 하나로 세면 백엔드는 2,158개입니다.
+- 건너뛴 16건은 성능 측정 12건과 실제 Python 연동 4건으로, 따로 켜야 실행됩니다. 연동 4건은 개인 PC에서 따로 실행해 통과했습니다.
+- 처음 세 번의 실행은 실패했습니다. 테스트가 특정 환경에 의존한 문제, 화면 테스트의 `oxlint` 오류, CI 설정의 종료 코드 문제를 차례로 고쳤고 제품 코드는 바꾸지 않았습니다.
+- **개인 PC에서는 `verify.ps1`이 통과하지 못했습니다.** Windows 스마트 앱 컨트롤이 서명 없는 `oxlint` 실행 파일을 막습니다. 보안 기능을 끄거나 검사를 빼지 않았습니다.
 - 잔액 계산은 계산기와 별개로 만든 식의 값과 비교했고, 동시성 테스트는 실제 PostgreSQL 연결 여러 개로 했습니다.
 
 테스트가 다른 DB를 지우지 않도록 DB 이름, 계정, 접속 주소를 확인하는 보호 코드를 두었습니다. 상세 결과는 [P8_FINAL_VERIFICATION.md](docs/testing/P8_FINAL_VERIFICATION.md)에 있습니다.
@@ -233,17 +234,33 @@ API 전체 목록과 상태 코드는 [API.md 11장](API.md)에 있습니다.
 
 ## 로컬 실행
 
-Windows와 PowerShell 7.3 이상을 기준으로 합니다. JDK 21, Python 3.12, Node.js 26, PostgreSQL 16이 필요하고, 저장소는 한글과 공백이 없는 경로에 둡니다. 아래 순서를 새 PC에서 처음부터 다시 실행해 보지는 않았습니다.
+Windows와 PowerShell 7.3 이상을 기준으로 합니다. 2026-12-30에 새 작업 폴더와 새 DB에서 아래 순서대로 실행해 확인했습니다. 프로그램이 하나도 없는 새 PC에서는 확인하지 않았습니다([확인 기록](docs/testing/P8_FINAL_VERIFICATION.md#4-새-폴더와-새-db에서-readme대로-실행)).
 
-서버와 수신기는 끄지 않고 계속 실행해야 하므로 2~5번은 각각 다른 터미널에서 실행합니다.
+**준비물**
+- Git, JDK 21, Python 3.12, Node.js 26, PostgreSQL 16
+- PostgreSQL 설치 때 정한 관리자(`postgres`) 암호. 1번에서 `psql`이 묻습니다.
+- 비어 있는 포트 8080(서버), 8000(분석 서버), 5173(화면), 1025(메일 수신기). PostgreSQL은 5432를 씁니다.
 
-**1. 개발 DB와 환경 변수 만들기** (저장소 루트). 관리자 비밀번호는 psql이 묻고, 개발용 비밀번호와 키는 자동으로 만들어 `.env`에만 저장합니다.
+> **이미 PostgreSQL을 쓰고 있다면** 5432 포트의 서버에 `soloproject` DB와 `soloproject_app` 계정이 있는지 먼저 확인해 주세요. 1번 스크립트는 기존 DB를 지우지 않지만, 이름이 같으면 그 DB를 그대로 써서 4번에서 테이블이 만들어질 수 있습니다. DB 이름과 포트는 서버의 보호 검사에 고정돼 있어 `.env`만 바꿔서는 다른 값을 쓸 수 없습니다.
+
+### 처음 실행
+
+저장소는 한글과 공백이 없는 경로에 받습니다.
+
+```powershell
+git clone https://github.com/k5726760/FinScope.git
+cd FinScope
+```
+
+**1. 개발 DB와 환경 변수** (저장소 루트). 개발용 비밀번호와 키는 자동으로 만들어 `.env`에만 저장합니다. `psql`이 기본 위치에 없으면 끝에 `-Psql "psql.exe 경로"`를 붙입니다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\db\setup-dev-db.ps1
 ```
 
-**2. 분석 서버** (`analytics` 폴더). 서버와 같은 내부 토큰을 써야 합니다.
+2~5번은 끄지 않고 계속 실행하므로 **터미널을 하나씩 따로** 엽니다.
+
+**2. 분석 서버** (터미널 A, `analytics` 폴더)
 
 ```powershell
 py -3.12 -m venv .venv
@@ -252,29 +269,66 @@ $env:ANALYTICS_INTERNAL_TOKEN = (Select-String ..\.env -Pattern '^ANALYTICS_INTE
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-**3. 메일 수신기** (`backend` 폴더). 회원가입 인증 링크를 받는 로컬 전용 수신기입니다. 실제로 메일을 보내지 않으며 콘솔에서 `latest`로 확인합니다.
+**3. 메일 수신기** (터미널 B, `backend` 폴더). 가입 인증 메일을 받는 로컬 전용 프로그램입니다. 실제로 메일을 보내지 않으며, 이 터미널에 `latest`를 입력하면 최근 메일이 보입니다.
 
 ```powershell
 .\gradlew.bat manualSmtpReceiver --console=plain "-PmanualSmtpApproval=x13b-manual-smtp"
 ```
 
-**4. 서버** (`backend` 폴더). 분석까지 확인하려면 Relay를 켭니다. 처음 실행할 때만 마이그레이션 승인 값이 필요합니다.
+**4. 서버** (터미널 C, `backend` 폴더). 첫 줄은 분석 이벤트 처리를 켭니다. 마이그레이션 승인 값은 빈 DB에 테이블을 만드는 첫 실행에만 필요합니다.
 
 ```powershell
 $env:APP_OUTBOX_RELAY_ENABLED = 'true'
-.\gradlew.bat bootRun "--args=--app.db-guard.migration-approval=soloproject:16"
+.\gradlew.bat bootRun "--args=--server.address=127.0.0.1 --app.db-guard.migration-approval=soloproject:16"
 ```
 
-**5. 화면** (`frontend` 폴더). `http://localhost:5173`에서 확인합니다. API 문서는 `http://localhost:8080/swagger-ui.html`입니다.
+> `--server.address=127.0.0.1`을 빼면 같은 네트워크의 다른 기기에서도 서버에 접속할 수 있습니다. 꼭 함께 넣어 주세요.
+
+**5. 화면** (터미널 D, `frontend` 폴더). `http://localhost:5173`에서 확인합니다. API 문서는 `http://localhost:8080/swagger-ui.html`입니다.
 
 ```powershell
 npm ci
 npm run dev
 ```
 
-**처음 써 보기**: 회원가입 → 메일의 링크로 인증 → 로그인 → 재무정보 입력 → 거래 등록 순서입니다. CSV는 [가짜 샘플](docs/manual-test/p3/README.md)로 올려 볼 수 있지만, 업로드를 확인하는 용도라 예측에 필요한 기간은 채우지 못합니다. 예측은 최근 3개월에 거래를 확인한 날이 30일 이상 있어야 나옵니다.
+### 다시 실행할 때
 
-**테스트**는 별도 DB를 씁니다. 테스트 DB와 Python 검사 도구를 한 번 준비한 뒤 저장소 루트에서 검증 스크립트를 실행합니다. 스마트 앱 컨트롤이 켜진 Windows에서는 위에 적은 `oxlint` 차단으로 실패할 수 있습니다.
+clone, 1번, 패키지 설치는 건너뜁니다. 메일 수신기는 메일을 받을 때만 3번 명령으로 켭니다.
+
+```powershell
+# 분석 서버 (analytics 폴더)
+$env:ANALYTICS_INTERNAL_TOKEN = (Select-String ..\.env -Pattern '^ANALYTICS_INTERNAL_TOKEN=(.+)$').Matches[0].Groups[1].Value
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+```powershell
+# 서버 (backend 폴더)
+$env:APP_OUTBOX_RELAY_ENABLED = 'true'
+.\gradlew.bat bootRun "--args=--server.address=127.0.0.1"
+```
+
+```powershell
+# 화면 (frontend 폴더)
+npm run dev
+```
+
+### 종료
+
+화면, 서버, 분석 서버는 각 터미널에서 `Ctrl+C`를 누릅니다. "일괄 작업을 끝내시겠습니까 (Y/N)?"가 나오면 `Y`를 입력합니다. 메일 수신기는 `quit`을 입력합니다. 받은 메일은 메모리에만 있어 수신기를 끄면 사라집니다.
+
+### 처음 써 보기
+
+회원가입 → 메일의 링크로 인증 → 로그인 → 재무정보 입력 → CSV 업로드 순서입니다. 아래 명령은 **실행한 날짜에 맞춘 최근 3개월의 가짜 거래**를 `storage/demo` 폴더에 만듭니다. 올리면 소비 분석, 예측, 잔액 전망, 알림을 바로 볼 수 있습니다.
+
+```powershell
+py -3.12 .\scripts\demo\make_demo_csv.py
+```
+
+입력할 재무정보와 예상 결과는 [분석 체험 안내](docs/manual-test/demo/README.md)에 있습니다. 중복, 환불, 잘못된 파일의 처리는 [오류 확인용 CSV](docs/manual-test/p3/README.md)로 볼 수 있습니다.
+
+### 테스트
+
+테스트는 별도 DB(`soloproject_test`)를 씁니다. 테스트 DB와 Python 검사 도구를 한 번 준비한 뒤 저장소 루트에서 검증 스크립트를 실행합니다. 스마트 앱 컨트롤이 켜진 Windows에서는 위에 적은 `oxlint` 차단으로 실패할 수 있습니다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\db\setup-test-db.ps1
@@ -296,7 +350,7 @@ pwsh -File .\scripts\verify.ps1
 ## 제한과 향후 과제
 
 **검증하지 못한 것**
-- 전체 검증 스크립트의 최신 코드 통과, 외부 서버 배포, 실제 사용자 운영
+- 외부 서버 배포, 실제 사용자 운영
 - 처음 읽는 디스크 상태와 장시간 부하, 여러 회원이 동시에 대용량 CSV를 올리는 경우의 개선 후 성능
 - 실제 휴대폰과 Edge 외 브라우저, 화면 낭독기로 전체 흐름 사용
 
@@ -305,12 +359,13 @@ pwsh -File .\scripts\verify.ps1
 - 로그아웃한 토큰 하나만 서버에서 막는 기능은 없습니다. 모든 기기 로그아웃은 됩니다.
 - 요청 제한은 서버 메모리에 저장하므로 서버를 여러 대로 늘리려면 공유 저장소가 필요합니다.
 - 거래 수집이 부족하면 예측이 실제와 다를 수 있어 화면에 안내합니다.
+- 예측만 저장되지 않은 시점에 분석 서버가 멈추면, 최신 거래가 빠진 결과가 안내 없이 보일 수 있습니다. 코드에서 확인했고 재현하지는 않았습니다.
 
 **의존성 관리**
 - 화면 개발 도구의 의존성에서 `npm audit` 경고 5건(독립 권고 4개, moderate 3·low 1)이 확인됐습니다. 실행에 쓰는 의존성의 경고는 0건이었습니다.
-- 확인한 범위에서는 취약한 기능이 실행되는 경로를 찾지 못해 현재 버전을 유지했습니다. **해결된 것이 아니라 남은 위험을 받아들인 결정**입니다. 의존성을 바꾸거나, 새 권고가 나오거나, 외부 입력을 이 도구로 처리하게 되면 다시 판단합니다. 내용은 [검증 보고서 7장](docs/testing/P8_FINAL_VERIFICATION.md)에 있습니다.
+- 확인한 범위에서는 취약한 기능이 실행되는 경로를 찾지 못해 현재 버전을 유지했습니다. **해결된 것이 아니라 남은 위험을 받아들인 결정**입니다. 의존성을 바꾸거나, 새 권고가 나오거나, 외부 입력을 이 도구로 처리하게 되면 다시 판단합니다. 내용은 [검증 보고서 8장](docs/testing/P8_FINAL_VERIFICATION.md)에 있습니다.
 
-**향후 과제**: GitHub Actions 첫 실행과 결과 확인, 깊은 페이지의 커서 조건, 대기가 많을 때의 Outbox 선점 인덱스, 업로드 완료 시각의 정확도 개선.
+**향후 과제**: 깊은 페이지의 커서 조건, 대기가 많을 때의 Outbox 선점 인덱스, 업로드 완료 시각의 정확도 개선.
 
 ## 상세 문서
 
@@ -322,7 +377,8 @@ pwsh -File .\scripts\verify.ps1
 | [DATASET.md](DATASET.md) | 분석 규칙을 확인한 데이터와 평가 |
 | [성능 보고서](docs/performance) | SQL, 부하, 개선 전후 측정 |
 | [최종 검증 결과](docs/testing/P8_FINAL_VERIFICATION.md) | 테스트, 실제 API 검증, 남은 위험 |
-| [가짜 CSV 안내](docs/manual-test/p3/README.md) | 샘플 파일별 올리는 방법과 예상 결과 |
+| [분석 체험 안내](docs/manual-test/demo/README.md) | 체험용 CSV 만들기, 입력할 재무정보, 예상 결과 |
+| [오류 확인용 CSV 안내](docs/manual-test/p3/README.md) | 샘플 파일별 올리는 방법과 예상 결과 |
 | [외부 자료와 생성 자료 고지](THIRD_PARTY_NOTICES.md) | 글꼴, 공개 데이터, AI 생성 디자인 자료의 라이선스와 출처 |
 
 코드 주석과 커밋 메시지에는 `AGENTS.md`, `PLAN.md`, `HANDOFF.md`처럼 이 저장소에 없는 문서 이름이 나옵니다. 개발하면서 쓴 내부 작업 문서이며, 기능과 규칙은 위 문서만으로 볼 수 있습니다.
