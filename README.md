@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| 개발 기간 | 2026-11-24 ~ 진행 중(2026-12-30 기준 최종 검증과 문서 정리 단계) |
+| 개발 기간 | 2026-11-20 ~ 2026-12-30 (기획 11-20 ~ 11-24, 기능 구현 11-24 ~ 12-28, 성능 측정과 개선·최종 검증·공개 12-28 ~ 12-30) |
 | 범위 | 개인 프로젝트. 기획, DB와 API 설계, 서버, 분석 서버, 화면, 테스트 |
 | 구성 | Spring Boot 서버, FastAPI 분석 서버, Vue 화면, PostgreSQL |
 | 규모 | API 61개, 테스트 4,012건(통과 3,996, 건너뜀 16, 실패 0) |
-| 현재 상태 | 기능 구현 완료. GitHub Actions의 Ubuntu와 Windows에서 전체 검증 통과([테스트와 검증 결과](#테스트와-검증-결과)). 외부 서버에는 배포하지 않았습니다 |
+| 현재 상태 | 개발과 최종 검증 완료. GitHub Actions의 Ubuntu와 Windows에서 전체 검증 통과([테스트와 검증 결과](#테스트와-검증-결과)). 외부 서버에는 배포하지 않았습니다 |
 
 ## 핵심 결과
 
@@ -52,7 +52,7 @@ FinScope는 지난 거래에서 고정비와 하루 평균 지출을 구하고, 
 | 서버 | Java 21, Spring Boot 4.1.2, Spring Security | 트랜잭션, 인증, 입력 검증을 한 틀에서 다루기 위해 |
 | 데이터 접근 | Spring Data JPA, JdbcTemplate | 거래 한 건의 수정은 JPA, `ON CONFLICT`·`SKIP LOCKED`·잠금 순서가 중요한 SQL은 직접 작성 |
 | DB | PostgreSQL 16, Flyway | 부분 인덱스, `ON CONFLICT`, `SKIP LOCKED`를 중복 방지와 작업 선점에 사용 |
-| 분석 | Python 3.12, FastAPI 0.165, Pydantic | 자주 바뀌는 분석 규칙을 원장과 분리. 통계와 규칙 기반이며 **학습 모델은 쓰지 않습니다** |
+| 분석 | Python 3.12, FastAPI 0.165, Pydantic | 거래 관리와 분석 로직을 분리하고, 과거 거래 내역의 통계와 규칙을 기반으로 이상 지출 탐지, 소비 예측 및 잔액 전망을 수행합니다. 날짜별 잔액 계산은 Spring Boot가 맡습니다 |
 | 장애 대응 | Resilience4j 2.4 | 분석 서버 호출의 재시도와 서킷 브레이커 |
 | 화면 | Vue 3.5, TypeScript 6, Pinia, Vue Router, Chart.js, Vite 8 | 화면 상태와 응답 형식을 타입으로 확인 |
 | 테스트 | JUnit, WireMock, pytest, Vitest, ruff, mypy, ESLint, oxlint | DB 통합 테스트는 H2가 아니라 실제 PostgreSQL에서 실행 |
@@ -203,7 +203,7 @@ API 전체 목록과 상태 코드는 [API.md 11장](API.md)에 있습니다.
 
 ## 테스트와 검증 결과
 
-GitHub Actions에서 Ubuntu(`verify.sh`)와 Windows(`verify.ps1`) **전체 검증이 모두 통과**했습니다([실행 기록](https://github.com/k5726760/FinScope/actions/runs/52518852882), 커밋 `fcab0b3`, 2026-12-29). 두 환경의 건수가 같아 **한 환경의 값만** 적습니다.
+GitHub Actions에서 Ubuntu(`verify.sh`)와 Windows(`verify.ps1`) **전체 검증이 모두 통과**했습니다([실행 기록](https://github.com/k5726760/FinScope/actions/runs/52667353601), 커밋 `06de6af`, 2026-12-30). 두 환경의 건수가 같아 **한 환경의 값만** 적습니다.
 
 | 구분 | 실행 | 통과 | 건너뜀 | 실패 |
 |---|---:|---:|---:|---:|
